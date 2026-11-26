@@ -11,7 +11,9 @@ function iceConfiguration() {
             credential: createHmac('sha1', process.env.FILE_SHARE_TURN_SECRET).update(username).digest('base64')
         });
     }
-    return { iceServers, relayAvailable: iceServers.length > 1 };
+    // Hosted free tiers (e.g. Render) spin down after 15 minutes without inbound
+    // traffic, so clients send a lightweight keepalive at this interval.
+    return { iceServers, relayAvailable: iceServers.length > 1, keepalive: 60000 };
 }
 
 function createFileSharing() {
@@ -77,6 +79,10 @@ function createFileSharing() {
             let message;
             try { message = JSON.parse(raw.toString()); }
             catch { ws.close(1008, 'Invalid signaling JSON'); return; }
+            if (message && message.type === 'ping') {
+                send(ws, { type: 'pong' });
+                return;
+            }
             if (!message || message.type !== 'signal' || !uuid.test(message.to || '')
                 || !message.signal || typeof message.signal !== 'object'
                 || !['description', 'candidate'].includes(message.signal.kind)) {

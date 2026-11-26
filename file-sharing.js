@@ -74,7 +74,7 @@
         const HASH = /^[a-f0-9]{64}$/;
         const $ = id => root.querySelector(`[data-share="${id}"]`);
         const sources = new Map(), peers = new Map(), downloads = new Map(), requests = new Map();
-        let worker, supported = false, room, socket, ice, reconnectTimer, intentional = true;
+        let worker, supported = false, room, socket, ice, reconnectTimer, intentional = true, keepaliveTimer;
         let requestNumber = 0, reconnectAttempt = 0, wakeLock, wakeLockDenied = false, fingerprinting = false;
         let peerId, disposed = false, workerUrl, connectionError = false;
         let scanStream = null, scanLoop = 0, scanLibrary = null;
@@ -90,6 +90,7 @@
         function friendlyError(reason) {
             const message = reason instanceof Error ? reason.message : String(reason);
             if (reason?.name === 'AbortError') return 'Cancelled. Your saved progress is still here.';
+            if (/did not respond in time|starting up|waking the connection service/i.test(message)) return 'The connection service is waking up. This can take up to a minute the first time; wait a moment and try again.';
             if (/sharing settings|updated Daily backend/i.test(message)) return 'Sharing is not available on the connection service yet. Ask the site owner to update it, then try again.';
             if (/quota|disk|space/i.test(message)) return 'There is not enough free space to finish this step. Remove unneeded received files or use a device with more space.';
             if (/checksum|integrity|damaged|changed|ordering|chunk/i.test(message)) return 'We could not check this file. Your saved progress is kept. Rejoin and try again, or choose the original file again.';
@@ -317,11 +318,28 @@
             url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
             url.pathname = '/file-sharing-config';
             let response;
-            try {
-                response = await fetch(url, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(10000) });
-            } catch (failure) {
-                console.error('Unable to fetch file-sharing configuration:', url.origin, failure);
-                throw new Error('Could not load sharing settings. Check the connection service is online and running the updated Daily backend.', { cause: failure });
+            for (let attempt = 1; ; attempt++) {
+                // Hosted free tiers (e.g. Render) sleep when idle and can take 20-60s
+                // to wake, so allow a long first wait instead of failing after 10s.
+                const waking = setTimeout(() => {
+                    if (!disposed) $('connection').textContent = 'Waking the connection service. This can take up to a minute the first time...';
+                }, 5000);
+                try {
+                    response = await fetch(url, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(60000) });
+                    clearTimeout(waking);
+                    break;
+                } catch (failure) {
+                    clearTimeout(waking);
+                    const timedOut = failure?.name === 'TimeoutError' || failure?.name === 'AbortError';
+                    if (timedOut && attempt < 2 && !intentional && !disposed) {
+                        if (!disposed) $('connection').textContent = 'Connection service is starting up. Retrying...';
+                        await new Promise(resolve => setTimeout(resolve, 1500));
+                        continue;
+                    }
+                    console.error('Unable to fetch file-sharing configuration:', url.origin, failure);
+                    if (timedOut) throw new Error('The connection service did not respond in time. It may still be starting up; wait a moment and try again.', { cause: failure });
+                    throw new Error('Could not load sharing settings. Check the connection service is online and running the updated Daily backend.', { cause: failure });
+                }
             }
             if (!response.ok) throw new Error(`Signaling configuration failed (${response.status}). Deploy the updated Daily backend.`);
             const config = await response.json();
@@ -332,6 +350,15 @@
         function sendSignal(to, signal) {
             if (socket?.readyState !== WebSocket.OPEN) throw new Error('Signaling disconnected. Waiting to reconnect.');
             socket.send(JSON.stringify({ type: 'signal', to, signal }));
+        }
+
+        function startKeepalive(ws) {
+            clearInterval(keepaliveTimer);
+            const period = Number(ice?.keepalive);
+            if (!Number.isFinite(period) || period < 1000) return;
+            keepaliveTimer = setInterval(() => {
+                if (socket === ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' }));
+            }, period);
         }
 
         function control(peer, message) {
@@ -390,6 +417,7 @@
         function disconnect() {
             intentional = true;
             clearTimeout(reconnectTimer);
+            clearInterval(keepaliveTimer);
             socket?.close();
             socket = null;
             peers.forEach(peer => destroyPeer(peer));
@@ -414,6 +442,7 @@
             ws.onopen = () => {
                 if (socket !== ws) return;
                 reconnectAttempt = 0;
+                startKeepalive(ws);
                 $('connection').textContent = ice.relayAvailable
                     ? 'Room ready. Invite another device to start sharing.'
                     : 'Room ready. Some networks may prevent devices from connecting.';
@@ -448,10 +477,11 @@
                 } else if (message.type === 'peer-unavailable') {
                     const peer = peers.get(message.peer);
                     if (peer) destroyPeer(peer);
-                } else throw new Error('Unknown file-sharing signaling response');
+                } else if (message.type !== 'pong') throw new Error('Unknown file-sharing signaling response');
             });
             ws.onclose = event => {
                 if (socket !== ws) return;
+                clearInterval(keepaliveTimer);
                 peers.forEach(peer => destroyPeer(peer));
                 peers.clear();
                 updatePeers();

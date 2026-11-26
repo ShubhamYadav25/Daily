@@ -446,6 +446,7 @@ workflow after updating every device. No account or paid API is required.
 - Frontend automatically deployed to Vercel
 - Zero configuration needed
 - Use default relay: `wss://daily-2.onrender.com`
+- The default relay runs on Render's free plan, which sleeps after 15 minutes without inbound traffic and takes about a minute to wake. File Sharing retries the first connection for up to two minutes and sends a keepalive every 60 seconds so active rooms stay awake. The first connection after idle can still be slower.
 
 #### Option 2: Self-Hosted (Full Control)
 Deploy all components together:
