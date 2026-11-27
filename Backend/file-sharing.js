@@ -1,19 +1,34 @@
 const { createHmac, timingSafeEqual } = require('crypto');
 const WebSocket = require('ws');
 
+function list(value) {
+    return (value || '').split(',').map(item => item.trim()).filter(Boolean);
+}
+
 function iceConfiguration() {
-    const iceServers = [{ urls: process.env.FILE_SHARE_STUN_URL || 'stun:stun.l.google.com:19302' }];
-    const urls = (process.env.FILE_SHARE_TURN_URLS || '').split(',').map(url => url.trim()).filter(Boolean);
-    if (urls.length && process.env.FILE_SHARE_TURN_SECRET) {
-        const username = `${Math.floor(Date.now() / 1000) + 3600}:daily`;
+    const iceServers = list(process.env.FILE_SHARE_STUN_URL || 'stun:stun.l.google.com:19302').map(urls => ({ urls }));
+    const urls = list(process.env.FILE_SHARE_TURN_URLS);
+    const secret = process.env.FILE_SHARE_TURN_SECRET;
+    const username = process.env.FILE_SHARE_TURN_USERNAME;
+    const credential = process.env.FILE_SHARE_TURN_CREDENTIAL;
+    if (urls.length && secret) {
+        // coturn `use-auth-secret`: derive a short-lived credential per request.
+        const derived = `${Math.floor(Date.now() / 1000) + 3600}:daily`;
         iceServers.push({
-            urls, username,
-            credential: createHmac('sha1', process.env.FILE_SHARE_TURN_SECRET).update(username).digest('base64')
+            urls, username: derived,
+            credential: createHmac('sha1', secret).update(derived).digest('base64')
         });
+    } else if (urls.length && username && credential) {
+        // Managed providers (Metered, ExpressTURN, Xirsys, ...) issue static
+        // credentials in their dashboard; no relay host of your own required.
+        iceServers.push({ urls, username, credential });
+    } else if (urls.length) {
+        console.warn('FILE_SHARE_TURN_URLS is set but no TURN credentials were provided '
+            + '(set FILE_SHARE_TURN_SECRET, or FILE_SHARE_TURN_USERNAME + FILE_SHARE_TURN_CREDENTIAL); TURN is disabled.');
     }
     // Hosted free tiers (e.g. Render) spin down after 15 minutes without inbound
     // traffic, so clients send a lightweight keepalive at this interval.
-    return { iceServers, relayAvailable: iceServers.length > 1, keepalive: 60000 };
+    return { iceServers, relayAvailable: urls.length > 0 && Boolean(secret || (username && credential)), keepalive: 60000 };
 }
 
 function createFileSharing() {
