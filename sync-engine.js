@@ -177,7 +177,9 @@
         function write(key, value, { resolve = false, initialize = false, review = true } = {}) {
             const current = state[key];
             const inspected = inspect(key, current);
-            const guarded = current && (inspected.conflict
+            // Local-only edits are never held for review. Existing conflicts can still be
+            // inspected, but a personal edit replaces them instead of re-flagging the field.
+            const guarded = current && (((review || collaborative) && inspected.conflict)
                 || (!collaborative && review && ((JSON.parse(key)[2] === '__deleted' && value === true)
                     || (textField(key) && additions(inspected.value ?? '', value) === null))));
             const previous = !resolve && guarded ? inspected.alternatives.filter(other => !same(other, value)) : [];
@@ -192,13 +194,13 @@
             return register;
         }
 
-        function capture(before, after, { reviewScratch = true, reviewDeletions = true, confirmDeletions = false } = {}) {
+        function capture(before, after, { review = true, reviewScratch = true, reviewDeletions = true, confirmDeletions = false } = {}) {
             const oldFields = flatten(before);
             const newFields = flatten(after);
             const changed = {};
             const options = key => {
                 const [entity, , field] = JSON.parse(key);
-                return { review: (reviewScratch || !['scratch', 'scratchTab'].includes(entity))
+                return { review: review && (reviewScratch || !['scratch', 'scratchTab'].includes(entity))
                     && (reviewDeletions || field !== '__deleted') };
             };
             newFields.forEach((value, key) => {
@@ -295,5 +297,26 @@
         return canonical(left) === canonical(right);
     }
 
-    return { createEngine, mergeRecords, validRecords, recordsEqual };
+    // Older versions held ordinary personal edits for review, leaving stale
+    // alternatives in the head's `previous` list. On reload those alternatives
+    // resurrected deleted items and reverted checkbox ticks. Settle only those
+    // guarded personal records: confirmed decisions and ordinary multi-device
+    // conflicts (which have empty `previous` lists) stay untouched.
+    function settleRecords(records, actor) {
+        if (!validRecords(records)) throw new Error('Invalid sync records');
+        const settled = { ...records };
+        Object.entries(records).forEach(([key, register]) => {
+            if (register.heads.some(version => version.resolution)) return;
+            if (!register.heads.some(version => version.previous.length)) return;
+            const latest = register.heads.reduce((first, second) => second.sequence > first.sequence ? second : first);
+            const sequence = Math.max(register.clock[actor] || 0, latest.sequence) + 1;
+            settled[key] = {
+                clock: { ...register.clock, [actor]: sequence },
+                heads: [{ actor, sequence, value: latest.value, previous: [], base: null, resolution: false }]
+            };
+        });
+        return settled;
+    }
+
+    return { createEngine, mergeRecords, validRecords, recordsEqual, settleRecords };
 });

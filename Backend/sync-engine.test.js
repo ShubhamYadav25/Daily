@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { diffChars } = require('diff');
-const { createEngine } = require('../sync-engine');
+const { createEngine, settleRecords } = require('../sync-engine');
 const WebSocket = require('ws');
 const { once } = require('node:events');
 const { createSyncServer } = require('./server');
@@ -424,6 +424,118 @@ test('ordinary Scratch tab renames, replacements and closes persist across reloa
     assert.equal(reloaded.materialize().conflicts.length, 0);
     reloaded.capture(edited, { ...edited, scratchTabs: [] }, { reviewScratch: false });
     assert.deepEqual(reloaded.materialize().scratchTabs, []);
+});
+
+test('personal edits that delete or replace text persist across reload instead of reverting', () => {
+    const personal = { review: false, reviewScratch: false, reviewDeletions: false };
+    const engine = peer('first-session');
+    const initial = snapshot('keep this\n[ ] buy milk\n');
+    engine.capture(empty(), initial);
+    const toggled = structuredClone(initial);
+    toggled.cards.TODO[0].content = 'keep this\n[x] buy milk\n';
+    engine.capture(initial, toggled, personal);
+    assert.equal(contentOf(engine), 'keep this\n[x] buy milk\n');
+    assert.equal(engine.materialize().conflicts.length, 0);
+
+    const reloaded = createEngine({ actor: 'next-session', records: JSON.parse(JSON.stringify(engine.getRecords())), diffChars });
+    assert.equal(contentOf(reloaded), 'keep this\n[x] buy milk\n');
+    assert.equal(reloaded.materialize().conflicts.length, 0);
+
+    const shortened = structuredClone(toggled);
+    shortened.cards.TODO[0].content = 'keep this\n';
+    reloaded.capture(toggled, shortened, personal);
+    assert.equal(contentOf(reloaded), 'keep this\n');
+    const again = createEngine({ actor: 'third-session', records: JSON.parse(JSON.stringify(reloaded.getRecords())), diffChars });
+    assert.equal(contentOf(again), 'keep this\n');
+    assert.equal(again.materialize().conflicts.length, 0);
+});
+
+test('a personal edit replaces a legacy review conflict and survives reload', () => {
+    const personal = { review: false, reviewScratch: false, reviewDeletions: false };
+    const engine = peer('old-session');
+    const initial = snapshot('[ ] buy milk');
+    engine.capture(empty(), initial);
+    const toggled = structuredClone(initial);
+    toggled.cards.TODO[0].content = '[x] buy milk';
+    engine.capture(initial, toggled);
+    assert.ok(engine.materialize().conflicts.some(item => item.field === 'content'));
+
+    const reloaded = createEngine({ actor: 'new-session', records: JSON.parse(JSON.stringify(engine.getRecords())), diffChars });
+    assert.equal(contentOf(reloaded), '[ ] buy milk');
+    const before = reloaded.materialize();
+    const after = structuredClone(before);
+    after.cards.TODO[0].content = '[x] buy milk';
+    reloaded.capture(before, after, personal);
+    assert.equal(contentOf(reloaded), '[x] buy milk');
+    assert.equal(reloaded.materialize().conflicts.length, 0);
+
+    const again = createEngine({ actor: 'third-session', records: JSON.parse(JSON.stringify(reloaded.getRecords())), diffChars });
+    assert.equal(contentOf(again), '[x] buy milk');
+    assert.equal(again.materialize().conflicts.length, 0);
+});
+
+test('personal card and text deletions survive reload without review conflicts', () => {
+    const personal = { review: false, reviewScratch: false, reviewDeletions: false };
+    const engine = peer('first-session');
+    const initial = snapshot('delete me');
+    engine.capture(empty(), initial);
+    engine.capture(initial, { cols: initial.cols, cards: { TODO: [] }, scratch: '' }, personal);
+    assert.equal(engine.materialize().cards.TODO.length, 0);
+    assert.equal(engine.materialize().conflicts.length, 0);
+
+    const reloaded = createEngine({ actor: 'next-session', records: JSON.parse(JSON.stringify(engine.getRecords())), diffChars });
+    assert.equal(reloaded.materialize().cards.TODO.length, 0);
+    assert.equal(reloaded.materialize().conflicts.length, 0);
+});
+
+test('legacy personal conflicts do not resurrect deletions or reset checkbox ticks after reload', () => {
+    const records = {
+        [JSON.stringify(['column', 'TODO', 'label'])]: { clock: { old: 1 }, heads: [{ actor: 'old', sequence: 1, value: 'Todo', previous: [], base: null }] },
+        [JSON.stringify(['card', 'card-a', 'task'])]: { clock: { old: 1 }, heads: [{ actor: 'old', sequence: 1, value: 'Card A', previous: [], base: null }] },
+        [JSON.stringify(['card', 'card-a', 'column'])]: { clock: { old: 1 }, heads: [{ actor: 'old', sequence: 1, value: 'TODO', previous: [], base: null }] },
+        [JSON.stringify(['card', 'card-a', 'content'])]: { clock: { old: 2 }, heads: [{ actor: 'old', sequence: 2, value: '[x] buy milk', previous: ['[ ] buy milk'], base: '[ ] buy milk', resolution: false }] },
+    };
+    const deleted = {
+        ...records,
+        [JSON.stringify(['card', 'card-a', '__deleted'])]: { clock: { old: 3 }, heads: [{ actor: 'old', sequence: 3, value: true, previous: [false], base: false, resolution: false }] },
+    };
+    const legacy = JSON.parse(JSON.stringify(deleted));
+    const stale = createEngine({ actor: 'next-session', records: legacy, diffChars });
+    assert.equal(stale.materialize().cards.TODO.length, 1, 'old records resurrect the card without migration');
+    assert.equal(contentOf(stale), '[ ] buy milk', 'old records reset the checkbox without migration');
+
+    const settled = settleRecords(legacy, 'next-session');
+    assert.deepEqual(settleRecords(settled, 'next-session'), settled, 'migration is idempotent');
+    const reloaded = createEngine({ actor: 'next-session', records: settled, diffChars });
+    assert.equal(reloaded.materialize().cards.TODO.length, 0);
+    assert.equal(reloaded.materialize().conflicts.length, 0);
+
+    reloaded.merge(legacy);
+    assert.equal(reloaded.materialize().cards.TODO.length, 0, 'old peer records must not revive the deletion');
+    assert.equal(reloaded.materialize().conflicts.length, 0);
+
+    const unchecked = settleRecords(records, 'next-session');
+    const checkedReload = createEngine({ actor: 'next-session', records: unchecked, diffChars });
+    assert.equal(contentOf(checkedReload), '[x] buy milk');
+    assert.equal(checkedReload.materialize().conflicts.length, 0);
+    checkedReload.merge(records);
+    assert.equal(contentOf(checkedReload), '[x] buy milk', 'old peer records must not reset the checkbox');
+});
+
+test('legacy migration preserves genuine conflicts between devices', () => {
+    const desktop = peer('desktop');
+    const mobile = peer('mobile');
+    desktop.capture(empty(), snapshot('from desktop'), { review: false, reviewScratch: false, reviewDeletions: false });
+    desktop.merge(mobile.getRecords());
+    mobile.capture(snapshot('from desktop'), snapshot('from mobile'), { review: false, reviewScratch: false, reviewDeletions: false });
+    desktop.merge(mobile.getRecords());
+    assert.ok(desktop.materialize().conflicts.some(item => item.field === 'content'));
+
+    const records = JSON.parse(JSON.stringify(desktop.getRecords()));
+    const settled = settleRecords(records, 'laptop');
+    const reloaded = createEngine({ actor: 'laptop', records: settled, diffChars });
+    assert.ok(reloaded.materialize().conflicts.some(item => item.field === 'content'));
+    assert.equal(contentOf(reloaded), desktop.materialize().cards.TODO[0].content);
 });
 
     test('Device Sync stages conflicts, rejects stale commits and confirms only after every device saves', { timeout: 10000 }, async context => {

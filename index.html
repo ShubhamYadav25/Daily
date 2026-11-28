@@ -3488,55 +3488,204 @@
 
         .scratch-tabs {
             display: flex;
+            align-items: flex-end;
             flex-shrink: 0;
-            gap: 4px;
-            padding: 6px;
+            gap: 2px;
+            padding: 6px 6px 0;
             background: var(--bg4);
-            overflow: auto;
             border-bottom: 1px solid var(--border);
+            overflow-x: auto;
+            overflow-y: hidden;
+            scrollbar-width: thin;
         }
 
         .vertical .scratch-tabs {
             flex-direction: column;
-            width: 140px;
+            align-items: stretch;
+            width: 160px;
             max-width: 35%;
             min-height: 0;
+            padding: 6px 0 6px 6px;
             border-right: 1px solid var(--border);
+            border-bottom: 0;
+            overflow-x: hidden;
+            overflow-y: auto;
         }
 
-        .scratch-tabs button {
-            flex-shrink: 0;
-            padding: 7px 10px;
-            background: var(--bg3);
+        .scratch-tab {
+            position: relative;
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            flex: 0 0 auto;
+            width: 168px;
+            max-width: 45%;
+            height: 32px;
+            padding: 0 4px 0 7px;
+            border: 1px solid transparent;
+            border-radius: 7px 7px 0 0;
+            background: transparent;
             color: var(--text2);
-            border: 1px solid var(--border);
-            border-radius: 6px;
+            transition: background .15s ease, color .15s ease;
+        }
+
+        .scratch-tab:hover {
+            background: var(--bg3);
+        }
+
+        .scratch-tab.active {
+            background: var(--bg2);
+            border-color: var(--border);
+            border-bottom-color: var(--bg2);
+            color: var(--text);
+        }
+
+        .scratch-tab.active::after {
+            content: '';
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: -1px;
+            height: 2px;
+            background: var(--blue);
+            border-radius: 2px;
+        }
+
+        .vertical .scratch-tab {
+            width: 100%;
+            max-width: none;
+            border-radius: 7px 0 0 7px;
+        }
+
+        .vertical .scratch-tab.active {
+            border-color: var(--border);
+            border-right-color: var(--bg2);
+        }
+
+        .vertical .scratch-tab.active::after {
+            left: auto;
+            right: -1px;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            height: auto;
+        }
+
+        .scratch-tab-main {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex: 1;
+            min-width: 0;
+            height: 100%;
+            padding: 0;
+            border: 0;
+            background: transparent;
+            color: inherit;
+            font: inherit;
+            font-size: 12px;
             text-align: left;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            max-width: 180px;
             cursor: pointer;
         }
 
-        .scratch-tabs button[aria-selected="true"] {
+        .scratch-tab-main:focus-visible {
+            outline: none;
+            box-shadow: inset 0 0 0 1px var(--blue);
+            border-radius: 4px;
+        }
+
+        .scratch-tab-icon {
+            display: inline-flex;
+            flex-shrink: 0;
+            color: var(--text3);
+        }
+
+        .scratch-tab.active .scratch-tab-icon {
             color: var(--blue);
-            border-color: var(--blue);
         }
 
-        .scratch-tab-tools {
-            display: flex;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 6px;
-            padding: 6px;
-            border-bottom: 1px solid var(--border);
+        .scratch-tab-label {
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
         }
 
-        .scratch-tab-tools input {
+        .scratch-tab-rename {
             flex: 1;
-            min-width: 80px;
-            width: 0;
+            min-width: 0;
+            height: 22px;
+            padding: 0 4px;
+            font: inherit;
+            font-size: 12px;
+            color: var(--text);
+            background: var(--bg);
+            border: 1px solid var(--blue);
+            border-radius: 4px;
+            outline: none;
+        }
+
+        .scratch-tab-action {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            width: 18px;
+            height: 18px;
+            padding: 0;
+            border: 0;
+            border-radius: 4px;
+            background: transparent;
+            color: var(--text3);
+            opacity: 0;
+            cursor: pointer;
+        }
+
+        .scratch-tab:hover .scratch-tab-action,
+        .scratch-tab.active .scratch-tab-action,
+        .scratch-tab-action:focus-visible {
+            opacity: 1;
+        }
+
+        .scratch-tab-action:hover {
+            background: var(--blue-dim);
+            color: var(--blue);
+        }
+
+        .scratch-tab-action.scratch-tab-close:hover {
+            background: var(--red-dim);
+            color: var(--red);
+        }
+
+        .scratch-tab-add {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex: 0 0 auto;
+            width: 28px;
+            height: 28px;
+            margin: 0 2px 2px;
+            border: 1px solid var(--border2);
+            border-radius: 6px;
+            background: transparent;
+            color: var(--text2);
+            cursor: pointer;
+        }
+
+        .scratch-tab-add:hover {
+            background: var(--blue-dim);
+            border-color: var(--blue);
+            color: var(--blue);
+        }
+
+        .vertical .scratch-tab-add {
+            align-self: flex-start;
+            margin: auto 0 0;
+        }
+
+        @media (hover: none) {
+            .scratch-tab-action {
+                opacity: 1;
+            }
         }
 
         .line-number-gutter {
@@ -4741,6 +4890,17 @@
         }
 
         /* ── MD EDITOR ── */
+        function toggleMdCheckbox(value, line) {
+            const lines = value.split('\n');
+            if (!Number.isInteger(line) || line < 0 || line >= lines.length) return value;
+            const current = lines[line];
+            const match = current.match(/^(\s*(?:[-*+]\s+|\d+\.\s+)?)\[([ xX])\](?=\s|$)/);
+            if (!match) return value;
+            const mark = match[2] === ' ' ? 'x' : ' ';
+            lines[line] = current.slice(0, match[1].length) + '[' + mark + ']' + current.slice(match[1].length + 3);
+            return lines.join('\n');
+        }
+
         function MdEditor({ value, onChange, fill = false, lineNumbers = false, ariaLabel, previewValue, allowImages = true }) {
             const ta = useRef();
             const gutter = useRef();
@@ -5578,7 +5738,12 @@
                             </div>
                         )}
                         {(mode === 'preview' || mode === 'split') && (
-                            <div className="md-render" style={{
+                            <div className="md-render" onClick={ev => {
+                                const item = ev.target.closest('[data-toggle-line]');
+                                if (!item) return;
+                                const next = toggleMdCheckbox(value, Number(item.dataset.toggleLine));
+                                if (next !== value) onChange(next);
+                            }} style={{
                                 flex: 1, background: 'var(--bg3)',
                                 padding: '10px', overflowY: 'auto'
                             }}
@@ -5617,12 +5782,8 @@
 
                 function onClick(e) {
                     const ti = e.target.closest('[data-toggle-line]'); if (ti) {
-                        const li =
-                            parseInt(ti.dataset.toggleLine); const lines = value.split('\n'); if (li >= lines
-                                .length) return; const ln = lines[li]; if (/^\[ \]\s/.test(ln)) lines[li] = ln
-                                    .replace('[ ]', '[x]');
-                        else if (/^\[x\]\s/.test(ln)) lines[li] = ln.replace('[x]', '[ ]');
-                        onChange(lines.join('\n'));
+                        const next = toggleMdCheckbox(value, parseInt(ti.dataset.toggleLine));
+                        if (next !== value) onChange(next);
                     }
                 }
                 el.addEventListener('click', onClick);
@@ -6511,6 +6672,8 @@
             const confirm = useConfirm();
             const [vertical, setVertical] = useState(() => loadLS('daily_scratch_vertical') === 'true');
             const [lineNumbers, setLineNumbers] = useState(() => loadLS('daily_scratch_lines') === 'true');
+            const [renamingId, setRenamingId] = useState(null);
+            const [renameVal, setRenameVal] = useState('');
             const tab = tabs.find(item => item.id === activeTab);
             const selectedId = tab?.id || 'shared';
             const tabList = useRef();
@@ -6535,7 +6698,7 @@
                 else return;
                 event.preventDefault();
                 onActiveTabChange(allTabs[next].id);
-                tabList.current.children[next].focus();
+                tabList.current.querySelectorAll('.scratch-tab')[next]?.querySelector('[role="tab"]')?.focus();
             }
 
             function togglePreference(key, value, setter) {
@@ -6553,14 +6716,29 @@
                 onActiveTabChange(id);
             }
 
-            async function closeTab() {
-                if (!tab) return;
-                if (tab.content.trim() && !await confirm({
-                    title: `Close "${tab.label}"?`, message: 'This deletes the tab and its text. This cannot be undone.',
+            function startRename(item) {
+                if (item.id === 'shared') return;
+                setRenamingId(item.id);
+                setRenameVal(item.label);
+            }
+
+            function finishRename() {
+                const id = renamingId;
+                if (!id) return;
+                const next = renameVal.trim();
+                if (next) onTabsChange(current => current.map(item => item.id === id ? { ...item, label: next } : item));
+                setRenamingId(null);
+            }
+
+            async function closeTab(item) {
+                if (!item || item.id === 'shared') return;
+                if (item.content.trim() && !await confirm({
+                    title: `Close "${item.label}"?`, message: 'This deletes the tab and its text. This cannot be undone.',
                     confirmText: 'Delete tab'
                 })) return;
-                onTabsChange(current => current.filter(item => item.id !== tab.id));
-                onActiveTabChange('shared');
+                onTabsChange(current => current.filter(tabItem => tabItem.id !== item.id));
+                if (selectedId === item.id) onActiveTabChange('shared');
+                if (renamingId === item.id) setRenamingId(null);
             }
 
             return (
@@ -6569,7 +6747,6 @@
                         storageKey="scratch" className="scratch-window" dragSurface minHeight={320}
                         extraHeaderContent={
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginRight: 4 }}>
-                                <button title="New Scratch tab" aria-label="New Scratch tab" onClick={addTab}><Icon name="Plus" size={14} /></button>
                                 <button title={vertical ? 'Show tabs horizontally' : 'Show tabs vertically'} aria-label="Vertical Scratch tabs"
                                     aria-pressed={vertical} onClick={() => togglePreference('daily_scratch_vertical', !vertical, setVertical)}>
                                     <Icon name="PanelLeft" size={14} /></button>
@@ -6596,18 +6773,37 @@
                         <div className={'scratch-tabs-layout' + (vertical ? ' vertical' : '')}>
                             <div ref={tabList} className="scratch-tabs" role="tablist" aria-label="Scratch tabs" aria-orientation={vertical ? 'vertical' : 'horizontal'}>
                                 {allTabs.map((item, index) => (
-                                    <button key={item.id} id={'scratch-tab-' + item.id} role="tab" aria-selected={selectedId === item.id}
-                                        tabIndex={selectedId === item.id ? 0 : -1} onKeyDown={event => navigateTabs(event, index)}
-                                        aria-controls="scratch-tab-panel" onClick={() => onActiveTabChange(item.id)}>{item.label || 'Untitled'}</button>
+                                    <div key={item.id} className={'scratch-tab' + (selectedId === item.id ? ' active' : '')}>
+                                        {renamingId === item.id ?
+                                            <input id={'scratch-tab-' + item.id} className="scratch-tab-rename" aria-label="Scratch tab name" maxLength={60} autoFocus
+                                                value={renameVal} onChange={e => setRenameVal(e.target.value)} onFocus={e => e.target.select()}
+                                                onKeyDown={e => {
+                                                    e.stopPropagation();
+                                                    if (e.key === 'Enter') { e.preventDefault(); finishRename(); }
+                                                    else if (e.key === 'Escape') { e.preventDefault(); setRenamingId(null); }
+                                                }} onBlur={finishRename} /> :
+                                            <button type="button" id={'scratch-tab-' + item.id} className="scratch-tab-main" role="tab"
+                                                aria-selected={selectedId === item.id} tabIndex={selectedId === item.id ? 0 : -1}
+                                                onKeyDown={event => navigateTabs(event, index)} aria-controls="scratch-tab-panel"
+                                                title={item.id === 'shared' ? 'Original Scratch notes' : 'Double-click to rename'}
+                                                onDoubleClick={() => startRename(item)} onClick={() => onActiveTabChange(item.id)}>
+                                                <Icon name={item.id === 'shared' ? 'NotebookPen' : 'FileText'} size={12} className="scratch-tab-icon" />
+                                                <span className="scratch-tab-label">{item.label || 'Untitled'}</span>
+                                            </button>}
+                                        {item.id !== 'shared' && <>
+                                            <button type="button" className="scratch-tab-action" title="Rename tab" aria-label={'Rename ' + item.label}
+                                                onClick={() => startRename(item)}><Icon name="Pencil" size={12} /></button>
+                                            <button type="button" className="scratch-tab-action scratch-tab-close" title="Close tab" aria-label={'Close ' + item.label}
+                                                onClick={() => closeTab(item)}><Icon name="X" size={12} /></button>
+                                        </>}
+                                    </div>
                                 ))}
+                                <button type="button" className="scratch-tab-add" title="New Scratch tab" aria-label="New Scratch tab" onClick={addTab}>
+                                    <Icon name="Plus" size={14} />
+                                </button>
                             </div>
                             <div id="scratch-tab-panel" role="tabpanel" aria-labelledby={'scratch-tab-' + selectedId}
                                 style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-                                {tab && <div className="scratch-tab-tools">
-                                    <input className="finput" aria-label="Scratch tab name" maxLength={60} value={tab.label}
-                                        onChange={e => onTabsChange(current => current.map(item => item.id === tab.id ? { ...item, label: e.target.value } : item))} />
-                                    <button className="btn" aria-label="Delete Scratch tab" onClick={closeTab}><Icon name="Trash2" size={14} /></button>
-                                </div>}
                                 <MdEditor key={selectedId} value={selectedContent} onChange={changeContent} lineNumbers={lineNumbers} fill />
                             </div>
                         </div>
@@ -8557,7 +8753,7 @@
             { id: 'card', key: 'n', label: 'New card', icon: 'Plus', target: 'fab', body: 'Add a task to a workflow column. Open a card to edit its title, priority, color and notes, move it, or add comments. Cards support blockers, aging and optional auto-delete after completion.' },
             { id: 'column', key: 'w', label: 'New column', icon: 'Columns3', target: 'add-column', body: 'Create your own workflow stages. Drag cards to move or reorder them, and drag a column grip to reorder columns. Column controls let you rename, lock, clear or delete a stage.' },
             { id: 'search', key: '/', label: 'Search', icon: 'Search', body: 'Find cards by their title or notes. Clear the search to see your entire board again.' },
-            { id: 'scratch', key: 'e', label: 'Scratch Pad', icon: 'NotebookPen', body: 'Keep notes in multiple tabs. Use + for a new tab, the sidebar button for vertical tabs, and the numbered-list button for line numbers. Markdown, checkboxes, images and math are supported.' },
+            { id: 'scratch', key: 'e', label: 'Scratch Pad', icon: 'NotebookPen', body: 'Keep notes in multiple editor-style tabs. Use + for a new tab, double-click a tab name (or its pencil) to rename it, and × to close it. The sidebar button switches to vertical tabs; the numbered-list button shows line numbers. Markdown, checkboxes, images and math are supported.' },
             { id: 'drawing', key: 'd', label: 'Drawing Board', icon: 'Paintbrush', body: 'Open the full-screen drawing workspace for sketches and visual thinking. Close it or press Escape to return to your board.' },
             { id: 'ai', key: 'a', label: 'AI Assistants', icon: 'Bot', body: 'Open the assistant directory to visit external AI tools. These links leave Daily; check a provider before sharing any private information.' },
             { id: 'ocr', key: 'o', label: 'Image → Text', icon: 'ScanText', body: 'Extract text from an image and copy the result instead of typing it again.' },
@@ -12630,7 +12826,7 @@
                 let records = {};
                 try {
                     const cached = JSON.parse(localStorage.getItem('daily_sync_v2') || '{}');
-                    if (DailySync.validRecords(cached.records)) records = cached.records;
+                    if (DailySync.validRecords(cached.records)) records = DailySync.settleRecords(cached.records, SESSION_ID.current);
                 } catch { }
                 const engine = DailySync.createEngine({ actor: SESSION_ID.current, records, diffChars: Diff.diffChars });
                 if (!Object.keys(records).length) engine.capture({ cols: [], cards: {}, scratch: '' }, {
@@ -12801,8 +12997,8 @@
                 const next = { cols: colsRef.current, cards: cardsRef.current, scratch: scratchRef.current, scratchTabs: scratchTabsRef.current };
                 if (joiningRef.current && JSON.stringify(next) === JSON.stringify(syncBaseline.current)) return;
                 const changed = syncEngine.capture(syncBaseline.current, next, {
-                    reviewScratch: deviceSyncRef.current, reviewDeletions: deviceSyncRef.current,
-                    confirmDeletions: deviceSyncRef.current
+                    review: deviceSyncRef.current, reviewScratch: deviceSyncRef.current,
+                    reviewDeletions: deviceSyncRef.current, confirmDeletions: deviceSyncRef.current
                 });
                 syncBaseline.current = next;
                 if (Object.keys(changed).length) {
