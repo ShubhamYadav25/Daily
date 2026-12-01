@@ -1101,6 +1101,95 @@
             background: rgba(79, 142, 247, .04)
         }
 
+        .hold-preview {
+            border: 1px dashed var(--blue);
+            border-radius: var(--radius);
+            padding: 8px 10px;
+            color: var(--text2);
+            font-size: 12px;
+            line-height: 1.35
+        }
+
+        .card.holding {
+            opacity: .35;
+            user-select: none;
+            -webkit-user-drag: none;
+            touch-action: none
+        }
+
+        .hold-radial {
+            position: fixed;
+            width: 0;
+            height: 0;
+            z-index: 10000;
+            pointer-events: none
+        }
+
+        .hold-radial-center {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 2px;
+            padding: 6px 10px;
+            border-radius: 999px;
+            background: var(--bg2);
+            border: 1px solid var(--border2);
+            color: var(--text2);
+            font-size: 11px;
+            max-width: 180px;
+            text-align: center;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis
+        }
+
+        .hold-radial-option {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            pointer-events: auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            padding: 7px 9px;
+            border-radius: 10px;
+            border: 1px solid var(--border2);
+            background: var(--bg2);
+            color: var(--text);
+            font-size: 11px;
+            cursor: pointer;
+            box-shadow: var(--shadow);
+            transition: transform .12s, border-color .12s, box-shadow .12s
+        }
+
+        .hold-radial-option:hover,
+        .hold-radial-option.active {
+            transform: translate(-50%, -50%) scale(1.08);
+            border-color: var(--blue);
+            box-shadow: 0 0 0 2px rgba(79, 142, 247, .35), var(--shadow)
+        }
+
+        .hold-radial-option:disabled {
+            opacity: .4;
+            cursor: default
+        }
+
+        .hold-radial-swatch {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: var(--dot-color, var(--bg4))
+        }
+
+        .hold-radial-label {
+            max-width: 96px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap
+        }
+
         .col-hdr {
             padding: 9px 10px 7px;
             display: flex;
@@ -1928,6 +2017,132 @@
             height: 1px;
             background: var(--border);
             margin: 4px 2px
+        }
+
+        .feature-launcher {
+            position: absolute;
+            top: calc(100% + 6px);
+            right: 0;
+            width: min(430px, calc(100vw - 24px));
+            max-height: min(560px, calc(var(--viewport-height, 100vh) - 76px));
+            background: var(--bg2);
+            border: 1px solid var(--border2);
+            border-radius: 12px;
+            box-shadow: var(--shadow);
+            z-index: 260;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            animation: slidein .12s ease
+        }
+
+        .feature-launcher-head {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            padding: 10px 12px;
+            border-bottom: 1px solid var(--border);
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text2)
+        }
+
+        .feature-launcher-head button {
+            margin-left: auto;
+            background: none;
+            border: none;
+            color: var(--text3);
+            cursor: pointer;
+            padding: 2px
+        }
+
+        .feature-launcher-scroll {
+            padding: 10px 12px 12px;
+            overflow-y: auto;
+            overscroll-behavior: contain
+        }
+
+        .feature-launcher-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 6px
+        }
+
+        .feature-launcher-item {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            min-width: 0;
+            min-height: 38px;
+            padding: 7px 8px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--bg3);
+            color: var(--text2);
+            cursor: pointer;
+            font-size: 12px;
+            text-align: left;
+            transition: .12s
+        }
+
+        .feature-launcher-item:hover,
+        .feature-launcher-item:focus-visible {
+            border-color: var(--blue);
+            background: var(--bg4);
+            color: var(--text);
+            outline: none
+        }
+
+        .feature-launcher-item span {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap
+        }
+
+        .feature-launcher-item .kbd {
+            margin-left: auto;
+            font-size: 9px
+        }
+
+        .feature-category-list {
+            display: grid;
+            gap: 6px
+        }
+
+        .feature-category-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-height: 44px;
+            padding: 8px 10px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--bg3);
+            color: var(--text);
+            cursor: pointer;
+            font-size: 13px;
+            text-align: left
+        }
+
+        .feature-category-item:hover,
+        .feature-category-item:focus-visible {
+            border-color: var(--blue);
+            background: var(--bg4);
+            outline: none
+        }
+
+        .feature-category-item span {
+            flex: 1
+        }
+
+        .feature-launcher-back {
+            background: none;
+            border: none;
+            color: var(--text);
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 600;
+            padding: 0
         }
 
         .md-render mark {
@@ -3108,7 +3323,11 @@
             .header {
                 padding: 0 8px;
                 gap: 3px;
-                padding-top: var(--safe-top)
+                padding-top: var(--safe-top);
+                padding-bottom: 4px;
+                height: auto;
+                min-height: calc(var(--hdr) + var(--safe-top));
+                overflow: visible
             }
 
             .logo {
@@ -3116,12 +3335,21 @@
                 margin-right: 2px
             }
 
-            .stats-desktop {
+            .stats-desktop,
+            .header-stats {
                 display: none !important
             }
 
+            .compact-header-actions {
+                flex: 1 1 auto;
+                min-width: 0;
+                flex-wrap: wrap;
+                justify-content: flex-end;
+                overflow: visible
+            }
+
             .search-inp {
-                width: 110px;
+                width: min(110px, 32vw);
                 font-size: 12px
             }
 
@@ -3129,6 +3357,25 @@
                 width: 30px;
                 height: 30px;
                 border-radius: 7px
+            }
+
+            .feature-launcher {
+                position: fixed;
+                left: 8px;
+                right: 8px;
+                top: auto !important;
+                bottom: calc(8px + var(--safe-bottom, 0px));
+                width: auto;
+                max-height: min(70vh, calc(100dvh - var(--hdr) - var(--safe-top) - var(--safe-bottom, 0px) - 24px))
+            }
+
+            .feature-launcher-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr))
+            }
+
+            .feature-launcher-item {
+                min-height: 40px;
+                font-size: 13px
             }
 
             .board-wrap {
@@ -6276,7 +6523,7 @@
         }
 
         /* ── CARD COMPONENT ── */
-        function Card({ card, onOpen, onDragStart, onDragOver, onDropOnCard, onQuickMove, now, timer }) {
+        function Card({ card, onOpen, onDragStart, onDragOver, onDropOnCard, onHoldStart, holding, onQuickMove, now, timer }) {
             const [dragSide, setDragSide] = useState(null);
             const blocker = parseBlocker(card.content);
             const days = Math.floor(((now || Date.now()) - new Date(card.createdAt).getTime()) / 864e5);
@@ -6287,9 +6534,15 @@
             const timerRunning = timer && timer.running && timer.remaining > 0;
             const timerPaused = timer && !timer.running && timer.remaining > 0;
             return (
-                <div className={`card ${ageCardClass}${dragSide === 'top' ? ' drag-over-top' : dragSide === 'bottom' ? ' drag-over-bottom' : ''}`}
+                <div className={`card ${ageCardClass}${holding ? ' holding' : ''}${dragSide === 'top' ? ' drag-over-top' : dragSide === 'bottom' ? ' drag-over-bottom' : ''}`}
                     data-cursor-anchor={'card:' + card.id}
-                    draggable onDragStart={e => {
+                    onPointerDown={e => onHoldStart(e, card)}
+                    draggable={!holding} onDragStart={e => {
+                        if (holding) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            return;
+                        }
                         e.dataTransfer.effectAllowed = 'move';
                         onDragStart(card.id);
                     }}
@@ -6337,7 +6590,7 @@
         /* ── COLUMN ── */
         function Column({ colData, cards, allCols, onCardDrop, onCardReorder, onColDragStart, onColDrop, onColDragOver,
             onOpen, onAddCard, onDeleteCol, onToggleLock, onRenameCol, dragCardId, isColDragging, isColDropTarget, now,
-            timers, onClearCards, onQuickMoveCard, onQuickMoveColumn }) {
+            timers, onClearCards, onQuickMoveCard, onQuickMoveColumn, onHoldStart, holdingCardId, holdTarget, holdPreview }) {
             const [renaming, setRenaming] = useState(false);
             const [renameVal, setRenameVal] = useState(colData.label);
             const blockerCount = cards.filter(c => parseBlocker(c.content)).length;
@@ -6423,10 +6676,12 @@
                         </div>
                     </div>
                     <div className="col-body">
-                        {cards.length === 0 && <div className="col-empty"><Icon name="Inbox" size={22} /><span>Drop cards
+                        {cards.length === 0 && !(holdTarget === colData.id && holdPreview) && <div className="col-empty"><Icon name="Inbox" size={22} /><span>Drop cards
                                     here</span></div>}
                         {cards.map(c => <Card key={c.id} card={c} now={now} timer={timers[c.id] || null}
                             onOpen={onOpen}
+                            onHoldStart={onHoldStart}
+                            holding={holdingCardId === c.id}
                             onQuickMove={onQuickMoveCard}
                             onDragStart={id => { onCardDrop._setDrag(id, colData.id); }}
                             onDragOver={(tid, pos) => { }}
@@ -6434,6 +6689,9 @@
                                 onCardReorder(colData.id, dragCardId || c.id, tid,
                                     pos);
                             }} />)}
+                        {holdTarget === colData.id && holdPreview && <div className="hold-preview">
+                            {holdPreview.task}<span style={{ display: 'block', color: 'var(--blue)' }}>↓ lands here</span>
+                        </div>}
                         <button className="col-add-btn" title="Add card" onClick={() => onAddCard(colData.id)} aria-label="Add card">
                             <Icon name="Plus" size={14} />
                         </button>
@@ -6522,6 +6780,48 @@
                     </div>
                 </div>
             );
+        }
+
+        /* ── HOLD TO MOVE (RADIAL) ── */
+        const HOLD_DELAY = 320;
+        const HOLD_SLOP = 9;
+
+        function holdRadialRadius(count) {
+            return Math.max(124, Math.ceil(count * 68 / Math.PI));
+        }
+
+        function holdRadialPositions(count, radius, side) {
+            if (!count) return [];
+            return Array.from({ length: count }, (_, index) => {
+                const angle = count === 1 ? 0 : -Math.PI / 2 + (index + 0.5) * Math.PI / count;
+                return { x: side * Math.cos(angle) * radius, y: Math.sin(angle) * radius };
+            });
+        }
+
+        function HoldMoveRadial({ card, cols, sourceCol, anchor, active, onPick }) {
+            const radius = holdRadialRadius(cols.length);
+            const rightX = anchor.left + anchor.width + 8;
+            const leftX = anchor.left - 8;
+            const rightSpace = window.innerWidth - rightX;
+            const side = rightSpace >= radius + 72 || rightSpace >= leftX ? 1 : -1;
+            const cx = side === 1 ? rightX : leftX;
+            const cy = anchor.top + anchor.height / 2;
+            const positions = holdRadialPositions(cols.length, radius, side);
+            return ReactDOM.createPortal(
+                <div className="hold-radial" style={{ left: cx, top: cy }}>
+                    <div className="hold-radial-center">{card.task}<span>Move to…</span></div>
+                    {cols.map((column, index) => <button key={column.id}
+                        className={'hold-radial-option' + (active === column.id ? ' active' : '')}
+                        style={{ left: positions[index].x, top: positions[index].y,
+                            '--dot-color': column.color || 'var(--bg4)' }}
+                        data-radial-col={column.id}
+                        disabled={column.id === sourceCol}
+                        onClick={e => { e.stopPropagation(); onPick(column.id); }}
+                        title={'Move to ' + column.label}>
+                        <span className="hold-radial-swatch" />
+                        <span className="hold-radial-label">{column.label}</span>
+                    </button>)}
+                </div>, document.body);
         }
 
         /* ── FLOATING PANEL ── */
@@ -8780,6 +9080,13 @@
             { id: 'shortcuts', key: '?', label: 'Shortcuts', icon: 'Keyboard', body: 'Open the complete shortcut guide or tap a feature there to launch it. Letter shortcuts work from the board, not while typing or editing a dialog. Escape closes tools; arrow keys navigate this tour.' },
         ];
 
+        const FEATURE_CATEGORIES = [
+            { label: 'Developer', icon: 'Code2', ids: ['diff', 'base64', 'ocr', 'diagrams', 'files', 'json'] },
+            { label: 'Team', icon: 'Users', ids: ['collaborate', 'drawing', 'ai', 'calendar', 'sync'] },
+            { label: 'Design', icon: 'Image', ids: ['pdf', 'image'] },
+            { label: 'Tool', icon: 'Wrench', ids: ['card', 'column', 'search', 'scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts'] },
+        ];
+
         function useGuideFocus(ref) {
             useEffect(() => {
                 const previous = document.activeElement;
@@ -9406,6 +9713,89 @@
                             }}>{item.badge.text}</span>}
                         </button>
                     )}
+                </div>
+            );
+        }
+
+        /* ── CATEGORIZED FEATURE LAUNCHER ── */
+        function FeatureLauncher({ group, onClose, onAction }) {
+            const ref = useRef();
+            const featuresById = useMemo(() => Object.fromEntries(APP_FEATURES.map(feature => [feature.id, feature])), []);
+            useEffect(() => {
+                function onClick(e) { if (ref.current && !ref.current.contains(e.target)) onClose(); }
+                setTimeout(() => document.addEventListener('mousedown', onClick), 50);
+                return () => document.removeEventListener('mousedown', onClick);
+            }, [onClose]);
+            return (
+                <div ref={ref} className="feature-launcher" role="dialog" aria-label={group.label}>
+                    <div className="feature-launcher-head">
+                        <Icon name={group.icon} size={14} /> {group.label}
+                        <button onClick={onClose} aria-label={'Close ' + group.label} title="Close"><Icon name="X" size={14} /></button>
+                    </div>
+                    <div className="feature-launcher-scroll">
+                        <div className="feature-launcher-grid">
+                            {group.ids.map(id => {
+                                const feature = featuresById[id];
+                                if (!feature) return null;
+                                return <button key={id} className="feature-launcher-item"
+                                    data-tour={'menu:' + id}
+                                    title={`${feature.label} (${feature.key.toUpperCase()})`}
+                                    onClick={() => { onClose(); onAction(id); }}>
+                                    <Icon name={feature.icon} size={14} />
+                                    <span>{feature.label}</span>
+                                    <span className="kbd">{feature.key.toUpperCase()}</span>
+                                </button>;
+                            })}
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        /* ── MOBILE FEATURE CATEGORY MENU ── */
+        function FeatureCategoryMenu({ onClose, onAction }) {
+            const ref = useRef();
+            const [selectedCategory, setSelectedCategory] = useState(null);
+            const featuresById = useMemo(() => Object.fromEntries(APP_FEATURES.map(feature => [feature.id, feature])), []);
+            const groups = selectedCategory ? FEATURE_CATEGORIES.filter(group => group.label === selectedCategory) : FEATURE_CATEGORIES;
+            useEffect(() => {
+                function onClick(e) { if (ref.current && !ref.current.contains(e.target)) onClose(); }
+                setTimeout(() => document.addEventListener('mousedown', onClick), 50);
+                return () => document.removeEventListener('mousedown', onClick);
+            }, [onClose]);
+            return (
+                <div ref={ref} className="feature-launcher mobile-feature-menu" role="dialog" aria-label="Features">
+                    <div className="feature-launcher-head">
+                        {selectedCategory
+                            ? <button className="feature-launcher-back" onClick={() => setSelectedCategory(null)} aria-label="Back to categories">
+                                <Icon name="ChevronLeft" size={14} /> {selectedCategory}
+                            </button>
+                            : <><Icon name="Code2" size={14} /> Features</>}
+                        <button onClick={onClose} aria-label="Close features" title="Close"><Icon name="X" size={14} /></button>
+                    </div>
+                    <div className="feature-launcher-scroll">
+                        {selectedCategory ? <div className="feature-launcher-grid">
+                            {groups[0].ids.map(id => {
+                                const feature = featuresById[id];
+                                if (!feature) return null;
+                                return <button key={id} className="feature-launcher-item"
+                                    data-tour={'menu:' + id}
+                                    title={`${feature.label} (${feature.key.toUpperCase()})`}
+                                    onClick={() => { onClose(); onAction(id); }}>
+                                    <Icon name={feature.icon} size={14} />
+                                    <span>{feature.label}</span>
+                                    <span className="kbd">{feature.key.toUpperCase()}</span>
+                                </button>;
+                            })}
+                        </div> : <div className="feature-category-list">
+                            {FEATURE_CATEGORIES.map(group => <button key={group.label} className="feature-category-item"
+                                onClick={() => setSelectedCategory(group.label)}>
+                                <Icon name={group.icon} size={16} />
+                                <span>{group.label}</span>
+                                <Icon name="ChevronRight" size={14} />
+                            </button>)}
+                        </div>}
+                    </div>
                 </div>
             );
         }
@@ -13613,6 +14003,9 @@
             const [dragCardFrom, setDragCardFrom] = useState(null);
             const [dragColId, setDragColId] = useState(null);
             const [colDropTarget, setColDropTarget] = useState(null);
+            const [holdMove, setHoldMove] = useState(null);
+            const holdRef = useRef(null);
+            const holdClickSuppressed = useRef(false);
             const [openCard, setOpenCard] = useState(null);
             const [quickMove, setQuickMove] = useState(null);
             const [openCardCol, setOpenCardCol] = useState(null);
@@ -13697,6 +14090,8 @@
             const [showAi, setShowAi] = useState(false);
             const [showKroki, setShowKroki] = useState(false);
             const [showOverflow, setShowOverflow] = useState(false);
+            const [openFeatureCategory, setOpenFeatureCategory] = useState(null);
+            const [mobileFeatureMenuOpen, setMobileFeatureMenuOpen] = useState(false);
             const [confetti, setConfetti] = useState(false);
             const confettiKey = useRef(0);
             const [toasts, setToasts] = useState([]);
@@ -13954,7 +14349,7 @@
                     if (e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
                     if (quickMove || openCard || addCardCol || showAddCol || showShortcuts || showEditor || showDraw
                         || showAi || showKroki || showBase64 || showPdf || showImage || showFileSharing || showJson || showCalendar
-                        || showOcr || showDiff || showSyncModal || (activeRoom && conflicts.length && showConflicts)) return;
+                        || showOcr || showDiff || showSyncModal || (activeRoom && conflicts.length && showConflicts) || openFeatureCategory || mobileFeatureMenuOpen) return;
                     const feature = APP_FEATURES.find(item => item.key === e.key.toLowerCase());
                     if (!feature) return;
                     e.preventDefault();
@@ -13986,6 +14381,8 @@
                 setShowSyncModal(false);
                 setShowConflicts(false);
                 setShowOverflow(false);
+                setOpenFeatureCategory(null);
+                setMobileFeatureMenuOpen(false);
                 setShowNotifPrompt(false);
             }
 
@@ -14272,6 +14669,98 @@
                 addToast('Deleted');
             }
 
+            function finishHoldMove() {
+                const h = holdRef.current;
+                if (!h) return;
+                clearTimeout(h.timer);
+                window.removeEventListener('pointermove', h.move);
+                window.removeEventListener('pointerup', h.up);
+                window.removeEventListener('pointercancel', h.cancel);
+                window.removeEventListener('blur', h.cancel);
+                window.removeEventListener('keydown', h.key);
+                window.removeEventListener('dragstart', h.dragStart, true);
+                holdRef.current = null;
+            }
+
+            function closeHoldMove() {
+                finishHoldMove();
+                setHoldMove(null);
+            }
+
+            function pickHoldTarget(toCol) {
+                const h = holdRef.current;
+                if (!h) return;
+                const wasOpen = h.opened;
+                closeHoldMove();
+                if (!wasOpen) return;
+                holdClickSuppressed.current = true;
+                setTimeout(() => { holdClickSuppressed.current = false; }, 80);
+                if (!toCol || toCol === h.fromCol) return;
+                if (['preparing', 'applying'].includes(commitRef.current?.phase)) {
+                    addToast('Wait for the final commit before moving items.', 'error');
+                    return;
+                }
+                const isDone = toCol === 'DONE' || colsRef.current.find(col => col.id === toCol)?.label?.toLowerCase() === 'done';
+                if (isDone && !h.card.doneAt) {
+                    confettiKey.current++;
+                    setConfetti(true);
+                    setTimeout(() => setConfetti(false), 3200);
+                }
+                onMoveCard(h.id, h.fromCol, toCol, undefined);
+            }
+
+            function beginHoldMove(e, card) {
+                if (holdRef.current || e.isPrimary === false || e.button !== undefined && e.button !== 0) return;
+                if (e.target.closest?.('button,input,textarea,select,a')) return;
+                if (['preparing', 'applying'].includes(commitRef.current?.phase)) return;
+                const fromCol = colsRef.current.find(col => (cardsRef.current[col.id] || []).some(c => c.id === card.id))?.id;
+                if (!fromCol) return;
+                const h = { id: card.id, card, fromCol, pointerId: e.pointerId, rect: e.currentTarget.getBoundingClientRect(),
+                    cardEl: e.currentTarget, startX: e.clientX, startY: e.clientY, opened: false, active: null, timer: null };
+                h.dragStart = event => {
+                    if (h.cardEl?.contains(event.target)) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                    }
+                };
+                h.move = event => {
+                    if (event.pointerId !== h.pointerId) return;
+                    if (!h.opened) {
+                        if (Math.hypot(event.clientX - h.startX, event.clientY - h.startY) > HOLD_SLOP) closeHoldMove();
+                        return;
+                    }
+                    const option = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-radial-col]');
+                    const id = option && !option.disabled ? option.dataset.radialCol : null;
+                    if (id !== h.active) {
+                        h.active = id;
+                        setHoldMove(current => current ? { ...current, active: id } : current);
+                    }
+                };
+                h.up = event => { if (event.pointerId === h.pointerId) pickHoldTarget(h.active); };
+                h.cancel = () => closeHoldMove();
+                h.key = event => { if (event.key === 'Escape') closeHoldMove(); };
+                h.timer = setTimeout(() => {
+                    if (holdRef.current !== h) return;
+                    h.opened = true;
+                    setHoldMove({ id: card.id, card, fromCol, rect: h.rect, active: null });
+                }, HOLD_DELAY);
+                holdRef.current = h;
+                window.addEventListener('pointermove', h.move);
+                window.addEventListener('pointerup', h.up);
+                window.addEventListener('pointercancel', h.cancel);
+                window.addEventListener('blur', h.cancel);
+                window.addEventListener('keydown', h.key);
+                window.addEventListener('dragstart', h.dragStart, true);
+            }
+
+            function consumeHoldClick() {
+                if (!holdClickSuppressed.current) return false;
+                holdClickSuppressed.current = false;
+                return true;
+            }
+
+            useEffect(() => () => finishHoldMove(), []);
+
             function onMoveCard(id, fromCol, toCol, position) {
                 if (fromCol === toCol && position === undefined) return true;
                 try {
@@ -14448,25 +14937,32 @@
                 return { ...item, shortcut: feature?.key, featureId: feature?.id };
             });
 
-            const renderFeatureShortcuts = () => (
+            const renderFeatureCategories = () => (
                 <>
-                    <HeaderTool icon="ScanText" label="Image → Text" active={showOcr}
-                        onClick={() => setShowOcr(o => !o)} />
-                    <HeaderTool icon="Files" label="Diff Checker" active={showDiff}
-                        onClick={() => setShowDiff(o => !o)} />
-                    <HeaderTool icon="Binary" label="Converter" active={showBase64}
-                        onClick={() => setShowBase64(o => !o)} />
-                    <HeaderTool icon="FilePenLine" label="PDF Editor" active={showPdf}
-                        onClick={() => setShowPdf(o => !o)} />
-                    <HeaderTool icon="Image" label="Image Editor" active={showImage}
-                        onClick={() => setShowImage(true)} />
-                    <HeaderTool icon="Send" label="File Sharing" active={showFileSharing}
-                        onClick={() => runFeature('files')} />
-                    <HeaderTool icon="Workflow" label="Diagrams" active={showKroki}
-                        onClick={() => setShowKroki(o => !o)} />
-                    <HeaderTool icon="Braces" label="JSON Prettifier" active={showJson}
-                        onClick={() => setShowJson(o => !o)} />
+                    {FEATURE_CATEGORIES.map(group => {
+                        const isOpen = openFeatureCategory === group.label;
+                        return <div key={group.label} style={{ position: 'relative' }}>
+                            <HeaderTool icon={group.icon} label={group.label} active={isOpen}
+                                onClick={() => setOpenFeatureCategory(isOpen ? null : group.label)} />
+                            {isOpen && <FeatureLauncher group={group}
+                                onClose={() => setOpenFeatureCategory(null)}
+                                onAction={id => { closeFeaturePanels(); runFeature(id); }} />}
+                            {group.label === 'Tool' && showOverflow && <OverflowMenu items={overflowItems}
+                                tourActive={showTour} onClose={() => setShowOverflow(false)} />}
+                        </div>;
+                    })}
                 </>
+            );
+
+            const renderMobileFeatureCategoryMenu = () => (
+                <div style={{ position: 'relative' }}>
+                    <HeaderTool icon="Code2" label="Features" active={mobileFeatureMenuOpen}
+                        onClick={() => setMobileFeatureMenuOpen(o => !o)} />
+                    {mobileFeatureMenuOpen && <FeatureCategoryMenu
+                        onClose={() => setMobileFeatureMenuOpen(false)}
+                        onAction={id => { closeFeaturePanels(); runFeature(id); }} />}
+                    {showOverflow && <OverflowMenu items={overflowItems} tourActive={showTour} onClose={() => setShowOverflow(false)} />}
+                </div>
             );
 
             const renderDesktopHeader = () => (
@@ -14505,23 +15001,7 @@
                         </div>
                         <HeaderTool icon="NotebookPen" label="Scratch Pad" tour="scratch" active={showEditor}
                             onClick={() => setShowEditor(o => !o)} />
-                        <HeaderTool icon="Paintbrush" label="Drawing" onClick={() => setShowDraw(true)} />
-                        {renderFeatureShortcuts()}
-                        <HeaderTool icon="CalendarDays" label="Calendar" tour="calendar" active={showCalendar}
-                            onClick={() => { if (showCalendar) setShowCalendar(false); else runFeature('calendar'); }} />
-                        <HeaderTool icon="RefreshCw" label="Device Sync" tour="sync" active={deviceSync}
-                            onClick={() => runFeature('sync')} />
-                        <HeaderTool icon="Users" label="Collaborate" tour="collaborate" active={collaborative}
-                            onClick={() => runFeature('collaborate')} />
-                        <div style={{ position: 'relative' }}>
-                            <HeaderTool icon="Wrench" label="Tools" active={showOverflow}
-                                onClick={() => setShowOverflow(o => !o)} />
-                            {showOverflow && <OverflowMenu items={overflowItems} tourActive={showTour} onClose={() => setShowOverflow(false)} />}
-                        </div>
-                        <button className="ibtn" data-tip={light ? 'Dark mode' : 'Light mode'} onClick={() => setLight(
-                            l => !l)} aria-label={light ? 'Dark mode' : 'Light mode'}>{light
-                                ? <Icon name="Moon" />
-                                : <Icon name="Sun" />}</button>
+                        {renderFeatureCategories()}
                     </div>
                 </>
             );
@@ -14556,15 +15036,9 @@
                             setSearchOpen(o =>
                                 !o); if (!searchOpen) setTimeout(() => searchRef.current?.focus(), 80);
                         }}><Icon name="Search" /></button>
-                        {!mobile && renderFeatureShortcuts()}
-                        <HeaderTool icon="RefreshCw" label="Device Sync" tour="sync" active={deviceSync} onClick={() => runFeature('sync')} />
-                        <button className={`ibtn${collaborative ? ' active' : ''}`}
-                            aria-label="Collaborate" title="Collaborate (Q)" data-tour="collaborate" onClick={() => runFeature('collaborate')} style={{ position: 'relative' }}><Icon name="Users" size={14} />{(collaborative && peerStatus ===
-                                            'connected') && <div className={`sync-dot ${peerStatus === 'connected' ? 'connected' : 'connecting'}`}
-                                                style={{ position: 'absolute', bottom: -2, right: -2, width: 8, height: 8 }} />}</button>
-                        <div data-tour="mobile-menu" style={{ position: 'relative' }}><button className={`ibtn header-tool${showOverflow ? ' active' : ''}`}
-                            aria-label="Tools" title="Tools (K)" data-tour="tools" onClick={() => setShowOverflow(o => !o)}><Icon name="Wrench" /></button>{showOverflow &&
-                                        <OverflowMenu items={overflowItems} tourActive={showTour} onClose={() => setShowOverflow(false)} />}</div>
+                        <HeaderTool icon="NotebookPen" label="Scratch Pad" tour="scratch" active={showEditor}
+                            onClick={() => setShowEditor(o => !o)} />
+                        {renderMobileFeatureCategoryMenu()}
                     </div>
                 </>
             );
@@ -14642,7 +15116,11 @@
                                         colDropTarget === col.id}
                                     onCardDrop={onCardDrop} onCardReorder={onCardReorder}
                                     onColDragStart={onColDragStart} onColDragOver={onColDragOver} onColDrop={onColDrop}
+                                    onHoldStart={beginHoldMove} holdingCardId={holdMove?.id}
+                                    holdTarget={holdMove?.active}
+                                    holdPreview={holdMove?.active === col.id ? holdMove.card : null}
                                     onOpen={card => {
+                                        if (consumeHoldClick()) return;
                                         setFollowHost(false);
                                         setOpenCard(card);
                                         setOpenCardCol(col.id);
@@ -14676,6 +15154,9 @@
                     {showAddCol && <AddColModal onClose={() => setShowAddCol(false)} onAdd={onAddCol} />}
                     {quickMove && <QuickMoveModal key={quickMove.type + quickMove.id} target={quickMove} cols={cols} cards={cards}
                         onClose={() => setQuickMove(null)} onMove={onQuickMove} />}
+                    {holdMove && <HoldMoveRadial key={holdMove.id} card={holdMove.card} cols={cols}
+                        sourceCol={holdMove.fromCol} anchor={holdMove.rect} active={holdMove.active}
+                        onPick={toCol => pickHoldTarget(toCol)} />}
                     {showShortcuts && <ShortcutsPanel onClose={() => setShowShortcuts(false)} onAction={id => {
                         closeFeaturePanels(); runFeature(id);
                     }} />}

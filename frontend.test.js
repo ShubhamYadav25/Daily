@@ -877,6 +877,62 @@ test('quick move validates stale entities, bounds and column locks', () => {
     assert.deepEqual(moveColumns.map(column => column.id), ['TODO', 'DONE', 'OTHER']);
 });
 
+const holdSource = source.slice(source.indexOf('function holdRadialRadius('), source.indexOf('function HoldMoveRadial('));
+const holdTools = vm.runInNewContext(holdSource + '\n({ holdRadialPositions, holdRadialRadius })');
+
+test('hold-to-move lays columns out on a half circle beside the card and scales the radius', () => {
+    const right = holdTools.holdRadialPositions(4, 100, 1);
+    assert.equal(right.length, 4);
+    assert.ok(right.every(point => point.x > 0));
+    assert.ok(right.every((point, index) => index === 0 || point.y > right[index - 1].y));
+    const left = holdTools.holdRadialPositions(4, 100, -1);
+    assert.ok(left.every((point, index) => point.x === -right[index].x && point.y === right[index].y));
+    assert.equal(JSON.stringify(holdTools.holdRadialPositions(0, 100, 1)), '[]');
+    assert.ok(holdTools.holdRadialRadius(8) > holdTools.holdRadialRadius(4));
+});
+
+test('holding a card opens a radial column picker with a destination preview', () => {
+    const card = source.slice(source.indexOf('function Card('), source.indexOf('/* ── COLUMN ── */'));
+    const column = source.slice(source.indexOf('function Column('), source.indexOf('function moveBoardColumn('));
+    assert.ok(card.includes('onPointerDown={e => onHoldStart(e, card)}'));
+    assert.ok(card.includes('holding ? \' holding\''));
+    assert.ok(card.includes('draggable={!holding}'));
+    assert.ok(card.includes('if (holding) {'));
+    assert.ok(!column.includes('col-hold-target'));
+    assert.ok(column.includes('hold-preview'));
+    assert.ok(source.includes('holdRadialRadius(cols.length)'));
+    assert.ok(source.includes('ReactDOM.createPortal'));
+    assert.ok(source.includes('HOLD_DELAY'));
+    assert.ok(source.includes('data-radial-col='));
+    assert.ok(source.includes("window.addEventListener('dragstart', h.dragStart, true)"));
+    assert.ok(source.includes("window.removeEventListener('dragstart', h.dragStart, true)"));
+});
+
+test('feature launcher categorizes every registered feature in a scrollable dropdown', () => {
+    const featureSource = source.slice(source.indexOf('const APP_FEATURES'), source.indexOf('const FEATURE_CATEGORIES'));
+    const categorySource = source.slice(source.indexOf('const FEATURE_CATEGORIES'), source.indexOf('function useGuideFocus'));
+    const context = {};
+    vm.runInNewContext(featureSource + categorySource + '\nthis.featureIds = APP_FEATURES.map(feature => feature.id); this.categories = FEATURE_CATEGORIES;', context);
+    const categorized = context.categories.flatMap(group => group.ids);
+    assert.equal(new Set(categorized).size, categorized.length);
+    assert.deepEqual([...categorized].sort(), [...context.featureIds].sort());
+    assert.equal(JSON.stringify(context.categories.map(group => group.label)), JSON.stringify(['Developer', 'Team', 'Design', 'Tool']));
+    assert.equal(JSON.stringify(context.categories[0].ids), JSON.stringify(['diff', 'base64', 'ocr', 'diagrams', 'files', 'json']));
+    assert.equal(JSON.stringify(context.categories[1].ids), JSON.stringify(['collaborate', 'drawing', 'ai', 'calendar', 'sync']));
+    assert.equal(JSON.stringify(context.categories[2].ids), JSON.stringify(['pdf', 'image']));
+    assert.ok(source.includes('className="feature-launcher"'));
+    assert.ok(source.includes('className="feature-launcher-scroll"'));
+    assert.ok(source.includes('overflow-y: auto'));
+    assert.ok(source.includes('const renderFeatureCategories'));
+    assert.ok(source.includes('icon={group.icon} label={group.label}'));
+    assert.ok(source.includes('{renderFeatureCategories()}'));
+    assert.ok(source.includes('function FeatureLauncher({ group, onClose, onAction })'));
+    assert.ok(source.includes('function FeatureCategoryMenu('));
+    assert.ok(source.includes('renderMobileFeatureCategoryMenu'));
+    assert.ok(source.includes('@media(max-width:640px)'));
+    assert.ok(source.includes('flex-wrap: wrap;'));
+});
+
 function scratchBackupHarness() {
     let download, input;
     const calls = [];
