@@ -884,6 +884,73 @@
             align-items: center
         }
 
+        .hidden-wrap .ibtn { position: relative; }
+
+        .hidden-panel {
+            position: absolute;
+            top: calc(100% + 6px);
+            right: 0;
+            z-index: 500;
+            width: min(320px, 90vw);
+            max-height: 60vh;
+            overflow-y: auto;
+            background: var(--bg2);
+            border: 1px solid var(--border2);
+            border-radius: 10px;
+            box-shadow: var(--shadow);
+            padding: 8px
+        }
+
+        .hidden-panel-hdr {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-weight: 700;
+            font-size: 12px;
+            padding: 2px 4px 8px
+        }
+
+        .hidden-empty { padding: 10px; color: var(--text3); font-size: 12px; text-align: center; }
+
+        .hidden-group + .hidden-group { margin-top: 8px; }
+
+        .hidden-group-title {
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: .05em;
+            color: var(--text3);
+            padding: 4px 4px 6px
+        }
+
+        .hidden-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 6px 4px;
+            border-top: 1px solid var(--border)
+        }
+
+        .hidden-name {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 0;
+            font-size: 12px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap
+        }
+
+        .hidden-col {
+            font-size: 9px;
+            color: var(--text3);
+            background: var(--bg3);
+            border-radius: 4px;
+            padding: 1px 5px;
+            flex-shrink: 0
+        }
+
         .search-inp {
             background: var(--bg3);
             border: 1px solid var(--border);
@@ -1113,6 +1180,8 @@
         .card.holding {
             opacity: .35;
             user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
             -webkit-user-drag: none;
             touch-action: none
         }
@@ -1138,7 +1207,7 @@
             border: 1px solid var(--border2);
             color: var(--text2);
             font-size: 11px;
-            max-width: 180px;
+            max-width: min(180px, 60vw);
             text-align: center;
             white-space: nowrap;
             overflow: hidden;
@@ -1149,6 +1218,10 @@
             position: absolute;
             transform: translate(-50%, -50%);
             pointer-events: auto;
+            touch-action: none;
+            -webkit-touch-callout: none;
+            user-select: none;
+            -webkit-user-select: none;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -1188,6 +1261,30 @@
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap
+        }
+
+        /* Hold-to-move radial: smaller, tighter targets on mobile */
+        @media (max-width: 560px) {
+            .hold-radial-option {
+                padding: 6px 7px;
+                font-size: 10px;
+                gap: 3px;
+                border-radius: 9px
+            }
+
+            .hold-radial-swatch {
+                width: 12px;
+                height: 12px
+            }
+
+            .hold-radial-label {
+                max-width: 76px
+            }
+
+            .hold-radial-center {
+                font-size: 10px;
+                padding: 5px 8px
+            }
         }
 
         .col-hdr {
@@ -1457,6 +1554,24 @@
             align-items: center;
             gap: 5px;
             flex-wrap: wrap
+        }
+
+        /* Card action icons (move / hide) stay hidden until hover, like column actions */
+        .card-meta .chbtn {
+            opacity: 0;
+            transition: opacity .12s
+        }
+
+        .card:hover .card-meta .chbtn,
+        .card-meta .chbtn:focus,
+        .card-meta .chbtn:focus-visible,
+        .card-meta .chbtn.lock-on {
+            opacity: 1
+        }
+
+        /* Touch devices have no hover: always show card action icons */
+        @media (hover: none) {
+            .card-meta .chbtn { opacity: 1 }
         }
 
         .priority {
@@ -3965,6 +4080,20 @@
             cursor: default;
         }
 
+        .scratch-mode-switch {
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+            padding-right: 4px;
+            border-right: 1px solid var(--border);
+            margin-right: 2px
+        }
+
+        .scratch-window .fp-hdr .scratch-mode-switch button.active {
+            background: var(--blue);
+            color: #fff
+        }
+
         .scratch-editor .md-editor-toolbar {
             padding: 8px !important;
             gap: 4px !important;
@@ -5148,11 +5277,14 @@
             return lines.join('\n');
         }
 
-        function MdEditor({ value, onChange, fill = false, lineNumbers = false, ariaLabel, previewValue, allowImages = true }) {
+        function MdEditor({ value, onChange, fill = false, lineNumbers = false, ariaLabel, previewValue, allowImages = true,
+            mode: controlledMode, onModeChange, hideModeSwitch = false }) {
             const ta = useRef();
             const gutter = useRef();
             const mobile = useIsMobile();
-            const [mode, setMode] = useState('write');
+            const [uncontrolledMode, setUncontrolledMode] = useState('write');
+            const mode = controlledMode !== undefined ? controlledMode : uncontrolledMode;
+            const setMode = next => { if (onModeChange) onModeChange(next); else setUncontrolledMode(next); };
             const [edH, setEdH] = useState(isMobile() ? 160 : 220);
             const resizing = useRef(false);
             const resizeStart = useRef(null);
@@ -5910,7 +6042,7 @@
                                 )}
                             </div>
                         </div>
-                        <div className="md-editor-modes" style={{
+                        {!hideModeSwitch && <div className="md-editor-modes" style={{
                             marginLeft: fill ? 0 : 'auto', display: 'flex', gap: 2,
                             ...(fill ? { order: -1, flexBasis: '100%', paddingBottom: 6, marginBottom: 2, borderBottom: '1px solid var(--border)' } : {})
                         }}>
@@ -5932,7 +6064,7 @@
                                     {fill && <span>{id === 'write' ? 'Write' : id === 'split' ? 'Split' : 'Preview'}</span>}
                                 </button>
                             ))}
-                        </div>
+                        </div>}
                     </div>
                     <div className="md-editor-body" style={{
                         display: 'flex', height: fill ? undefined : edH, position: 'relative',
@@ -6523,7 +6655,7 @@
         }
 
         /* ── CARD COMPONENT ── */
-        function Card({ card, onOpen, onDragStart, onDragOver, onDropOnCard, onHoldStart, holding, onQuickMove, now, timer }) {
+        function Card({ card, onOpen, onDragStart, onDragOver, onDropOnCard, onHoldStart, holding, onQuickMove, onHideCard, now, timer }) {
             const [dragSide, setDragSide] = useState(null);
             const blocker = parseBlocker(card.content);
             const days = Math.floor(((now || Date.now()) - new Date(card.createdAt).getTime()) / 864e5);
@@ -6579,6 +6711,9 @@
                         <button className="chbtn" title="Move to any column" aria-label={'Move card: ' + card.task}
                             onClick={e => { e.stopPropagation(); onQuickMove(card.id); }}>
                             <Icon name="ArrowRightLeft" size={14} /></button>
+                        <button className="chbtn" title="Hide card" aria-label={'Hide card: ' + card.task}
+                            onClick={e => { e.stopPropagation(); onHideCard(card.id); }}>
+                            <Icon name="EyeOff" size={14} /></button>
                     </div>
                     {blocker && <div className="card-blocker"><div className="blocker-lbl"><Icon name="CircleAlert" size="1em" /> BLOCKER</div><div
                         style={{ lineHeight: 1.35 }}>{blocker.slice(0, 120)}{blocker.length > 120 ? '…' :
@@ -6590,7 +6725,7 @@
         /* ── COLUMN ── */
         function Column({ colData, cards, allCols, onCardDrop, onCardReorder, onColDragStart, onColDrop, onColDragOver,
             onOpen, onAddCard, onDeleteCol, onToggleLock, onRenameCol, dragCardId, isColDragging, isColDropTarget, now,
-            timers, onClearCards, onQuickMoveCard, onQuickMoveColumn, onHoldStart, holdingCardId, holdTarget, holdPreview }) {
+            timers, onClearCards, onQuickMoveCard, onQuickMoveColumn, onHoldStart, holdingCardId, holdTarget, holdPreview, onHideCard, onHideColumn }) {
             const [renaming, setRenaming] = useState(false);
             const [renameVal, setRenameVal] = useState(colData.label);
             const blockerCount = cards.filter(c => parseBlocker(c.content)).length;
@@ -6669,6 +6804,10 @@
                             <button className="chbtn" title="Rename" onClick={() => setRenaming(true)} aria-label="Rename">
                                 <Icon name="Pencil" size={10} />
                             </button>
+                            <button className="chbtn" title="Hide column" aria-label={'Hide column: ' + colData.label}
+                                onClick={() => onHideColumn(colData.id)}>
+                                <Icon name="EyeOff" size={10} />
+                            </button>
                             <button className="chbtn del-col" title="Delete column" onClick={() => onDeleteCol(colData
                                 .id)} aria-label="Delete column">
                                 <Icon name="Trash2" size={10} />
@@ -6683,6 +6822,7 @@
                             onHoldStart={onHoldStart}
                             holding={holdingCardId === c.id}
                             onQuickMove={onQuickMoveCard}
+                            onHideCard={id => onHideCard(colData.id, id)}
                             onDragStart={id => { onCardDrop._setDrag(id, colData.id); }}
                             onDragOver={(tid, pos) => { }}
                             onDropOnCard={(tid, pos) => {
@@ -6799,23 +6939,31 @@
         }
 
         function HoldMoveRadial({ card, cols, sourceCol, anchor, active, onPick }) {
+            /* Only show destination columns — hide the column the card already lives in. */
+            const destinations = cols.filter(column => column.id !== sourceCol);
             const radius = holdRadialRadius(cols.length);
+            const vw = window.innerWidth, vh = window.innerHeight;
+            const margin = 84; /* room for an option + its label around the arc */
+            /* Keep the half circle inside the viewport on small/mobile screens. */
+            const maxRadius = Math.max(72, Math.min(vw, vh) / 2 - margin);
+            const r = Math.min(radius, maxRadius);
             const rightX = anchor.left + anchor.width + 8;
             const leftX = anchor.left - 8;
-            const rightSpace = window.innerWidth - rightX;
-            const side = rightSpace >= radius + 72 || rightSpace >= leftX ? 1 : -1;
-            const cx = side === 1 ? rightX : leftX;
-            const cy = anchor.top + anchor.height / 2;
-            const positions = holdRadialPositions(cols.length, radius, side);
+            const rightSpace = vw - rightX;
+            const side = rightSpace >= leftX ? 1 : -1;
+            const halfSpread = r + margin;
+            const clamp = (value, lo, hi) => Math.min(Math.max(value, lo), Math.max(lo, hi));
+            const cx = clamp(side === 1 ? rightX : leftX, halfSpread, vw - halfSpread);
+            const cy = clamp(anchor.top + anchor.height / 2, halfSpread, vh - halfSpread);
+            const positions = holdRadialPositions(destinations.length, r, side);
             return ReactDOM.createPortal(
                 <div className="hold-radial" style={{ left: cx, top: cy }}>
                     <div className="hold-radial-center">{card.task}<span>Move to…</span></div>
-                    {cols.map((column, index) => <button key={column.id}
+                    {destinations.map((column, index) => <button key={column.id}
                         className={'hold-radial-option' + (active === column.id ? ' active' : '')}
                         style={{ left: positions[index].x, top: positions[index].y,
                             '--dot-color': column.color || 'var(--bg4)' }}
                         data-radial-col={column.id}
-                        disabled={column.id === sourceCol}
                         onClick={e => { e.stopPropagation(); onPick(column.id); }}
                         title={'Move to ' + column.label}>
                         <span className="hold-radial-swatch" />
@@ -6974,6 +7122,14 @@
             const [lineNumbers, setLineNumbers] = useState(() => loadLS('daily_scratch_lines') === 'true');
             const [renamingId, setRenamingId] = useState(null);
             const [renameVal, setRenameVal] = useState('');
+            const [mode, setMode] = useState(() => {
+                const saved = loadLS('daily_scratch_mode', 'write');
+                return ['write', 'split', 'preview'].includes(saved) ? saved : 'write';
+            });
+            function setScratchMode(next) {
+                setMode(next);
+                try { localStorage.setItem('daily_scratch_mode', next); } catch { }
+            }
             const tab = tabs.find(item => item.id === activeTab);
             const selectedId = tab?.id || 'shared';
             const tabList = useRef();
@@ -7047,6 +7203,13 @@
                         storageKey="scratch" className="scratch-window" dragSurface minHeight={320}
                         extraHeaderContent={
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginRight: 4 }}>
+                                <div className="scratch-mode-switch" role="group" aria-label="Editor view">
+                                    {[['write', 'Pencil', 'Write notes'], ['split', 'Columns2', 'Write and preview'], ['preview', 'Eye', 'Preview notes']].map(([id, icon, label]) =>
+                                        <button key={id} type="button" title={label} aria-label={label} aria-pressed={mode === id}
+                                            className={mode === id ? 'active' : ''}
+                                            onMouseDown={ev => ev.preventDefault()} onClick={() => setScratchMode(id)}>
+                                            <Icon name={icon} size={14} /></button>)}
+                                </div>
                                 <button title={vertical ? 'Show tabs horizontally' : 'Show tabs vertically'} aria-label="Vertical Scratch tabs"
                                     aria-pressed={vertical} onClick={() => togglePreference('daily_scratch_vertical', !vertical, setVertical)}>
                                     <Icon name="PanelLeft" size={14} /></button>
@@ -7104,7 +7267,8 @@
                             </div>
                             <div id="scratch-tab-panel" role="tabpanel" aria-labelledby={'scratch-tab-' + selectedId}
                                 style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-                                <MdEditor key={selectedId} value={selectedContent} onChange={changeContent} lineNumbers={lineNumbers} fill />
+                                <MdEditor key={selectedId} value={selectedContent} onChange={changeContent} lineNumbers={lineNumbers} fill
+                                    mode={mode} onModeChange={setScratchMode} hideModeSwitch />
                             </div>
                         </div>
                     </FloatingPanel>
@@ -14104,6 +14268,7 @@
             });
             const [search, setSearch] = useState('');
             const [searchOpen, setSearchOpen] = useState(false);
+            const [showHidden, setShowHidden] = useState(false);
             const searchRef = useRef();
             const [pwaPrompt, setPwaPrompt] = useState(null);
 
@@ -14679,6 +14844,9 @@
                 window.removeEventListener('blur', h.cancel);
                 window.removeEventListener('keydown', h.key);
                 window.removeEventListener('dragstart', h.dragStart, true);
+                window.removeEventListener('contextmenu', h.context, true);
+                window.removeEventListener('touchmove', h.touchMove);
+                try { h.cardEl?.releasePointerCapture?.(h.pointerId); } catch { }
                 holdRef.current = null;
             }
 
@@ -14715,6 +14883,8 @@
                 if (['preparing', 'applying'].includes(commitRef.current?.phase)) return;
                 const fromCol = colsRef.current.find(col => (cardsRef.current[col.id] || []).some(c => c.id === card.id))?.id;
                 if (!fromCol) return;
+                /* Nothing to move to when this is the only column. */
+                if (colsRef.current.filter(col => !col.hidden).length < 2) return;
                 const h = { id: card.id, card, fromCol, pointerId: e.pointerId, rect: e.currentTarget.getBoundingClientRect(),
                     cardEl: e.currentTarget, startX: e.clientX, startY: e.clientY, opened: false, active: null, timer: null };
                 h.dragStart = event => {
@@ -14723,6 +14893,9 @@
                         event.stopPropagation();
                     }
                 };
+                /* Mobile: long-press must not open the native context menu or start scrolling. */
+                h.context = event => { event.preventDefault(); event.stopPropagation(); };
+                h.touchMove = event => { if (h.opened) event.preventDefault(); };
                 h.move = event => {
                     if (event.pointerId !== h.pointerId) return;
                     if (!h.opened) {
@@ -14736,7 +14909,13 @@
                         setHoldMove(current => current ? { ...current, active: id } : current);
                     }
                 };
-                h.up = event => { if (event.pointerId === h.pointerId) pickHoldTarget(h.active); };
+                h.up = event => {
+                    if (event.pointerId !== h.pointerId) return;
+                    /* Re-check what's under the pointer at release (robust on touch). */
+                    const option = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-radial-col]');
+                    const id = option && !option.disabled ? option.dataset.radialCol : null;
+                    pickHoldTarget(id || h.active);
+                };
                 h.cancel = () => closeHoldMove();
                 h.key = event => { if (event.key === 'Escape') closeHoldMove(); };
                 h.timer = setTimeout(() => {
@@ -14751,6 +14930,10 @@
                 window.addEventListener('blur', h.cancel);
                 window.addEventListener('keydown', h.key);
                 window.addEventListener('dragstart', h.dragStart, true);
+                window.addEventListener('contextmenu', h.context, true);
+                window.addEventListener('touchmove', h.touchMove, { passive: false });
+                /* Keep receiving moves/release even if the pointer leaves the card (mobile). */
+                try { h.cardEl?.setPointerCapture?.(e.pointerId); } catch { }
             }
 
             function consumeHoldClick() {
@@ -14760,6 +14943,26 @@
             }
 
             useEffect(() => () => finishHoldMove(), []);
+
+            function hideCard(colId, id) {
+                setCards(c => ({ ...c, [colId]: (c[colId] || []).map(x => x.id === id ? { ...x, hidden: true, updatedAt: new Date().toISOString() } : x) }));
+                addToast('Card hidden', 'success');
+            }
+
+            function unhideCard(colId, id) {
+                setCards(c => ({ ...c, [colId]: (c[colId] || []).map(x => x.id === id ? { ...x, hidden: false, updatedAt: new Date().toISOString() } : x) }));
+                addToast('Card unhidden', 'success');
+            }
+
+            function hideColumn(id) {
+                setCols(c => c.map(col => col.id === id ? { ...col, hidden: true } : col));
+                addToast('Column hidden', 'success');
+            }
+
+            function unhideColumn(id) {
+                setCols(c => c.map(col => col.id === id ? { ...col, hidden: false } : col));
+                addToast('Column unhidden', 'success');
+            }
 
             function onMoveCard(id, fromCol, toCol, position) {
                 if (fromCol === toCol && position === undefined) return true;
@@ -14857,16 +15060,21 @@
 
             const q = search.trim().toLowerCase();
             const filteredCards = useMemo(() => {
-                if (!q) return cards; const out = {}; Object.keys(cards).forEach(
+                const out = {}; Object.keys(cards).forEach(
                     k => {
-                        out[k] = (cards[k] || []).filter(c => c.task.toLowerCase().includes(q) || (c.content || '')
-                            .toLowerCase().includes(q));
+                        out[k] = (cards[k] || []).filter(c => !c.hidden && (!q || c.task.toLowerCase().includes(q) || (c.content || '')
+                            .toLowerCase().includes(q)));
                     }); return out;
             }, [cards, q]);
-            const totalAll = cols.reduce((a, c) => a + (cards[c.id] || []).length, 0);
-            const totalBlockers = cols.reduce((a, c) => a + (cards[c.id] || []).filter(x => parseBlocker(x.content))
+            const visibleCols = cols.filter(c => !c.hidden);
+            const totalAll = visibleCols.reduce((a, c) => a + (cards[c.id] || []).filter(x => !x.hidden).length, 0);
+            const totalBlockers = visibleCols.reduce((a, c) => a + (cards[c.id] || []).filter(x => !x.hidden && parseBlocker(x.content))
                 .length, 0);
-            const totalDone = cols.reduce((a, c) => a + (cards[c.id] || []).filter(x => x.doneAt).length, 0);
+            const totalDone = visibleCols.reduce((a, c) => a + (cards[c.id] || []).filter(x => !x.hidden && x.doneAt).length, 0);
+            const hiddenCols = cols.filter(c => c.hidden);
+            const hiddenCards = cols.flatMap(col =>
+                (cards[col.id] || []).filter(card => card.hidden).map(card => ({ card, colId: col.id, colLabel: col.label })));
+            const hiddenCount = hiddenCols.length + hiddenCards.length;
             const activeTimers = Object.values(timers).filter(t => t.running && t.remaining > 0).length;
 
             const overflowItems = [
@@ -14965,6 +15173,34 @@
                 </div>
             );
 
+            const renderHiddenControl = () => (
+                <div className="hidden-wrap" style={{ position: 'relative' }}>
+                    <button className={`ibtn${showHidden ? ' active' : ''}`} data-tip="Hidden"
+                        onClick={() => setShowHidden(o => !o)}
+                        aria-label="Hidden cards and columns" title="Hidden cards & columns"
+                        aria-pressed={showHidden}><Icon name="EyeOff" /></button>
+                    {showHidden && <div className="hidden-panel" role="dialog" aria-label="Hidden items">
+                        <div className="hidden-panel-hdr"><span>Hidden</span><button className="ibtn" aria-label="Close hidden panel" onClick={() => setShowHidden(false)}><Icon name="X" size={14} /></button></div>
+                        {hiddenCount === 0 ? <div className="hidden-empty">Nothing hidden</div> : <>
+                            {hiddenCols.length > 0 && <div className="hidden-group">
+                                <div className="hidden-group-title">Columns</div>
+                                {hiddenCols.map(col => <div key={col.id} className="hidden-row">
+                                    <span className="hidden-name"><span className="col-dot" style={{ background: col.color }} />{col.label}</span>
+                                    <button className="btn" onClick={() => unhideColumn(col.id)}>Unhide</button>
+                                </div>)}
+                            </div>}
+                            {hiddenCards.length > 0 && <div className="hidden-group">
+                                <div className="hidden-group-title">Cards</div>
+                                {hiddenCards.map(({ card, colId, colLabel }) => <div key={card.id} className="hidden-row">
+                                    <span className="hidden-name"><span className="hidden-col">{colLabel}</span>{card.task}</span>
+                                    <button className="btn" onClick={() => unhideCard(colId, card.id)}>Unhide</button>
+                                </div>)}
+                            </div>}
+                        </>}
+                    </div>}
+                </div>
+            );
+
             const renderDesktopHeader = () => (
                 <>
                     <div className="stats-desktop" style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
@@ -14999,6 +15235,7 @@
                                     .current?.focus(), 80);
                             }} aria-label="Search" title="Search (/)" data-tour="search"><Icon name="Search" /></button>
                         </div>
+                        {renderHiddenControl()}
                         <HeaderTool icon="NotebookPen" label="Scratch Pad" tour="scratch" active={showEditor}
                             onClick={() => setShowEditor(o => !o)} />
                         {renderFeatureCategories()}
@@ -15036,6 +15273,7 @@
                             setSearchOpen(o =>
                                 !o); if (!searchOpen) setTimeout(() => searchRef.current?.focus(), 80);
                         }}><Icon name="Search" /></button>
+                        {renderHiddenControl()}
                         <HeaderTool icon="NotebookPen" label="Scratch Pad" tour="scratch" active={showEditor}
                             onClick={() => setShowEditor(o => !o)} />
                         {renderMobileFeatureCategoryMenu()}
@@ -15109,8 +15347,8 @@
                             setDragColId(null);
                             setColDropTarget(null);
                         }}>
-                            {cols.map(col => (
-                                <Column key={col.id} colData={col} cards={filteredCards[col.id] || []} allCols={cols}
+                            {visibleCols.map(col => (
+                                <Column key={col.id} colData={col} cards={filteredCards[col.id] || []} allCols={visibleCols}
                                     now={now} timers={timers}
                                     dragCardId={dragCardId} isColDragging={dragColId === col.id} isColDropTarget={
                                         colDropTarget === col.id}
@@ -15130,6 +15368,8 @@
                                     onClearCards={onClearCards}
                                     onQuickMoveCard={id => setQuickMove({ type: 'card', id })}
                                     onQuickMoveColumn={id => setQuickMove({ type: 'column', id })}
+                                    onHideCard={hideCard}
+                                    onHideColumn={hideColumn}
                                 />
                             ))}
                             <button className="add-col-btn" title="Add column" onClick={() => setShowAddCol(true)} aria-label="Add column">
@@ -15152,9 +15392,9 @@
                     {addCardCol && <AddCardModal defaultCol={addCardCol} cols={cols} onClose={() => setAddCardCol(
                         null)} onAdd={onAddCard} />}
                     {showAddCol && <AddColModal onClose={() => setShowAddCol(false)} onAdd={onAddCol} />}
-                    {quickMove && <QuickMoveModal key={quickMove.type + quickMove.id} target={quickMove} cols={cols} cards={cards}
+                    {quickMove && <QuickMoveModal key={quickMove.type + quickMove.id} target={quickMove} cols={visibleCols} cards={cards}
                         onClose={() => setQuickMove(null)} onMove={onQuickMove} />}
-                    {holdMove && <HoldMoveRadial key={holdMove.id} card={holdMove.card} cols={cols}
+                    {holdMove && <HoldMoveRadial key={holdMove.id} card={holdMove.card} cols={visibleCols}
                         sourceCol={holdMove.fromCol} anchor={holdMove.rect} active={holdMove.active}
                         onPick={toCol => pickHoldTarget(toCol)} />}
                     {showShortcuts && <ShortcutsPanel onClose={() => setShowShortcuts(false)} onAction={id => {
