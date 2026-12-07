@@ -1,0 +1,4165 @@
+/*
+ * Daily. — Developer tools
+ * ------------------------------------------------------------------
+ * XML formatter · YAML <-> JSON converter · Regex tester
+ * SQL formatter · API request tester
+ *
+ * The module is loaded as a plain script (before React boots) and exposes
+ * `window.DailyDeveloperTools`. Every panel receives the host `Panel` and
+ * `Icon` components from index.html, so the tools inherit Daily's floating
+ * panel behaviour, theming and offline shell without duplicating them.
+ *
+ * Open-source engines (loaded lazily and cached by the offline bootstrap):
+ *   - xml-formatter (MIT)  https://github.com/chrisbottin/xml-formatter
+ *   - js-yaml       (MIT)  https://github.com/nodeca/js-yaml
+ *   - sql-formatter (MIT)  https://github.com/sql-formatter-org/sql-formatter
+ *
+ * Each tool degrades gracefully: when an engine has not been cached yet the
+ * panel explains what to do instead of breaking the app.
+ */
+(function () {
+    'use strict';
+
+    /* ══════════════════════════════════════════════════════════
+       SHARED HELPERS
+       ══════════════════════════════════════════════════════════ */
+
+    function h(type, props) {
+        return window.React.createElement.apply(window.React, arguments);
+    }
+
+    var MONO = "'DM Mono', monospace";
+    var TOOLBAR = {
+        display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px',
+        background: 'var(--bg4)', borderBottom: '1px solid var(--border)',
+        flexWrap: 'wrap', rowGap: 6, flexShrink: 0
+    };
+    var PANE_HDR = {
+        display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px',
+        background: 'var(--bg3)', borderBottom: '1px solid var(--border)',
+        fontSize: 10, color: 'var(--text3)', flexShrink: 0, minHeight: 27
+    };
+    var TEXTAREA = {
+        flex: 1, width: '100%', minHeight: 0, background: 'var(--bg3)', border: 'none',
+        padding: '10px 12px', fontSize: 12, fontFamily: MONO, color: 'var(--text)',
+        resize: 'none', outline: 'none', lineHeight: 1.65, overflow: 'auto'
+    };
+    var PRE = {
+        flex: 1, width: '100%', minHeight: 0, margin: 0, background: 'var(--bg3)',
+        padding: '10px 12px', fontSize: 12, fontFamily: MONO, color: 'var(--text)',
+        lineHeight: 1.65, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word'
+    };
+    var INPUT = {
+        background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 8,
+        padding: '7px 10px', fontSize: 12, color: 'var(--text)', outline: 'none',
+        fontFamily: 'inherit', minWidth: 0
+    };
+    var SELECT = Object.assign({}, INPUT, { cursor: 'pointer', padding: '6px 8px' });
+    var LABEL = { fontSize: 11, color: 'var(--text3)', display: 'flex', alignItems: 'center', gap: 4 };
+    var HINT = { fontSize: 11, color: 'var(--text3)', lineHeight: 1.55 };
+
+    function newId() {
+        try {
+            if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
+            var bytes = window.crypto.getRandomValues(new Uint32Array(2));
+            return bytes[0].toString(16) + bytes[1].toString(16);
+        } catch (e) {
+            return Date.now().toString(36) + Math.random().toString(36).slice(2);
+        }
+    }
+
+    function lsGet(key, fallback) {
+        try { return localStorage.getItem(key) || fallback; } catch (e) { return fallback; }
+    }
+
+    function lsSet(key, value) {
+        try { localStorage.setItem(key, value); } catch (e) { /* storage may be blocked */ }
+    }
+
+    function useDraft(key, initial) {
+        var pair = window.React.useState(function () { return lsGet(key, initial); });
+        var value = pair[0], setValue = pair[1];
+        window.React.useEffect(function () { lsSet(key, value); }, [value]);
+        return [value, setValue];
+    }
+
+    function useCompact(breakpoint) {
+        var limit = breakpoint || 720;
+        var pair = window.React.useState(function () {
+            return typeof window !== 'undefined' && window.innerWidth <= limit;
+        });
+        var compact = pair[0], setCompact = pair[1];
+        window.React.useEffect(function () {
+            var query = window.matchMedia('(max-width:' + limit + 'px)');
+            var update = function (event) { setCompact(event.matches); };
+            setCompact(query.matches);
+            if (query.addEventListener) query.addEventListener('change', update);
+            else query.addListener(update);
+            return function () {
+                if (query.removeEventListener) query.removeEventListener('change', update);
+                else query.removeListener(update);
+            };
+        }, [limit]);
+        return compact;
+    }
+
+    /* Tracks the app's light/dark body class so tree colours stay readable. */
+    function useBodyLight() {
+        var pair = window.React.useState(function () {
+            return typeof document !== 'undefined' && document.body.classList.contains('light');
+        });
+        var light = pair[0], setLight = pair[1];
+        window.React.useEffect(function () {
+            function read() {
+                if (typeof document !== 'undefined') setLight(document.body.classList.contains('light'));
+            }
+            read();
+            if (typeof MutationObserver === 'undefined') return undefined;
+            var observer = new MutationObserver(read);
+            observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+            return function () { observer.disconnect(); };
+        }, []);
+        return light;
+    }
+
+    function escapeRegExp(value) {
+        return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+
+    function copyText(text) {
+        if (!text) return Promise.resolve(false);
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return false; });
+            }
+        } catch (e) { /* fall through */ }
+        try {
+            var area = document.createElement('textarea');
+            area.value = text;
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            var ok = document.execCommand('copy');
+            document.body.removeChild(area);
+            return Promise.resolve(ok);
+        } catch (e) { return Promise.resolve(false); }
+    }
+
+    function downloadText(text, name, mime) {
+        try {
+            var blob = new Blob([text], { type: (mime || 'text/plain') + ';charset=utf-8' });
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = name;
+            a.click();
+            setTimeout(function () { URL.revokeObjectURL(url); }, 0);
+            return true;
+        } catch (e) { return false; }
+    }
+
+    function byteLength(text) {
+        try { return new Blob([text]).size; } catch (e) { return (text || '').length; }
+    }
+
+    function formatBytes(size) {
+        if (!size) return '0 B';
+        if (size < 1024) return size + ' B';
+        if (size < 1024 * 1024) return (size / 1024).toFixed(1) + ' KB';
+        return (size / 1024 / 1024).toFixed(2) + ' MB';
+    }
+
+    function lineCount(text) {
+        return text ? text.split('\n').length : 0;
+    }
+
+    function errorMessage(error) {
+        if (!error) return 'Unknown error';
+        return error.message || String(error);
+    }
+
+    /* Lazily load an engine if the offline bootstrap did not cache it yet. */
+    var engineLoads = {};
+    function ensureEngine(name, url, test) {
+        if (test()) return Promise.resolve();
+        if (!engineLoads[name]) {
+            engineLoads[name] = new Promise(function (resolve, reject) {
+                var script = document.createElement('script');
+                script.src = url;
+                script.async = true;
+                script.onload = function () {
+                    if (test()) resolve();
+                    else reject(new Error(name + ' loaded but did not initialize.'));
+                };
+                script.onerror = function () {
+                    reject(new Error(name + ' is unavailable. Connect to the internet once so Daily can cache it.'));
+                };
+                document.head.appendChild(script);
+            }).catch(function (error) {
+                delete engineLoads[name];
+                throw error;
+            });
+        }
+        return engineLoads[name];
+    }
+
+    var XML_URL = 'https://cdn.jsdelivr.net/npm/xml-formatter@3.6.4/dist/browser/xml-formatter-singleton.js';
+    var YAML_URL = 'https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js';
+    var SQL_URL = 'https://cdn.jsdelivr.net/npm/sql-formatter@15.6.6/dist/sql-formatter.min.js';
+
+    function ensureXml() { return ensureEngine('xmlFormatter', XML_URL, function () { return !!window.xmlFormatter; }); }
+    function ensureYaml() { return ensureEngine('jsyaml', YAML_URL, function () { return !!window.jsyaml; }); }
+    function ensureSql() { return ensureEngine('sqlFormatter', SQL_URL, function () { return !!window.sqlFormatter; }); }
+
+    /* ══════════════════════════════════════════════════════════
+       SHARED UI
+       ══════════════════════════════════════════════════════════ */
+
+    function Btn(props) {
+        var style = Object.assign({
+            display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 11px', fontSize: 12
+        }, props.style || {});
+        return h('button', {
+            type: 'button',
+            className: 'btn' + (props.primary ? ' primary' : ''),
+            onClick: props.onClick,
+            disabled: props.disabled,
+            title: props.title || undefined,
+            'aria-label': props.title || undefined,
+            style: style
+        },
+            props.icon && props.Icon ? h(props.Icon, { name: props.icon, size: '1em' }) : null,
+            props.children
+        );
+    }
+
+    function Select(props) {
+        return h('select', {
+            value: props.value,
+            onChange: function (event) { props.onChange(event.target.value); },
+            title: props.title,
+            'aria-label': props.title || props.label,
+            style: Object.assign({}, SELECT, props.style || {})
+        }, (props.options || []).map(function (option) {
+            var value = typeof option === 'string' ? option : option.value;
+            var label = typeof option === 'string' ? option : option.label;
+            return h('option', { key: value, value: value }, label);
+        }));
+    }
+
+    function Check(props) {
+        return h('label', {
+            style: Object.assign({}, LABEL, { cursor: 'pointer', userSelect: 'none' }, props.style || {})
+        },
+            h('input', {
+                type: 'checkbox',
+                checked: !!props.checked,
+                onChange: function (event) { props.onChange(event.target.checked); },
+                style: { accentColor: 'var(--blue)' }
+            }),
+            props.children
+        );
+    }
+
+    function Pane(props) {
+        var border = props.border ? (props.vertical ? { borderBottom: '1px solid var(--border)' } : { borderRight: '1px solid var(--border)' }) : null;
+        return h('div', {
+            style: Object.assign({
+                flex: props.flex || '1 1 50%', display: 'flex', flexDirection: 'column',
+                minWidth: 0, minHeight: 0, overflow: 'hidden'
+            }, border)
+        },
+            h('div', { style: PANE_HDR },
+                h('span', { style: { color: 'var(--text2)', fontWeight: 600 } }, props.title),
+                props.meta ? h('span', { style: { marginLeft: 'auto' } }, props.meta) : null,
+                props.actions || null
+            ),
+            props.children
+        );
+    }
+
+    function Stats(props) {
+        return h('div', {
+            style: {
+                display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
+                padding: '4px 10px', fontSize: 10, color: 'var(--text3)',
+                borderTop: '1px solid var(--border)', background: 'var(--bg2)', flexShrink: 0
+            }
+        }, props.children);
+    }
+
+    function ErrorNote(props) {
+        if (!props.children) return null;
+        return h('div', {
+            style: {
+                padding: '8px 12px', background: 'var(--red-dim)', color: 'var(--red)',
+                borderBottom: '1px solid rgba(247,111,111,.2)', fontSize: 11.5,
+                lineHeight: 1.5, whiteSpace: 'pre-wrap', flexShrink: 0
+            },
+            role: 'alert'
+        }, props.children);
+    }
+
+    function InfoNote(props) {
+        if (!props.children) return null;
+        return h('div', {
+            style: {
+                padding: '8px 12px', background: 'var(--blue-dim)', color: 'var(--blue)',
+                borderBottom: '1px solid rgba(79,142,247,.2)', fontSize: 11.5,
+                lineHeight: 1.5, flexShrink: 0
+            }
+        }, props.children);
+    }
+
+    function WarnNote(props) {
+        if (!props.children) return null;
+        return h('div', {
+            style: {
+                padding: '8px 12px', background: 'var(--amber-dim)', color: 'var(--amber)',
+                borderBottom: '1px solid rgba(247,195,90,.25)', fontSize: 11.5,
+                lineHeight: 1.5, flexShrink: 0
+            },
+            role: 'status'
+        }, props.children);
+    }
+
+    function EmptyHint(props) {
+        return h('div', {
+            style: {
+                flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center',
+                justifyContent: 'center', gap: 6, padding: 24, textAlign: 'center',
+                color: 'var(--text3)', fontSize: 12, lineHeight: 1.6
+            }
+        }, props.children);
+    }
+
+    function useDebouncedEffect(effect, deps, delay) {
+        window.React.useEffect(function () {
+            var timer = setTimeout(effect, delay || 280);
+            return function () { clearTimeout(timer); };
+        }, deps);
+    }
+
+    function useCopiedFlag() {
+        var pair = window.React.useState('');
+        var copied = pair[0], setCopied = pair[1];
+        function mark(label) {
+            setCopied(label || 'Copied');
+            setTimeout(function () { setCopied(''); }, 1600);
+        }
+        return [copied, mark];
+    }
+
+    /* ══════════════════════════════════════════════════════════
+       XML FORMATTER
+       ══════════════════════════════════════════════════════════ */
+
+    var XML_SAMPLE = '<?xml version="1.0" encoding="UTF-8"?>\n<library><book id="1"><title>Clean Architecture</title><author>Robert C. Martin</author><tags><tag>software</tag><tag>design</tag></tags></book><book id="2"><title>Refactoring</title><author>Martin Fowler</author></book></library>';
+
+    /* Dependency-free pretty printer used if the engine is not cached yet. */
+    function fallbackXml(input, unit, minify) {
+        var text = String(input || '').trim();
+        if (!text) return '';
+        if (minify) return text.replace(/>\s+</g, '><').replace(/\s{2,}/g, ' ').trim();
+        var re = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<\/?[^>]+>/gi;
+        var out = [];
+        var depth = 0;
+        var last = 0;
+        var match;
+        while ((match = re.exec(text)) !== null) {
+            var between = text.slice(last, match.index).trim();
+            if (between) out.push(unit.repeat(depth) + between);
+            var token = match[0];
+            if (/^<\//.test(token)) depth = Math.max(0, depth - 1);
+            out.push(unit.repeat(depth) + token);
+            var opens = /^<[^!?/]/.test(token) && !/\/>$/.test(token);
+            if (opens) depth += 1;
+            last = match.index + token.length;
+        }
+        var tail = text.slice(last).trim();
+        if (tail) out.push(unit.repeat(depth) + tail);
+        return out.join('\n');
+    }
+
+    function xmlSyntaxError(text) {
+        if (!text || !text.trim()) return '';
+        try {
+            var doc = new DOMParser().parseFromString(text, 'application/xml');
+            var error = doc.getElementsByTagName('parsererror')[0];
+            if (!error) return '';
+            return (error.textContent || 'Invalid XML').replace(/\s+/g, ' ').trim();
+        } catch (error) {
+            return errorMessage(error);
+        }
+    }
+
+    function formatXml(text, options) {
+        var cleaned = options.stripComments ? text.replace(/<!--[\s\S]*?-->/g, '') : text;
+        if (options.minify) {
+            if (window.xmlFormatter && window.xmlFormatter.minify) return window.xmlFormatter.minify(cleaned);
+            return fallbackXml(cleaned, '', true);
+        }
+        if (window.xmlFormatter) {
+            return window.xmlFormatter(cleaned, {
+                indentation: ' '.repeat(options.indent),
+                collapseContent: options.collapse,
+                lineSeparator: '\n'
+            });
+        }
+        return fallbackXml(cleaned, ' '.repeat(options.indent), false);
+    }
+
+    /* ══════════════════════════════════════════════════════════
+       XML TREE
+       ══════════════════════════════════════════════════════════ */
+
+    /* Stable colour per element name, so <book> and </book> always match. */
+    function xmlTagColor(name, light) {
+        var text = String(name || '');
+        var hash = 0;
+        for (var index = 0; index < text.length; index++) {
+            hash = ((hash << 5) - hash + text.charCodeAt(index)) | 0;
+        }
+        var hue = Math.abs(hash) % 360;
+        return 'hsl(' + hue + ', ' + (light ? '58%' : '68%') + ', ' + (light ? '34%' : '70%') + ')';
+    }
+
+    function parseXmlAttributes(source) {
+        var attributes = [];
+        var pattern = /([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'))?/g;
+        var match;
+        while ((match = pattern.exec(source)) !== null) {
+            if (!match[1]) continue;
+            var hasValue = match[2] !== undefined || match[3] !== undefined;
+            attributes.push({
+                name: match[1],
+                value: hasValue ? (match[2] !== undefined ? match[2] : match[3]) : '',
+                hasValue: hasValue
+            });
+        }
+        return attributes;
+    }
+
+    /*
+     * Lenient XML tokenizer for the tree viewer. It is intentionally separate
+     * from the formatter: the formatter may use xml-formatter, while the viewer
+     * only needs a stable parent/child structure to render collapsible rows.
+     */
+    function parseXmlTree(text) {
+        var root = { type: 'root', name: '#document', children: [] };
+        var stack = [root];
+        var source = String(text || '');
+        var pattern = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<(?:"[^"]*"|'[^']*'|[^'">])*>/gi;
+        var lastIndex = 0;
+        var match;
+
+        function parent() { return stack[stack.length - 1]; }
+        function addText(raw) {
+            var value = String(raw).replace(/\r\n/g, '\n').trim();
+            if (value) parent().children.push({ type: 'text', value: value });
+        }
+
+        while ((match = pattern.exec(source)) !== null) {
+            addText(source.slice(lastIndex, match.index));
+            var token = match[0];
+            if (token.slice(0, 4) === '<!--') {
+                parent().children.push({ type: 'comment', value: token.slice(4, -3) });
+            } else if (token.slice(0, 9) === '<![CDATA[') {
+                parent().children.push({ type: 'cdata', value: token.slice(9, -3) });
+            } else if (token.slice(0, 2) === '<?' || token.slice(0, 2) === '<!') {
+                parent().children.push({ type: 'raw', value: token });
+            } else if (/^<\s*\//.test(token)) {
+                var close = /^<\s*\/\s*([^\s>]+)/.exec(token);
+                if (close) {
+                    for (var depth = stack.length - 1; depth > 0; depth--) {
+                        if (stack[depth].name === close[1]) {
+                            stack[depth].closed = true;
+                            stack.length = depth;
+                            break;
+                        }
+                    }
+                }
+            } else {
+                var inner = token.slice(1, -1);
+                var selfClosing = /\/\s*$/.test(inner);
+                if (selfClosing) inner = inner.replace(/\/\s*$/, '');
+                var opening = /^\s*([^\s/>]+)/.exec(inner);
+                if (opening) {
+                    var node = {
+                        type: 'element',
+                        name: opening[1],
+                        attributes: parseXmlAttributes(inner.slice(opening[0].length)),
+                        selfClosing: selfClosing,
+                        closed: selfClosing,
+                        children: []
+                    };
+                    parent().children.push(node);
+                    if (!selfClosing) stack.push(node);
+                }
+            }
+            lastIndex = match.index + token.length;
+        }
+        addText(source.slice(lastIndex));
+        return root;
+    }
+
+    function walkXmlElements(node, visitor, path) {
+        var children = (node && node.children) || [];
+        for (var index = 0; index < children.length; index++) {
+            var child = children[index];
+            if (child.type !== 'element') continue;
+            var childPath = path ? path + '.' + index : String(index);
+            visitor(child, childPath);
+            walkXmlElements(child, visitor, childPath);
+        }
+    }
+
+    function collectXmlPaths(root) {
+        var paths = [];
+        walkXmlElements(root, function (node, path) {
+            if (node.children && node.children.length) paths.push(path);
+        });
+        return paths;
+    }
+
+    function countXmlElements(root) {
+        var count = 0;
+        walkXmlElements(root, function () { count += 1; });
+        return count;
+    }
+
+    var XML_TREE_STYLE = {
+        flex: 1, minHeight: 0, overflow: 'auto', padding: '8px 0 14px',
+        fontFamily: MONO, fontSize: 12, lineHeight: 1.75, color: 'var(--text)'
+    };
+    var XML_ROW_STYLE = {
+        display: 'flex', alignItems: 'flex-start', gap: 1, minHeight: 21,
+        paddingRight: 10, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+        userSelect: 'text'
+    };
+    var TREE_TOGGLE_STYLE = {
+        width: 16, height: 21, padding: 0, border: 'none', background: 'transparent',
+        color: 'var(--text3)', cursor: 'pointer', display: 'inline-flex',
+        alignItems: 'center', justifyContent: 'center', flexShrink: 0
+    };
+    var TREE_SPACER_STYLE = { width: 16, flexShrink: 0, display: 'inline-block' };
+
+    function XmlTree(props) {
+        var Icon = props.Icon;
+        var light = !!props.light;
+        var collapsed = props.collapsed || {};
+        var onToggle = props.onToggle || function () { };
+        var root = props.root || { children: [] };
+        var rows = [];
+
+        function pushRow(key, depth, content) {
+            rows.push(h('div', {
+                key: key,
+                style: Object.assign({}, XML_ROW_STYLE, { paddingLeft: 8 + depth * 16 })
+            }, content));
+        }
+
+        function tagStyle(name) { return { color: xmlTagColor(name, light) }; }
+
+        function toggleButton(path) {
+            var isCollapsed = !!collapsed[path];
+            return h('button', {
+                type: 'button',
+                onClick: function () { onToggle(path); },
+                title: isCollapsed ? 'Expand section' : 'Collapse section',
+                'aria-label': isCollapsed ? 'Expand section' : 'Collapse section',
+                'aria-expanded': !isCollapsed,
+                style: TREE_TOGGLE_STYLE
+            }, h(Icon, { name: isCollapsed ? 'ChevronRight' : 'ChevronDown', size: 12 }));
+        }
+
+        function openTagNodes(node) {
+            var nodes = [h('span', { key: 'open', style: tagStyle(node.name) }, '<' + node.name)];
+            (node.attributes || []).forEach(function (attribute, index) {
+                if (!attribute.hasValue) {
+                    nodes.push(h('span', {
+                        key: 'attr' + index,
+                        style: { color: light ? '#6b7280' : '#9aa0a6' }
+                    }, ' ' + attribute.name));
+                    return;
+                }
+                nodes.push(h('span', { key: 'attr' + index },
+                    ' ',
+                    h('span', { style: { color: light ? '#6b7280' : '#9aa0a6' } }, attribute.name),
+                    h('span', { style: { color: light ? '#8a6d3b' : '#8b949e' } }, '='),
+                    h('span', { style: { color: light ? '#a15c00' : '#e0af68' } }, '"' + attribute.value + '"')
+                ));
+            });
+            nodes.push(h('span', {
+                key: 'open-end',
+                style: tagStyle(node.name)
+            }, node.selfClosing ? ' />' : '>'));
+            return nodes;
+        }
+
+        function closeTagNode(node) {
+            return h('span', { key: 'close', style: tagStyle(node.name) }, '</' + node.name + '>');
+        }
+
+        function childElements(node) {
+            return (node.children || []).filter(function (child) { return child.type === 'element'; }).length;
+        }
+
+        function renderNode(node, depth, path) {
+            if (!node) return;
+            if (node.type === 'element') { renderElement(node, depth, path); return; }
+            if (node.type === 'comment') {
+                pushRow(path, depth, [h('span', { style: TREE_SPACER_STYLE }),
+                    h('span', { style: { color: 'var(--text3)', fontStyle: 'italic' } }, '<!--' + node.value + '-->')]);
+                return;
+            }
+            if (node.type === 'cdata') {
+                pushRow(path, depth, [h('span', { style: TREE_SPACER_STYLE }),
+                    h('span', { style: { color: 'var(--amber)' } }, '<![CDATA[' + node.value + ']]>')]);
+                return;
+            }
+            if (node.type === 'raw') {
+                pushRow(path, depth, [h('span', { style: TREE_SPACER_STYLE }),
+                    h('span', { style: { color: 'var(--text3)' } }, node.value)]);
+                return;
+            }
+            pushRow(path, depth, [h('span', { style: TREE_SPACER_STYLE }),
+                h('span', { style: { color: 'var(--text)' } }, node.value)]);
+        }
+
+        function renderElement(node, depth, path) {
+            var canCollapse = !node.selfClosing && node.children.length > 0;
+            var inline = canCollapse && node.children.every(function (child) {
+                return child.type === 'text' || child.type === 'cdata';
+            });
+
+            if (node.selfClosing) {
+                pushRow(path, depth, [h('span', { style: TREE_SPACER_STYLE })].concat(openTagNodes(node)));
+                return;
+            }
+
+            if (node.children.length === 0) {
+                pushRow(path, depth, [h('span', { style: TREE_SPACER_STYLE })]
+                    .concat(openTagNodes(node), [closeTagNode(node)]));
+                return;
+            }
+
+            if (canCollapse && collapsed[path]) {
+                var count = childElements(node);
+                pushRow(path, depth, [toggleButton(path)]
+                    .concat(openTagNodes(node))
+                    .concat([
+                        h('span', { key: 'ellipsis', style: { color: 'var(--text3)', padding: '0 4px' } }, '…'),
+                        closeTagNode(node),
+                        count ? h('span', {
+                            key: 'count',
+                            style: { color: 'var(--text3)', fontSize: 10, paddingLeft: 6 }
+                        }, '· ' + count + (count === 1 ? ' child' : ' children')) : null
+                    ]));
+                return;
+            }
+
+            if (inline) {
+                var nodes = [canCollapse ? toggleButton(path) : h('span', { style: TREE_SPACER_STYLE })]
+                    .concat(openTagNodes(node));
+                node.children.forEach(function (child, index) {
+                    nodes.push(h('span', {
+                        key: 'text' + index,
+                        style: { color: child.type === 'cdata' ? 'var(--amber)' : 'var(--text)' }
+                    }, child.type === 'cdata' ? '<![CDATA[' + child.value + ']]>' : child.value));
+                });
+                nodes.push(closeTagNode(node));
+                pushRow(path, depth, nodes);
+                return;
+            }
+
+            pushRow(path, depth, [canCollapse ? toggleButton(path) : h('span', { style: TREE_SPACER_STYLE })]
+                .concat(openTagNodes(node)));
+            node.children.forEach(function (child, index) {
+                renderNode(child, depth + 1, path + '.' + index);
+            });
+            pushRow(path + '.close', depth, [h('span', { style: TREE_SPACER_STYLE }), closeTagNode(node)]);
+        }
+
+        (root.children || []).forEach(function (child, index) {
+            renderNode(child, 0, String(index));
+        });
+
+        if (!rows.length) {
+            return h(EmptyHint, null, h(Icon, { name: 'FileCode2', size: 22 }), h('span', null, 'Nothing to display.'));
+        }
+        return h('div', { style: XML_TREE_STYLE, tabIndex: 0 }, rows);
+    }
+
+    function XmlFormatter(props) {
+        var Panel = props.Panel;
+        var Icon = props.Icon;
+        var onClose = props.onClose;
+        var useState = window.React.useState;
+        var useMemo = window.React.useMemo;
+        var mobile = useCompact();
+
+        var inputPair = useDraft('daily_xml_input', '');
+        var input = inputPair[0], setInput = inputPair[1];
+        var indentPair = useDraft('daily_xml_indent', '2');
+        var indent = indentPair[0], setIndent = indentPair[1];
+
+        var state = useState({ output: '', error: '', mode: 'format', engine: '' });
+        var result = state[0], setResult = state[1];
+        var flag = useState({ collapse: true, stripComments: false });
+        var flags = flag[0], setFlags = flag[1];
+        var copiedPair = useCopiedFlag();
+        var copied = copiedPair[0], markCopied = copiedPair[1];
+        var collapsedPair = useState({});
+        var collapsed = collapsedPair[0], setCollapsed = collapsedPair[1];
+        var light = useBodyLight();
+
+        var tree = useMemo(function () {
+            if (!result.output || result.mode === 'minify' || result.output.length >= 2000000) return null;
+            return parseXmlTree(result.output);
+        }, [result.output, result.mode]);
+        var treePaths = useMemo(function () {
+            return tree ? collectXmlPaths(tree) : [];
+        }, [tree]);
+        var treeElements = useMemo(function () {
+            return tree ? countXmlElements(tree) : 0;
+        }, [tree]);
+
+        function toggleSection(path) {
+            setCollapsed(function (previous) {
+                var next = Object.assign({}, previous);
+                if (next[path]) delete next[path];
+                else next[path] = true;
+                return next;
+            });
+        }
+
+        function expandAllSections() { setCollapsed({}); }
+
+        function collapseAllSections() {
+            var next = {};
+            treePaths.forEach(function (path) { next[path] = true; });
+            setCollapsed(next);
+        }
+
+        var showTree = !!result.output && result.mode !== 'minify'
+            && treeElements > 0 && result.output.length < 2000000;
+
+        function run(mode) {
+            if (!input.trim()) { setResult({ output: '', error: '', mode: mode, engine: '' }); return; }
+            try {
+                var output = formatXml(input, {
+                    indent: parseInt(indent, 10) || 2,
+                    collapse: flags.collapse,
+                    stripComments: flags.stripComments,
+                    minify: mode === 'minify'
+                });
+                setResult({
+                    output: output,
+                    error: xmlSyntaxError(input),
+                    mode: mode,
+                    engine: window.xmlFormatter ? 'xml-formatter' : 'built-in fallback'
+                });
+            } catch (error) {
+                setResult({ output: '', error: errorMessage(error), mode: mode, engine: window.xmlFormatter ? 'xml-formatter' : 'built-in fallback' });
+            }
+        }
+
+        /* Warm the engine on first open so the first Format is instant. */
+        window.React.useEffect(function () {
+            ensureXml().then(function () {
+                if (input.trim()) run('format');
+            }).catch(function () { /* fallback handles it */ });
+        }, []);
+
+        useDebouncedEffect(function () {
+            if (input.trim()) run(result.mode || 'format');
+            else setResult({ output: '', error: '', mode: result.mode || 'format', engine: '' });
+        }, [input, indent, flags.collapse, flags.stripComments], 350);
+
+        function copyOutput() {
+            copyText(result.output).then(function (ok) { if (ok) markCopied('Copied'); });
+        }
+
+        function setOption(name, value) {
+            setFlags(function (previous) {
+                var next = Object.assign({}, previous);
+                next[name] = value;
+                return next;
+            });
+        }
+
+        return h(Panel, {
+            title: 'XML Formatter', icon: 'FileCode2', onClose: onClose,
+            initW: 1000, initH: 640, storageKey: 'xmlfmt'
+        },
+            h('div', { style: TOOLBAR },
+                h('label', { style: LABEL }, 'Indent',
+                    h(Select, {
+                        value: indent, onChange: setIndent, title: 'Indentation width',
+                        options: [{ value: '2', label: '2 spaces' }, { value: '4', label: '4 spaces' }, { value: '8', label: '8 spaces' }],
+                        style: { width: 'auto', padding: '4px 8px' }
+                    })
+                ),
+                h(Check, { checked: flags.collapse, onChange: function (value) { setOption('collapse', value); } }, 'Collapse inline text'),
+                h(Check, { checked: flags.stripComments, onChange: function (value) { setOption('stripComments', value); } }, 'Strip comments'),
+                h(Btn, { Icon: Icon, icon: 'Braces', primary: true, onClick: function () { run('format'); } }, 'Format'),
+                h(Btn, { Icon: Icon, icon: 'Minimize2', onClick: function () { run('minify'); } }, 'Minify'),
+                showTree && treePaths.length ? h(Btn, { Icon: Icon, icon: 'ChevronDown', onClick: expandAllSections, title: 'Expand all XML sections' }, 'Expand') : null,
+                showTree && treePaths.length ? h(Btn, { Icon: Icon, icon: 'ChevronUp', onClick: collapseAllSections, title: 'Collapse all XML sections' }, 'Collapse') : null,
+                h('div', { style: { marginLeft: 'auto', display: 'flex', gap: 5, flexWrap: 'wrap' } },
+                    h(Btn, { Icon: Icon, icon: 'Copy', onClick: copyOutput, disabled: !result.output, title: 'Copy formatted XML' }, copied || 'Copy'),
+                    h(Btn, { Icon: Icon, icon: 'Download', onClick: function () { downloadText(result.output, 'formatted.xml', 'application/xml'); }, disabled: !result.output, title: 'Download XML' }),
+                    h(Btn, { Icon: Icon, icon: 'Sparkles', onClick: function () { setInput(XML_SAMPLE); }, title: 'Load sample' }, 'Sample'),
+                    h(Btn, { Icon: Icon, icon: 'Trash2', onClick: function () { setInput(''); setResult({ output: '', error: '', mode: 'format', engine: '' }); }, title: 'Clear input' })
+                )
+            ),
+            h(ErrorNote, null, result.error),
+            h('div', { className: 'panel-body', style: { flex: 1, display: 'flex', flexDirection: mobile ? 'column' : 'row', minHeight: 0, overflow: 'hidden' } },
+                h(Pane, { title: 'Input', meta: input.length + ' chars · ' + lineCount(input) + ' lines', border: mobile, vertical: mobile },
+                    h('textarea', {
+                        value: input,
+                        onChange: function (event) { setInput(event.target.value); },
+                        placeholder: 'Paste XML or load the sample…',
+                        spellCheck: false,
+                        style: TEXTAREA,
+                        'aria-label': 'XML input'
+                    })
+                ),
+                h(Pane, {
+                    title: result.mode === 'minify' ? 'Minified output' : 'Formatted output',
+                    meta: result.output ? formatBytes(byteLength(result.output)) + (treeElements ? ' · ' + treeElements + ' tags' : '') : '',
+                    border: false
+                },
+                    result.output
+                        ? (showTree
+                            ? h(XmlTree, { root: tree, Icon: Icon, light: light, collapsed: collapsed, onToggle: toggleSection })
+                            : h('pre', { style: PRE, tabIndex: 0 }, result.output))
+                        : h(EmptyHint, null,
+                            h(Icon, { name: 'FileCode2', size: 22 }),
+                            h('span', null, 'Formatted XML appears here.'),
+                            h('span', { style: { fontSize: 11 } }, result.engine === 'built-in fallback' ? 'Using the built-in fallback formatter.' : 'Syntax is checked with the browser XML parser.')
+                        )
+                )
+            ),
+            h(Stats, null,
+                h('span', null, 'Engine: ', h('b', { style: { color: 'var(--text2)' } }, result.engine || (window.xmlFormatter ? 'xml-formatter' : 'built-in fallback'))),
+                h('span', null, 'Output: ', h('b', { style: { color: 'var(--text2)' } }, lineCount(result.output) + ' lines')),
+                result.error ? h('span', { style: { color: 'var(--red)' } }, 'Validation issue') : h('span', { style: { color: 'var(--green)' } }, 'Well-formed')
+            )
+        );
+    }
+
+    /* ══════════════════════════════════════════════════════════
+       JSON TREE
+       ══════════════════════════════════════════════════════════ */
+
+    var JSON_TREE_COLORS = {
+        dark: {
+            key: '#9cdcfe', string: '#ce9178', number: '#b5cea8', boolean: '#4ec9b0',
+            null: '#808080', punct: '#d4d4d4', muted: '#6b6b6b', search: '#f7c35a55'
+        },
+        light: {
+            key: '#0550ae', string: '#0a7a0a', number: '#c7254e', boolean: '#0070c1',
+            null: '#888888', punct: '#333333', muted: '#a0a0a0', search: '#f7c35a88'
+        }
+    };
+
+    function jsonCollapsiblePaths(value, path, out) {
+        var paths = out || [];
+        var base = path || '';
+        if (value === null || typeof value !== 'object') return paths;
+        var keys = Array.isArray(value) ? value.map(function (_, index) { return index; }) : Object.keys(value);
+        keys.forEach(function (key, index) {
+            var child = value[key];
+            var childPath = base ? base + '.' + index : String(index);
+            if (child !== null && typeof child === 'object') {
+                paths.push(childPath);
+                jsonCollapsiblePaths(child, childPath, paths);
+            }
+        });
+        return paths;
+    }
+
+    function jsonTreeRowStyle(depth, wrap) {
+        return {
+            display: 'flex', alignItems: 'flex-start', gap: 1, minHeight: 21,
+            paddingLeft: 10 + depth * 16, paddingRight: 12,
+            whiteSpace: wrap ? 'pre-wrap' : 'pre',
+            wordBreak: wrap ? 'break-word' : 'normal',
+            userSelect: 'text'
+        };
+    }
+
+    function JsonTree(props) {
+        var Icon = props.Icon;
+        var theme = props.theme === 'light' ? 'light' : 'dark';
+        var colors = JSON_TREE_COLORS[theme];
+        var collapsed = props.collapsed || {};
+        var onToggle = props.onToggle || function () { };
+        var query = String(props.search || '').trim();
+        var wrap = props.wrap !== false;
+        var rows = [];
+        var searchPattern = query ? new RegExp('(' + escapeRegExp(query) + ')', 'gi') : null;
+
+        function highlight(text) {
+            if (!searchPattern) return text;
+            return String(text).split(searchPattern).map(function (part, index) {
+                return index % 2
+                    ? h('mark', { key: index, style: { background: colors.search, color: 'inherit', borderRadius: 2 } }, part)
+                    : part;
+            });
+        }
+
+        function pushRow(key, depth, content) {
+            rows.push(h('div', { key: key, style: jsonTreeRowStyle(depth, wrap) }, content));
+        }
+
+        function spacer() { return h('span', { style: TREE_SPACER_STYLE }); }
+
+        function toggleButton(path, isCollapsed) {
+            return h('button', {
+                type: 'button',
+                onClick: function () { onToggle(path); },
+                title: isCollapsed ? 'Expand section' : 'Collapse section',
+                'aria-label': isCollapsed ? 'Expand section' : 'Collapse section',
+                'aria-expanded': !isCollapsed,
+                style: TREE_TOGGLE_STYLE
+            }, h(Icon, { name: isCollapsed ? 'ChevronRight' : 'ChevronDown', size: 12 }));
+        }
+
+        function keyPrefix(label, isArrayItem) {
+            if (label === undefined) return [];
+            if (isArrayItem) {
+                return [
+                    h('span', { key: 'index', style: { color: colors.muted } }, String(label)),
+                    h('span', { key: 'index-colon', style: { color: colors.punct } }, ': ')
+                ];
+            }
+            return [
+                h('span', { key: 'key-open', style: { color: xmlTagColor(label, theme === 'light') } }, '"'),
+                h('span', { key: 'key', style: { color: xmlTagColor(label, theme === 'light') } }, highlight(String(label))),
+                h('span', { key: 'key-close', style: { color: xmlTagColor(label, theme === 'light') } }, '"'),
+                h('span', { key: 'key-colon', style: { color: colors.punct } }, ': ')
+            ];
+        }
+
+        function valueNodes(value) {
+            if (typeof value === 'string') {
+                return [h('span', { key: 'value', style: { color: colors.string } }, highlight(JSON.stringify(value)))];
+            }
+            if (typeof value === 'number') {
+                return [h('span', { key: 'value', style: { color: colors.number } }, highlight(String(value)))];
+            }
+            if (typeof value === 'boolean') {
+                return [h('span', { key: 'value', style: { color: colors.boolean } }, highlight(String(value)))];
+            }
+            if (value === null) {
+                return [h('span', { key: 'value', style: { color: colors.null } }, 'null')];
+            }
+            return [h('span', { key: 'value', style: { color: colors.punct } }, String(value))];
+        }
+
+        function renderValue(value, depth, path, label, isArrayItem, isLast) {
+            var isContainer = value !== null && typeof value === 'object';
+            var comma = isLast ? '' : ',';
+            var prefix = keyPrefix(label, isArrayItem);
+
+            if (!isContainer) {
+                pushRow(path, depth, prefix.concat(valueNodes(value), [h('span', {
+                    key: 'comma', style: { color: colors.punct }
+                }, comma)]));
+                return;
+            }
+
+            var isArray = Array.isArray(value);
+            var keys = isArray
+                ? value.map(function (_, index) { return index; })
+                : Object.keys(value);
+            var count = keys.length;
+            var open = h('span', { key: 'open', style: { color: colors.punct } }, isArray ? '[' : '{');
+            var close = h('span', { key: 'close', style: { color: colors.punct } }, isArray ? ']' : '}');
+
+            if (!count) {
+                pushRow(path, depth, prefix.concat([open, close, h('span', {
+                    key: 'comma', style: { color: colors.punct }
+                }, comma)]));
+                return;
+            }
+
+            var isCollapsed = !!collapsed[path];
+            if (isCollapsed) {
+                pushRow(path, depth, [toggleButton(path, true)]
+                    .concat(prefix, [
+                        open,
+                        h('span', { key: 'summary', style: { color: colors.muted, padding: '0 5px', fontStyle: 'italic' } },
+                            '… ' + count + (isArray ? ' items' : ' keys')),
+                        close,
+                        h('span', { key: 'comma', style: { color: colors.punct } }, comma)
+                    ]));
+                return;
+            }
+
+            pushRow(path, depth, [toggleButton(path, false)].concat(prefix, [open]));
+            keys.forEach(function (key, index) {
+                var childPath = path ? path + '.' + index : String(index);
+                renderValue(value[key], depth + 1, childPath, key, isArray, index === count - 1);
+            });
+            pushRow(path + '.close', depth, [spacer(), close, h('span', {
+                key: 'comma', style: { color: colors.punct }
+            }, comma)]);
+        }
+
+        var value = props.value;
+        renderValue(value, 0, '', undefined, false, true);
+
+        if (!rows.length) {
+            return h(EmptyHint, null, h(Icon, { name: 'Braces', size: 22 }), h('span', null, 'Nothing to display.'));
+        }
+        return h('div', {
+            style: {
+                flex: 1, minHeight: '100%', width: '100%', overflow: 'auto', padding: '10px 0 14px',
+                fontFamily: MONO, fontSize: 12, lineHeight: 1.7, color: colors.punct
+            },
+            tabIndex: 0
+        }, rows);
+    }
+
+    /* ══════════════════════════════════════════════════════════
+       YAML / SQL SYNTAX HIGHLIGHTING
+       ══════════════════════════════════════════════════════════ */
+
+    var YAML_KIND_COLORS = {
+        dark: {
+            key: '#9cdcfe', string: '#ce9178', number: '#b5cea8', boolean: '#4ec9b0',
+            null: '#808080', comment: '#6a9955', punct: '#d4d4d4', anchor: '#c586c0',
+            tag: '#4ec9b0', plain: '#d4d4d4'
+        },
+        light: {
+            key: '#0550ae', string: '#a31515', number: '#098658', boolean: '#0070c1',
+            null: '#888888', comment: '#008000', punct: '#333333', anchor: '#af00db',
+            tag: '#0070c1', plain: '#333333'
+        }
+    };
+
+    function yamlScalarKind(value) {
+        if (/^(?:true|false|yes|no|on|off)$/i.test(value)) return 'boolean';
+        if (/^(?:null|~)$/i.test(value)) return 'null';
+        if (/^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/.test(value)) return 'number';
+        return 'string';
+    }
+
+    function yamlCommentIndex(value) {
+        for (var index = 0; index < value.length; index++) {
+            if (value[index] === '#' && (index === 0 || /\s/.test(value[index - 1]))) return index;
+        }
+        return -1;
+    }
+
+    function tokenizeYamlValue(value) {
+        var segments = [];
+        if (!value) return segments;
+        var leading = /^\s*/.exec(value)[0];
+        if (leading) {
+            segments.push({ text: leading, kind: 'plain' });
+            value = value.slice(leading.length);
+        }
+        if (!value) return segments;
+        if (value[0] === '#') {
+            segments.push({ text: value, kind: 'comment' });
+            return segments;
+        }
+
+        if (value[0] === '"' || value[0] === "'") {
+            var quoted = value[0] === '"'
+                ? /^"(?:\\.|[^"\\])*"/.exec(value)
+                : /^'(?:''|[^'])*'/.exec(value);
+            if (quoted) {
+                segments.push({ text: quoted[0], kind: 'string' });
+                return segments.concat(tokenizeYamlValue(value.slice(quoted[0].length)));
+            }
+        }
+
+        var special = /^([&*][^\s]+|![^\s]+)/.exec(value);
+        if (special) {
+            segments.push({ text: special[1], kind: value[0] === '!' ? 'tag' : 'anchor' });
+            return segments.concat(tokenizeYamlValue(value.slice(special[1].length)));
+        }
+
+        var block = /^([|>][+-]?)(.*)$/.exec(value);
+        if (block) {
+            segments.push({ text: block[1], kind: 'punct' });
+            return segments.concat(tokenizeYamlValue(block[2]));
+        }
+
+        var commentIndex = yamlCommentIndex(value);
+        var core = value;
+        var comment = '';
+        if (commentIndex !== -1) {
+            core = value.slice(0, commentIndex);
+            comment = value.slice(commentIndex);
+        }
+        var trailing = /[ \t]*$/.exec(core)[0];
+        if (trailing) core = core.slice(0, core.length - trailing.length);
+        if (core) segments.push({ text: core, kind: yamlScalarKind(core) });
+        if (trailing) segments.push({ text: trailing, kind: 'plain' });
+        if (comment) segments.push({ text: comment, kind: 'comment' });
+        return segments;
+    }
+
+    function tokenizeYamlLine(line) {
+        var segments = [];
+        var prefix = /^(\s*)(-\s+)?/.exec(line);
+        var indent = prefix[1] || '';
+        var dash = prefix[2] || '';
+        if (indent) segments.push({ text: indent, kind: 'plain' });
+        if (dash) segments.push({ text: dash, kind: 'punct' });
+        var rest = line.slice((indent + dash).length);
+        if (!rest) return segments;
+        if (rest[0] === '#') {
+            segments.push({ text: rest, kind: 'comment' });
+            return segments;
+        }
+        var marker = /^(---|\.\.\.)\s*(#.*)?$/.exec(rest);
+        if (marker) {
+            segments.push({ text: marker[1], kind: 'punct' });
+            var tail = rest.slice(marker[1].length);
+            if (tail) segments.push({ text: tail, kind: marker[2] ? 'comment' : 'plain' });
+            return segments;
+        }
+        if (rest[0] === '{' || rest[0] === '[') {
+            segments.push({ text: rest, kind: 'string' });
+            return segments;
+        }
+        var keyMatch = /^((?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*'|[^:#][^:]*?))[ \t]*:(?=[ \t]|$)([ \t]*)(.*)$/.exec(rest);
+        if (keyMatch) {
+            segments.push({ text: keyMatch[1], kind: 'key' });
+            segments.push({ text: ':', kind: 'punct' });
+            if (keyMatch[2]) segments.push({ text: keyMatch[2], kind: 'plain' });
+            return segments.concat(tokenizeYamlValue(keyMatch[3]));
+        }
+        return segments.concat(tokenizeYamlValue(rest));
+    }
+
+    function YamlView(props) {
+        var colors = YAML_KIND_COLORS[props.light ? 'light' : 'dark'];
+        var lines = String(props.text || '').split('\n');
+        var nodes = [];
+        var blockIndent = -1;
+
+        lines.forEach(function (line, lineIndex) {
+            var indent = /^\s*/.exec(line)[0].length;
+            var inBlock = false;
+            if (blockIndent >= 0) {
+                if (!line.trim() || indent > blockIndent) inBlock = true;
+                else blockIndent = -1;
+            }
+            var segments;
+            if (inBlock) {
+                segments = [{ text: line, kind: line.trim() ? 'string' : 'plain' }];
+            } else {
+                segments = tokenizeYamlLine(line);
+                if (/:\s*[|>][+-]?\s*(?:#.*)?$/.test(line) || /^\s*-\s*[|>][+-]?\s*(?:#.*)?$/.test(line)) {
+                    blockIndent = indent;
+                }
+            }
+            segments.forEach(function (segment, segmentIndex) {
+                if (!segment.text) return;
+                nodes.push(h('span', {
+                    key: lineIndex + '-' + segmentIndex,
+                    style: {
+                        color: colors[segment.kind] || colors.plain,
+                        fontStyle: segment.kind === 'comment' ? 'italic' : undefined
+                    }
+                }, segment.text));
+            });
+            if (lineIndex < lines.length - 1) nodes.push('\n');
+        });
+
+        return h('pre', {
+            style: Object.assign({}, PRE, {
+                whiteSpace: 'pre', overflowX: 'auto', wordBreak: 'normal', color: colors.plain
+            }),
+            tabIndex: 0
+        }, nodes);
+    }
+
+    var SQL_KEYWORDS = {};
+    ('add all alter and any as asc backup begin between by case check column commit constraint create cross database default delete desc distinct distribute drop else elseif end exec exists fetch foreign from full grant group having if in index inner insert into is join key lateral left like limit matched merge natural next not null offset on only or order outer over partition pivot primary procedure qualify recursive returning revoke right rollback rownum select set sort table then top truncate union unique unpivot update using values view when where window with')
+        .split(' ').forEach(function (keyword) { SQL_KEYWORDS[keyword] = true; });
+
+    var SQL_KIND_COLORS = {
+        dark: {
+            keyword: '#569cd6', string: '#ce9178', number: '#b5cea8', comment: '#6a9955',
+            function: '#dcdcaa', plain: '#d4d4d4'
+        },
+        light: {
+            keyword: '#0000ff', string: '#a31515', number: '#098658', comment: '#008000',
+            function: '#795e26', plain: '#333333'
+        }
+    };
+
+    function tokenizeSql(text) {
+        var source = String(text || '');
+        var pattern = /(--[^\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\b\d+(?:\.\d+)?(?:[eE][-+]?\d+)?\b|\b[A-Za-z_][\w$]*\b)/g;
+        var segments = [];
+        var lastIndex = 0;
+        var match;
+        while ((match = pattern.exec(source)) !== null) {
+            if (match.index > lastIndex) {
+                segments.push({ text: source.slice(lastIndex, match.index), kind: 'plain' });
+            }
+            var token = match[0];
+            var kind = 'plain';
+            if (/^--|^\/\*/.test(token)) kind = 'comment';
+            else if (/^['"`]/.test(token)) kind = 'string';
+            else if (/^\d/.test(token)) kind = 'number';
+            else if (SQL_KEYWORDS[token.toLowerCase()]) kind = 'keyword';
+            else if (/^\s*\(/.test(source.slice(pattern.lastIndex))) kind = 'function';
+            segments.push({ text: token, kind: kind });
+            lastIndex = pattern.lastIndex;
+        }
+        if (lastIndex < source.length) segments.push({ text: source.slice(lastIndex), kind: 'plain' });
+        return segments;
+    }
+
+    function SqlView(props) {
+        var colors = SQL_KIND_COLORS[props.light ? 'light' : 'dark'];
+        var segments = tokenizeSql(props.text);
+        return h('pre', {
+            style: Object.assign({}, PRE, { color: colors.plain }),
+            tabIndex: 0
+        }, segments.map(function (segment, index) {
+            return h('span', {
+                key: index,
+                style: {
+                    color: colors[segment.kind] || colors.plain,
+                    fontWeight: segment.kind === 'keyword' ? 600 : undefined,
+                    fontStyle: segment.kind === 'comment' ? 'italic' : undefined
+                }
+            }, segment.text);
+        }));
+    }
+
+    /* ══════════════════════════════════════════════════════════
+       YAML <-> JSON CONVERTER
+       ══════════════════════════════════════════════════════════ */
+
+    var YAML_SAMPLE = 'service: daily\nversion: 1.0\nfeatures:\n  - xml-formatter\n  - yaml-json\n  - regex-tester\n  - sql-formatter\n  - api-tester\nsettings:\n  offline: true\n  theme: dark\n';
+
+    function YamlJsonConverter(props) {
+        var Panel = props.Panel;
+        var Icon = props.Icon;
+        var onClose = props.onClose;
+        var useState = window.React.useState;
+        var mobile = useCompact();
+
+        var directionPair = useState('y2j');
+        var direction = directionPair[0], setDirection = directionPair[1];
+        var draftPair = useState(function () {
+            return { y2j: lsGet('daily_yaml2json_input', ''), j2y: lsGet('daily_json2yaml_input', '') };
+        });
+        var drafts = draftPair[0], setDrafts = draftPair[1];
+        var indentPair = useDraft('daily_yaml_indent', '2');
+        var indent = indentPair[0], setIndent = indentPair[1];
+        var optionPair = useState({ sortKeys: false, flowStyle: false });
+        var options = optionPair[0], setOptions = optionPair[1];
+        var state = useState({ output: '', error: '', warning: '' });
+        var result = state[0], setResult = state[1];
+        var copiedPair = useCopiedFlag();
+        var copied = copiedPair[0], markCopied = copiedPair[1];
+        var useMemo = window.React.useMemo;
+        var light = useBodyLight();
+        var viewPair = useState('tree');
+        var outputView = viewPair[0], setOutputView = viewPair[1];
+        var collapsedPair = useState({});
+        var collapsed = collapsedPair[0], setCollapsed = collapsedPair[1];
+
+        var input = drafts[direction];
+        function setInput(value) {
+            setDrafts(function (previous) {
+                var next = Object.assign({}, previous);
+                next[direction] = value;
+                return next;
+            });
+        }
+
+        window.React.useEffect(function () { lsSet('daily_yaml2json_input', drafts.y2j); }, [drafts.y2j]);
+        window.React.useEffect(function () { lsSet('daily_json2yaml_input', drafts.j2y); }, [drafts.j2y]);
+
+        function convert() {
+            if (!input.trim()) { setResult({ output: '', error: '', warning: '' }); return; }
+            ensureYaml().then(function () {
+                var yaml = window.jsyaml;
+                var width = parseInt(indent, 10) || 2;
+                if (direction === 'y2j') {
+                    var documents = yaml.loadAll(input);
+                    var value = documents.length === 1 ? documents[0] : documents;
+                    setResult({
+                        output: JSON.stringify(value, null, width),
+                        error: '',
+                        warning: documents.length > 1 ? documents.length + ' YAML documents converted to a JSON array.' : ''
+                    });
+                } else {
+                    var parsed = JSON.parse(input);
+                    setResult({
+                        output: yaml.dump(parsed, {
+                            indent: width,
+                            lineWidth: -1,
+                            noRefs: true,
+                            sortKeys: options.sortKeys,
+                            flowLevel: options.flowStyle ? 0 : -1
+                        }),
+                        error: '',
+                        warning: ''
+                    });
+                }
+            }).catch(function (error) {
+                setResult({ output: '', error: errorMessage(error), warning: '' });
+            });
+        }
+
+        useDebouncedEffect(convert, [input, direction, indent, options.sortKeys, options.flowStyle], 300);
+
+        function swap() {
+            if (!result.output) return;
+            var next = direction === 'y2j' ? 'j2y' : 'y2j';
+            setDrafts(function (previous) {
+                var copy = Object.assign({}, previous);
+                copy[next] = result.output;
+                return copy;
+            });
+            setDirection(next);
+            setResult({ output: '', error: '', warning: '' });
+        }
+
+        function setOption(name, value) {
+            setOptions(function (previous) {
+                var next = Object.assign({}, previous);
+                next[name] = value;
+                return next;
+            });
+        }
+
+        var isYaml = direction === 'y2j';
+
+        var treeValue = useMemo(function () {
+            if (!result.output || direction !== 'y2j' || result.output.length >= 2000000) return undefined;
+            try { return JSON.parse(result.output); } catch (error) { return undefined; }
+        }, [result.output, direction]);
+        var treePaths = useMemo(function () {
+            if (treeValue === undefined || treeValue === null || typeof treeValue !== 'object') return [];
+            var paths = jsonCollapsiblePaths(treeValue);
+            var keys = Array.isArray(treeValue) ? treeValue : Object.keys(treeValue);
+            if (keys.length && paths.indexOf('') === -1) paths.unshift('');
+            return paths;
+        }, [treeValue]);
+        var showTree = isYaml && treeValue !== undefined && result.output.length < 2000000;
+
+        /* A new conversion resets section state so fresh output starts expanded. */
+        window.React.useEffect(function () { setCollapsed({}); }, [result.output]);
+
+        function toggleSection(path) {
+            setCollapsed(function (previous) {
+                var next = Object.assign({}, previous);
+                if (next[path]) delete next[path];
+                else next[path] = true;
+                return next;
+            });
+        }
+
+        function collapseAllSections() {
+            var next = {};
+            treePaths.forEach(function (path) { next[path] = true; });
+            setCollapsed(next);
+        }
+
+        return h(Panel, {
+            title: isYaml ? 'YAML → JSON' : 'JSON → YAML', icon: 'ArrowLeftRight', onClose: onClose,
+            initW: 1000, initH: 640, storageKey: 'yamljson'
+        },
+            h('div', { style: TOOLBAR },
+                h(Btn, {
+                    Icon: Icon, icon: 'ArrowLeftRight',
+                    onClick: function () { setDirection(isYaml ? 'j2y' : 'y2j'); },
+                    title: 'Switch conversion direction'
+                }, isYaml ? 'YAML → JSON' : 'JSON → YAML'),
+                h('label', { style: LABEL }, 'Indent',
+                    h(Select, {
+                        value: indent, onChange: setIndent, title: 'Indentation width',
+                        options: [{ value: '2', label: '2 spaces' }, { value: '4', label: '4 spaces' }, { value: '8', label: '8 spaces' }],
+                        style: { width: 'auto', padding: '4px 8px' }
+                    })
+                ),
+                !isYaml && h(Check, { checked: options.sortKeys, onChange: function (value) { setOption('sortKeys', value); } }, 'Sort keys'),
+                !isYaml && h(Check, { checked: options.flowStyle, onChange: function (value) { setOption('flowStyle', value); } }, 'Flow style'),
+                h(Btn, { Icon: Icon, icon: 'ArrowLeftRight', primary: true, onClick: swap, disabled: !result.output, title: 'Use the output as the new input' }, 'Swap'),
+                showTree ? h(Btn, { Icon: Icon, icon: 'ListTree', primary: outputView === 'tree', onClick: function () { setOutputView('tree'); }, title: 'Collapsible tree view' }, 'Tree') : null,
+                showTree ? h(Btn, { Icon: Icon, icon: 'AlignLeft', primary: outputView === 'text', onClick: function () { setOutputView('text'); }, title: 'Plain text view' }, 'Text') : null,
+                showTree && outputView === 'tree' && treePaths.length ? h(Btn, { Icon: Icon, icon: 'ChevronDown', onClick: function () { setCollapsed({}); }, title: 'Expand all JSON sections' }, 'Expand') : null,
+                showTree && outputView === 'tree' && treePaths.length ? h(Btn, { Icon: Icon, icon: 'ChevronUp', onClick: collapseAllSections, title: 'Collapse all JSON sections' }, 'Collapse') : null,
+                h('div', { style: { marginLeft: 'auto', display: 'flex', gap: 5, flexWrap: 'wrap' } },
+                    h(Btn, { Icon: Icon, icon: 'Copy', onClick: function () { copyText(result.output).then(function (ok) { if (ok) markCopied('Copied'); }); }, disabled: !result.output, title: 'Copy output' }, copied || 'Copy'),
+                    h(Btn, { Icon: Icon, icon: 'Download', onClick: function () { downloadText(result.output, isYaml ? 'converted.json' : 'converted.yaml', isYaml ? 'application/json' : 'text/yaml'); }, disabled: !result.output, title: 'Download output' }),
+                    h(Btn, { Icon: Icon, icon: 'Sparkles', onClick: function () { setInput(isYaml ? YAML_SAMPLE : '{"service":"daily","features":["xml","yaml","regex","sql","api"],"offline":true}'); }, title: 'Load sample' }, 'Sample'),
+                    h(Btn, { Icon: Icon, icon: 'Trash2', onClick: function () { setInput(''); setResult({ output: '', error: '', warning: '' }); }, title: 'Clear input' })
+                )
+            ),
+            h(ErrorNote, null, result.error),
+            h(InfoNote, null, result.warning),
+            h('div', { className: 'panel-body', style: { flex: 1, display: 'flex', flexDirection: mobile ? 'column' : 'row', minHeight: 0, overflow: 'hidden' } },
+                h(Pane, { title: isYaml ? 'YAML input' : 'JSON input', meta: input.length + ' chars · ' + lineCount(input) + ' lines', border: mobile, vertical: mobile },
+                    h('textarea', {
+                        value: input,
+                        onChange: function (event) { setInput(event.target.value); },
+                        placeholder: isYaml ? 'Paste YAML…' : 'Paste JSON…',
+                        spellCheck: false,
+                        style: TEXTAREA,
+                        'aria-label': isYaml ? 'YAML input' : 'JSON input'
+                    })
+                ),
+                h(Pane, {
+                    title: isYaml ? 'JSON output' : 'YAML output',
+                    meta: result.output ? formatBytes(byteLength(result.output)) + (showTree && treePaths.length ? ' · ' + treePaths.length + ' sections' : '') : '',
+                    border: false
+                },
+                    result.output
+                        ? (isYaml
+                            ? (showTree && outputView === 'tree'
+                                ? h(JsonTree, {
+                                    value: treeValue, Icon: Icon, theme: light ? 'light' : 'dark',
+                                    collapsed: collapsed, onToggle: toggleSection
+                                })
+                                : h('pre', { style: PRE, tabIndex: 0 }, result.output))
+                            : (result.output.length < 2000000
+                                ? h(YamlView, { text: result.output, light: light })
+                                : h('pre', { style: PRE, tabIndex: 0 }, result.output)))
+                        : h(EmptyHint, null,
+                            h(Icon, { name: 'ArrowLeftRight', size: 22 }),
+                            h('span', null, 'Converted output appears here.'),
+                            h('span', { style: { fontSize: 11 } }, 'Conversion runs locally in your browser.')
+                        )
+                )
+            ),
+            h(Stats, null,
+                h('span', null, 'Engine: ', h('b', { style: { color: 'var(--text2)' } }, window.jsyaml ? 'js-yaml' : 'loading')),
+                h('span', null, 'Output: ', h('b', { style: { color: 'var(--text2)' } }, lineCount(result.output) + ' lines')),
+                h('span', { style: { color: 'var(--green)' } }, 'Runs offline after first load')
+            )
+        );
+    }
+
+    /* ══════════════════════════════════════════════════════════
+       REGEX TESTER
+       ══════════════════════════════════════════════════════════ */
+
+    var REGEX_FLAG_LIST = ['g', 'i', 'm', 's', 'u', 'y'];
+    var REGEX_PRESETS = [
+        { label: 'Email', pattern: '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}', flags: 'gi' },
+        { label: 'URL', pattern: 'https?:\\/\\/[^\\s"\'<>]+', flags: 'gi' },
+        { label: 'IPv4', pattern: '\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b', flags: 'g' },
+        { label: 'Date (YYYY-MM-DD)', pattern: '\\b\\d{4}-\\d{2}-\\d{2}\\b', flags: 'g' },
+        { label: 'Hex colour', pattern: '#(?:[0-9a-fA-F]{3}){1,2}\\b', flags: 'g' },
+        { label: 'Semantic version', pattern: '\\bv?\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?\\b', flags: 'g' },
+        { label: 'HTML tag', pattern: '<\\/?[a-zA-Z][^>]*>', flags: 'g' },
+        { label: 'UUID', pattern: '\\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\b', flags: 'g' },
+        { label: 'Whitespace run', pattern: '\\s+', flags: 'g' }
+    ];
+    var REGEX_SAMPLE = 'Contact ada@example.com or grace@navy.mil.\nDocs: https://developer.mozilla.org/en-US/docs/Web/JavaScript\nVersion 1.2.3 shipped on 2026-12-07. Colour: #4f8ef7';
+
+    function positionAt(text, index) {
+        var before = text.slice(0, index);
+        var line = before.split('\n').length;
+        var column = index - (before.lastIndexOf('\n') + 1) + 1;
+        return { line: line, column: column };
+    }
+
+    function collectMatches(pattern, flags, text) {
+        if (!pattern) return { regex: null, matches: [], error: '' };
+        try {
+            var regex = new RegExp(pattern, flags);
+            var global = new RegExp(pattern, flags.indexOf('g') === -1 ? flags + 'g' : flags);
+            var matches = [];
+            var match;
+            var guard = 0;
+            while ((match = global.exec(text)) !== null) {
+                matches.push(match);
+                if (match[0] === '') global.lastIndex += 1;
+                if (++guard >= 5000) break;
+            }
+            return { regex: regex, matches: matches, error: '' };
+        } catch (error) {
+            return { regex: null, matches: [], error: errorMessage(error) };
+        }
+    }
+
+    function RegexTester(props) {
+        var Panel = props.Panel;
+        var Icon = props.Icon;
+        var onClose = props.onClose;
+        var useState = window.React.useState;
+        var useMemo = window.React.useMemo;
+        var mobile = useCompact();
+
+        var patternPair = useDraft('daily_regex_pattern', '');
+        var pattern = patternPair[0], setPattern = patternPair[1];
+        var textPair = useDraft('daily_regex_text', '');
+        var text = textPair[0], setText = textPair[1];
+        var replacementPair = useDraft('daily_regex_replacement', '');
+        var replacement = replacementPair[0], setReplacement = replacementPair[1];
+        var flagsPair = useDraft('daily_regex_flags', 'g');
+        var flagString = flagsPair[0], setFlagString = flagsPair[1];
+        var replacePair = useState(false);
+        var showReplace = replacePair[0], setShowReplace = replacePair[1];
+        var copiedPair = useCopiedFlag();
+        var copied = copiedPair[0], markCopied = copiedPair[1];
+
+        var analysis = useMemo(function () { return collectMatches(pattern, flagString, text); }, [pattern, flagString, text]);
+        var matches = analysis.matches;
+        var regex = analysis.regex;
+
+        function toggleFlag(flag) {
+            var next = flagString.indexOf(flag) === -1 ? flagString + flag : flagString.replace(flag, '');
+            setFlagString(REGEX_FLAG_LIST.filter(function (item) { return next.indexOf(item) !== -1; }).join(''));
+        }
+
+        var highlighted = useMemo(function () {
+            if (!text || !regex || analysis.error) return null;
+            var global;
+            try { global = new RegExp(regex.source, regex.flags.indexOf('g') === -1 ? regex.flags + 'g' : regex.flags); }
+            catch (error) { return null; }
+            var parts = [];
+            var cursor = 0;
+            var count = 0;
+            var match;
+            while ((match = global.exec(text)) !== null) {
+                if (match.index > cursor) parts.push(text.slice(cursor, match.index));
+                if (match[0] === '') {
+                    parts.push(h('mark', { key: 'm' + count, title: 'Zero-length match', style: { background: 'var(--amber)', color: '#111', borderRadius: 2, padding: '0 1px' } }, '\u200b'));
+                    cursor = match.index;
+                    global.lastIndex += 1;
+                } else {
+                    parts.push(h('mark', {
+                        key: 'm' + count,
+                        style: { background: 'rgba(247,195,90,.35)', color: 'inherit', borderRadius: 2, outline: '1px solid rgba(247,195,90,.65)' }
+                    }, match[0]));
+                    cursor = match.index + match[0].length;
+                }
+                if (++count >= 5000) break;
+            }
+            if (cursor < text.length) parts.push(text.slice(cursor));
+            return parts;
+        }, [text, regex, analysis.error]);
+
+        var replaceResult = useMemo(function () {
+            if (!regex || !text) return { output: '', error: '' };
+            try { return { output: text.replace(regex, replacement), error: '' }; }
+            catch (error) { return { output: '', error: errorMessage(error) }; }
+        }, [regex, text, replacement]);
+
+        function applyPreset(value) {
+            var preset = REGEX_PRESETS[parseInt(value, 10)];
+            if (!preset) return;
+            setPattern(preset.pattern);
+            setFlagString(preset.flags);
+        }
+
+        return h(Panel, {
+            title: 'Regex Tester', icon: 'Regex', onClose: onClose,
+            initW: 1020, initH: 690, storageKey: 'regextest'
+        },
+            h('div', { style: TOOLBAR },
+                h('div', {
+                    style: {
+                        display: 'flex', alignItems: 'center', flex: '1 1 280px', minWidth: 190,
+                        background: 'var(--bg3)', border: '1px solid ' + (analysis.error ? 'var(--red)' : 'var(--border)'),
+                        borderRadius: 8, padding: '0 8px', fontFamily: MONO, fontSize: 12
+                    }
+                },
+                    h('span', { style: { color: 'var(--text3)', paddingRight: 4 } }, '/'),
+                    h('input', {
+                        value: pattern,
+                        onChange: function (event) { setPattern(event.target.value); },
+                        placeholder: 'pattern',
+                        spellCheck: false,
+                        'aria-label': 'Regular expression pattern',
+                        style: { flex: 1, minWidth: 0, background: 'none', border: 'none', outline: 'none', color: 'var(--text)', fontFamily: MONO, fontSize: 12, padding: '7px 0' }
+                    }),
+                    h('span', { style: { color: 'var(--text3)', paddingLeft: 4 } }, '/' + flagString)
+                ),
+                h(Select, {
+                    value: '', onChange: applyPreset, title: 'Pattern library',
+                    options: [{ value: '', label: 'Patterns…' }].concat(REGEX_PRESETS.map(function (preset, index) { return { value: String(index), label: preset.label }; })),
+                    style: { width: 130, padding: '5px 8px' }
+                }),
+                h('div', { style: { display: 'flex', gap: 2, alignItems: 'center' } },
+                    REGEX_FLAG_LIST.map(function (flag) {
+                        var active = flagString.indexOf(flag) !== -1;
+                        return h('button', {
+                            key: flag, type: 'button', onClick: function () { toggleFlag(flag); },
+                            title: 'Toggle ' + flag + ' flag',
+                            'aria-pressed': active,
+                            style: {
+                                width: 24, height: 24, borderRadius: 5, fontFamily: MONO, fontSize: 11,
+                                cursor: 'pointer', border: '1px solid ' + (active ? 'var(--blue)' : 'var(--border)'),
+                                background: active ? 'var(--blue-dim)' : 'var(--bg3)',
+                                color: active ? 'var(--blue)' : 'var(--text3)', padding: 0
+                            }
+                        }, flag);
+                    })
+                ),
+                h(Check, { checked: showReplace, onChange: setShowReplace }, 'Replace'),
+                h('div', { style: { marginLeft: 'auto', display: 'flex', gap: 5, flexWrap: 'wrap' } },
+                    h(Btn, {
+                        Icon: Icon, icon: 'Copy', disabled: !text, title: 'Copy highlighted matches',
+                        onClick: function () {
+                            copyText(matches.map(function (match) { return match[0]; }).join('\n')).then(function (ok) { if (ok) markCopied('Copied'); });
+                        }
+                    }, copied || 'Matches'),
+                    h(Btn, { Icon: Icon, icon: 'Sparkles', onClick: function () { setText(REGEX_SAMPLE); }, title: 'Load sample text' }, 'Sample'),
+                    h(Btn, { Icon: Icon, icon: 'Trash2', onClick: function () { setPattern(''); setText(''); setReplacement(''); }, title: 'Clear' })
+                )
+            ),
+            h(ErrorNote, null, analysis.error ? 'Invalid regular expression: ' + analysis.error : ''),
+            showReplace && h('div', {
+                style: {
+                    display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px',
+                    background: 'var(--bg4)', borderBottom: '1px solid var(--border)', flexShrink: 0
+                }
+            },
+                h('span', { style: Object.assign({ whiteSpace: 'nowrap' }, LABEL) }, 'Replace with'),
+                h('input', {
+                    value: replacement,
+                    onChange: function (event) { setReplacement(event.target.value); },
+                    placeholder: 'Replacement — $1, $2, $<name>…',
+                    spellCheck: false,
+                    style: Object.assign({}, INPUT, { flex: 1, fontFamily: MONO })
+                })
+            ),
+            h('div', { className: 'panel-body', style: { flex: 1, display: 'flex', flexDirection: mobile ? 'column' : 'row', minHeight: 0, overflow: 'hidden' } },
+                h(Pane, { title: 'Test text', meta: text.length + ' chars · ' + lineCount(text) + ' lines', border: mobile, vertical: mobile },
+                    h('textarea', {
+                        value: text,
+                        onChange: function (event) { setText(event.target.value); },
+                        placeholder: 'Paste the text you want to test…',
+                        spellCheck: false,
+                        style: TEXTAREA,
+                        'aria-label': 'Test text'
+                    })
+                ),
+                h(Pane, { title: 'Results', meta: matches.length + (matches.length === 1 ? ' match' : ' matches'), border: false },
+                    h('div', { style: { flex: showReplace ? '0 0 auto' : 1, minHeight: 0, display: 'flex', flexDirection: 'column', borderBottom: showReplace ? '1px solid var(--border)' : 'none' } },
+                        highlighted && highlighted.length
+                            ? h('pre', { style: Object.assign({}, PRE, { whiteSpace: 'pre-wrap' }), tabIndex: 0 }, highlighted)
+                            : h(EmptyHint, null,
+                                h(Icon, { name: 'Regex', size: 22 }),
+                                h('span', null, pattern ? (text ? 'No matches.' : 'Add test text to see matches.') : 'Enter a pattern or choose a preset.'),
+                                h('span', { style: { fontSize: 11 } }, 'Highlighting shows every match found for the pattern.')
+                            )
+                    ),
+                    showReplace && h('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } },
+                        h('div', { style: PANE_HDR }, h('span', { style: { color: 'var(--text2)', fontWeight: 600 } }, 'Replacement preview'), h('span', { style: { marginLeft: 'auto' } }, 'respects flags')),
+                        replaceResult.error
+                            ? h(ErrorNote, null, replaceResult.error)
+                            : h('pre', { style: PRE, tabIndex: 0 }, replaceResult.output || h('span', { style: { color: 'var(--text3)' } }, 'Replacement preview appears here.'))
+                    )
+                )
+            ),
+            matches.length > 0 && h('div', {
+                style: {
+                    maxHeight: 150, overflow: 'auto', borderTop: '1px solid var(--border)',
+                    background: 'var(--bg2)', flexShrink: 0, padding: '4px 10px'
+                }
+            },
+                matches.slice(0, 200).map(function (match, index) {
+                    var at = positionAt(text, match.index);
+                    var groups = match.slice(1).map(function (group, groupIndex) {
+                        return 'g' + (groupIndex + 1) + '=' + (group === undefined ? '∅' : group);
+                    });
+                    if (match.groups) {
+                        Object.keys(match.groups).forEach(function (name) {
+                            groups.push(name + '=' + (match.groups[name] === undefined ? '∅' : match.groups[name]));
+                        });
+                    }
+                    return h('div', {
+                        key: index,
+                        style: {
+                            display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 11,
+                            padding: '3px 0', borderBottom: '1px solid var(--border)', fontFamily: MONO
+                        }
+                    },
+                        h('span', { style: { color: 'var(--text3)', flexShrink: 0, minWidth: 62 } }, at.line + ':' + at.column),
+                        h('span', { style: { color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '45%' } }, match[0] || '∅'),
+                        h('span', { style: { color: 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, groups.join('  '))
+                    );
+                })
+            ),
+            h(Stats, null,
+                h('span', null, 'Matches: ', h('b', { style: { color: 'var(--text2)' } }, String(matches.length))),
+                h('span', null, 'Flags: ', h('b', { style: { color: 'var(--text2)' } }, flagString || 'none')),
+                h('span', { style: { marginLeft: 'auto' } }, 'Runs entirely in your browser')
+            )
+        );
+    }
+
+    /* ══════════════════════════════════════════════════════════
+       SQL FORMATTER
+       ══════════════════════════════════════════════════════════ */
+
+    var SQL_DIALECTS = [
+        { value: 'sql', label: 'Standard SQL' }, { value: 'mysql', label: 'MySQL' },
+        { value: 'mariadb', label: 'MariaDB' }, { value: 'postgresql', label: 'PostgreSQL' },
+        { value: 'sqlite', label: 'SQLite' }, { value: 'transactsql', label: 'SQL Server (T-SQL)' },
+        { value: 'plsql', label: 'Oracle PL/SQL' }, { value: 'bigquery', label: 'BigQuery' },
+        { value: 'snowflake', label: 'Snowflake' }, { value: 'redshift', label: 'Redshift' },
+        { value: 'spark', label: 'Spark SQL' }, { value: 'trino', label: 'Trino' },
+        { value: 'hive', label: 'Hive' }, { value: 'db2', label: 'DB2' },
+        { value: 'n1ql', label: 'Couchbase N1QL' }
+    ];
+    var SQL_SAMPLE = "select u.id,u.name,count(o.id) as order_count,sum(o.total) as revenue from users u left join orders o on o.user_id=u.id where u.created_at>='2026-01-01' and o.status in ('paid','shipped') group by u.id,u.name having count(o.id)>0 order by revenue desc limit 25;";
+
+    function SqlFormatter(props) {
+        var Panel = props.Panel;
+        var Icon = props.Icon;
+        var onClose = props.onClose;
+        var useState = window.React.useState;
+        var mobile = useCompact();
+
+        var inputPair = useDraft('daily_sql_input', '');
+        var input = inputPair[0], setInput = inputPair[1];
+        var dialectPair = useDraft('daily_sql_dialect', 'sql');
+        var dialect = dialectPair[0], setDialect = dialectPair[1];
+        var casePair = useDraft('daily_sql_case', 'upper');
+        var keywordCase = casePair[0], setKeywordCase = casePair[1];
+        var indentPair = useDraft('daily_sql_indent', '2');
+        var indent = indentPair[0], setIndent = indentPair[1];
+        var state = useState({ output: '', error: '', engine: '' });
+        var result = state[0], setResult = state[1];
+        var copiedPair = useCopiedFlag();
+        var copied = copiedPair[0], markCopied = copiedPair[1];
+        var light = useBodyLight();
+
+        function run() {
+            if (!input.trim()) { setResult({ output: '', error: '', engine: '' }); return; }
+            ensureSql().then(function () {
+                var formatter = window.sqlFormatter;
+                var output = formatter.format(input, {
+                    language: dialect,
+                    keywordCase: keywordCase,
+                    tabWidth: parseInt(indent, 10) || 2,
+                    linesBetweenQueries: 1,
+                    denseOperators: false,
+                    logicalOperatorNewline: 'before'
+                });
+                setResult({ output: output, error: '', engine: 'sql-formatter' });
+            }).catch(function (error) {
+                setResult({ output: '', error: errorMessage(error), engine: '' });
+            });
+        }
+
+        window.React.useEffect(function () {
+            ensureSql().then(function () { if (input.trim()) run(); }).catch(function () { });
+        }, []);
+
+        useDebouncedEffect(run, [input, dialect, keywordCase, indent], 350);
+
+        return h(Panel, {
+            title: 'SQL Formatter', icon: 'Database', onClose: onClose,
+            initW: 1020, initH: 660, storageKey: 'sqlfmt'
+        },
+            h('div', { style: TOOLBAR },
+                h('label', { style: LABEL }, 'Dialect',
+                    h(Select, {
+                        value: dialect, onChange: setDialect, title: 'SQL dialect',
+                        options: SQL_DIALECTS, style: { width: 160, padding: '4px 8px' }
+                    })
+                ),
+                h('label', { style: LABEL }, 'Keywords',
+                    h(Select, {
+                        value: keywordCase, onChange: setKeywordCase, title: 'Keyword case',
+                        options: [{ value: 'upper', label: 'UPPER' }, { value: 'lower', label: 'lower' }, { value: 'preserve', label: 'Preserve' }],
+                        style: { width: 'auto', padding: '4px 8px' }
+                    })
+                ),
+                h('label', { style: LABEL }, 'Indent',
+                    h(Select, {
+                        value: indent, onChange: setIndent, title: 'Indentation width',
+                        options: [{ value: '2', label: '2' }, { value: '4', label: '4' }, { value: '8', label: '8' }],
+                        style: { width: 'auto', padding: '4px 8px' }
+                    })
+                ),
+                h(Btn, { Icon: Icon, icon: 'Play', primary: true, onClick: run, disabled: !input.trim() }, 'Format'),
+                h('div', { style: { marginLeft: 'auto', display: 'flex', gap: 5, flexWrap: 'wrap' } },
+                    h(Btn, { Icon: Icon, icon: 'Copy', onClick: function () { copyText(result.output).then(function (ok) { if (ok) markCopied('Copied'); }); }, disabled: !result.output, title: 'Copy formatted SQL' }, copied || 'Copy'),
+                    h(Btn, { Icon: Icon, icon: 'Download', onClick: function () { downloadText(result.output, 'formatted.sql', 'text/plain'); }, disabled: !result.output, title: 'Download SQL' }),
+                    h(Btn, { Icon: Icon, icon: 'Sparkles', onClick: function () { setInput(SQL_SAMPLE); }, title: 'Load sample' }, 'Sample'),
+                    h(Btn, { Icon: Icon, icon: 'Trash2', onClick: function () { setInput(''); setResult({ output: '', error: '', engine: '' }); }, title: 'Clear input' })
+                )
+            ),
+            h(ErrorNote, null, result.error),
+            h('div', { className: 'panel-body', style: { flex: 1, display: 'flex', flexDirection: mobile ? 'column' : 'row', minHeight: 0, overflow: 'hidden' } },
+                h(Pane, { title: 'SQL input', meta: input.length + ' chars · ' + lineCount(input) + ' lines', border: mobile, vertical: mobile },
+                    h('textarea', {
+                        value: input,
+                        onChange: function (event) { setInput(event.target.value); },
+                        placeholder: 'Paste a SQL query…',
+                        spellCheck: false,
+                        style: TEXTAREA,
+                        'aria-label': 'SQL input'
+                    })
+                ),
+                h(Pane, { title: 'Formatted SQL', meta: result.output ? formatBytes(byteLength(result.output)) : '', border: false },
+                    result.output
+                        ? (result.output.length < 2000000
+                            ? h(SqlView, { text: result.output, light: light })
+                            : h('pre', { style: PRE, tabIndex: 0 }, result.output))
+                        : h(EmptyHint, null,
+                            h(Icon, { name: 'Database', size: 22 }),
+                            h('span', null, 'Formatted SQL appears here.'),
+                            h('span', { style: { fontSize: 11 } }, 'Supports dialect-aware keyword casing and indentation.')
+                        )
+                )
+            ),
+            h(Stats, null,
+                h('span', null, 'Engine: ', h('b', { style: { color: 'var(--text2)' } }, result.engine || (window.sqlFormatter ? 'sql-formatter' : 'loading'))),
+                h('span', null, 'Dialect: ', h('b', { style: { color: 'var(--text2)' } }, (SQL_DIALECTS.find(function (item) { return item.value === dialect; }) || {}).label || dialect)),
+                h('span', { style: { marginLeft: 'auto' } }, 'Runs locally in your browser')
+            )
+        );
+    }
+
+    /* ══════════════════════════════════════════════════════════
+       API REQUEST TESTER
+       ══════════════════════════════════════════════════════════ */
+
+    var API_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+    var API_BODY_TYPES = [
+        { value: 'none', label: 'No body' },
+        { value: 'json', label: 'JSON' },
+        { value: 'text', label: 'Text' },
+        { value: 'xml', label: 'XML' },
+        { value: 'form', label: 'Form URL-encoded' }
+    ];
+    var API_SAMPLE = 'https://jsonplaceholder.typicode.com/todos/1';
+
+    function defaultApiDraft() {
+        return {
+            method: 'GET',
+            url: '',
+            params: [],
+            headers: [{ id: newId(), enabled: true, key: 'Accept', value: 'application/json' }],
+            bodyType: 'none',
+            body: '',
+            auth: { type: 'none', token: '', username: '', password: '' },
+            timeout: '30'
+        };
+    }
+
+    function loadApiDraft() {
+        try {
+            var saved = JSON.parse(lsGet('daily_api_draft', 'null'));
+            if (!saved || typeof saved !== 'object') return defaultApiDraft();
+            var base = defaultApiDraft();
+            return {
+                method: API_METHODS.indexOf(saved.method) !== -1 ? saved.method : base.method,
+                url: typeof saved.url === 'string' ? saved.url : '',
+                params: Array.isArray(saved.params) ? saved.params.map(function (row) {
+                    return { id: row.id || newId(), enabled: row.enabled !== false, key: String(row.key || ''), value: String(row.value || '') };
+                }) : [],
+                headers: Array.isArray(saved.headers) ? saved.headers.map(function (row) {
+                    return { id: row.id || newId(), enabled: row.enabled !== false, key: String(row.key || ''), value: String(row.value || '') };
+                }) : base.headers,
+                bodyType: API_BODY_TYPES.some(function (item) { return item.value === saved.bodyType; }) ? saved.bodyType : 'none',
+                body: typeof saved.body === 'string' ? saved.body : '',
+                auth: {
+                    type: ['none', 'bearer', 'basic'].indexOf(saved.auth && saved.auth.type) !== -1 ? saved.auth.type : 'none',
+                    token: (saved.auth && saved.auth.token) || '',
+                    username: (saved.auth && saved.auth.username) || '',
+                    password: (saved.auth && saved.auth.password) || ''
+                },
+                timeout: String(parseInt(saved.timeout, 10) > 0 ? parseInt(saved.timeout, 10) : 30)
+            };
+        } catch (error) {
+            return defaultApiDraft();
+        }
+    }
+
+    function loadHistory() {
+        try {
+            var saved = JSON.parse(lsGet('daily_api_history', '[]'));
+            return Array.isArray(saved) ? saved.slice(0, 30) : [];
+        } catch (error) { return []; }
+    }
+
+    function normalizeUrl(raw) {
+        var value = String(raw || '').trim();
+        if (!value) throw new Error('Enter a request URL.');
+        if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
+            var localhost = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(\/|$)/i.test(value);
+            value = (localhost ? 'http://' : 'https://') + value;
+        }
+        return value;
+    }
+
+    function buildRequestUrl(draft) {
+        var url = new URL(normalizeUrl(draft.url));
+        (draft.params || []).forEach(function (row) {
+            if (!row.enabled || !row.key.trim()) return;
+            url.searchParams.append(row.key, row.value);
+        });
+        return url.toString();
+    }
+
+    function base64Encode(value) {
+        var bytes = new TextEncoder().encode(value);
+        var binary = '';
+        for (var index = 0; index < bytes.length; index++) binary += String.fromCharCode(bytes[index]);
+        return btoa(binary);
+    }
+
+    function buildHeaders(draft) {
+        var headers = {};
+        (draft.headers || []).forEach(function (row) {
+            if (!row.enabled || !row.key.trim()) return;
+            headers[row.key.trim()] = row.value;
+        });
+        var auth = draft.auth || {};
+        var hasAuth = Object.keys(headers).some(function (key) { return key.toLowerCase() === 'authorization'; });
+        if (!hasAuth) {
+            if (auth.type === 'bearer' && auth.token) headers.Authorization = 'Bearer ' + auth.token;
+            else if (auth.type === 'basic' && (auth.username || auth.password)) {
+                try { headers.Authorization = 'Basic ' + base64Encode(auth.username + ':' + auth.password); }
+                catch (error) { /* encoding failed */ }
+            }
+        }
+        return headers;
+    }
+
+    function buildRequestBody(draft) {
+        if (draft.method === 'GET' || draft.method === 'HEAD' || draft.bodyType === 'none' || !draft.body) return undefined;
+        return draft.body;
+    }
+
+    /* Final headers sent with the request, including the inferred content type. */
+    function buildRequestHeaders(draft) {
+        var headers = buildHeaders(draft);
+        if (!draft.body) return headers;
+        var contentType = draft.bodyType === 'json' ? 'application/json'
+            : draft.bodyType === 'xml' ? 'application/xml'
+                : draft.bodyType === 'form' ? 'application/x-www-form-urlencoded' : '';
+        if (contentType && !Object.keys(headers).some(function (key) { return key.toLowerCase() === 'content-type'; })) {
+            headers['Content-Type'] = contentType;
+        }
+        return headers;
+    }
+
+    /* Wrap a value in single quotes for POSIX shells (cmd.exe users can paste the URL directly). */
+    function shellQuote(value) {
+        return "'" + String(value == null ? '' : value).replace(/'/g, "'\\''") + "'";
+    }
+
+    function buildCurl(draft) {
+        var url = buildRequestUrl(draft);
+        var headers = buildRequestHeaders(draft);
+        var body = buildRequestBody(draft);
+        var parts = ['curl ' + shellQuote(url)];
+        if (draft.method && draft.method !== 'GET') parts.push('-X ' + draft.method);
+        Object.keys(headers).forEach(function (key) {
+            parts.push('-H ' + shellQuote(key + ': ' + headers[key]));
+        });
+        if (body !== undefined) parts.push('--data-raw ' + shellQuote(body));
+        var timeout = parseInt(draft.timeout, 10);
+        if (timeout > 0) parts.push('--max-time ' + timeout);
+        return parts.join(' \\\n  ');
+    }
+
+    /* Split a shell-ish command into tokens, handling quotes and line continuations. */
+    function tokenizeCurlCommand(command) {
+        var text = String(command || '').replace(/\\\r?\n/g, '\n');
+        var tokens = [];
+        var current = '';
+        var quote = '';
+        var hasContent = false;
+        for (var index = 0; index < text.length; index++) {
+            var char = text[index];
+            if (quote) {
+                if (char === quote) { quote = ''; continue; }
+                if (char === '\\' && quote === '"' && index + 1 < text.length) {
+                    current += text[index + 1];
+                    index += 1;
+                    continue;
+                }
+                current += char;
+                continue;
+            }
+            if (char === '\'' || char === '"') { quote = char; hasContent = true; continue; }
+            if (char === '\\' && index + 1 < text.length) {
+                current += text[index + 1];
+                index += 1;
+                hasContent = true;
+                continue;
+            }
+            if (/\s/.test(char)) {
+                if (hasContent) { tokens.push(current); current = ''; hasContent = false; }
+                continue;
+            }
+            current += char;
+            hasContent = true;
+        }
+        if (quote) throw new Error('Unterminated quote in the cURL command.');
+        if (hasContent) tokens.push(current);
+        return tokens;
+    }
+
+    function headerName(value) {
+        return String(value || '').split(':')[0].trim().toLowerCase();
+    }
+
+    function inferBodyType(body, headers) {
+        if (!body) return 'none';
+        var contentType = '';
+        headers.forEach(function (header) {
+            if (!contentType && headerName(header) === 'content-type') contentType = header.slice(header.indexOf(':') + 1).toLowerCase();
+        });
+        if (contentType.indexOf('json') !== -1) return 'json';
+        if (contentType.indexOf('xml') !== -1) return 'xml';
+        if (contentType.indexOf('x-www-form-urlencoded') !== -1) return 'form';
+        if (/^\s*[\[{]/.test(body)) return 'json';
+        if (/^\s*</.test(body)) return 'xml';
+        if (/^[^=\s]+=[^&]*(?:&|$)/.test(body)) return 'form';
+        return 'text';
+    }
+
+    function parseCurl(command) {
+        var tokens = tokenizeCurlCommand(command);
+        if (!tokens.length) throw new Error('Paste a cURL command to import.');
+        if (!/^curl(?:\.exe)?$/i.test(tokens[0])) throw new Error('The command must start with curl.');
+        var method = '';
+        var urlToken = '';
+        var headers = [];
+        var bodies = [];
+        var user = '';
+        var timeout = '';
+        var warnings = [];
+
+        for (var index = 1; index < tokens.length; index++) {
+            var token = tokens[index];
+            var flag = token;
+            var inline = null;
+            var attached = /^-(X|H|d|u|m|A|e|b)(.+)$/.exec(token);
+            if (attached) {
+                flag = '-' + attached[1];
+                inline = attached[2];
+            } else if (/^--[^=]+=/.test(token)) {
+                var equals = token.indexOf('=');
+                flag = token.slice(0, equals);
+                inline = token.slice(equals + 1);
+            }
+            var takeValue = function () {
+                if (inline !== null) return inline;
+                index += 1;
+                if (index >= tokens.length) throw new Error('Missing value for ' + flag + '.');
+                return tokens[index];
+            };
+            switch (flag) {
+                case '-X': case '--request': method = takeValue().toUpperCase(); break;
+                case '-H': case '--header': headers.push(takeValue()); break;
+                case '-d': case '--data': case '--data-raw': case '--data-binary': case '--data-ascii': case '--data-urlencode':
+                    bodies.push(takeValue());
+                    break;
+                case '-u': case '--user': user = takeValue(); break;
+                case '-m': case '--max-time': case '--connect-timeout': timeout = takeValue(); break;
+                case '--url': urlToken = takeValue(); break;
+                case '-A': case '--user-agent': headers.push('User-Agent: ' + takeValue()); break;
+                case '-e': case '--referer': headers.push('Referer: ' + takeValue()); break;
+                case '-b': case '--cookie': headers.push('Cookie: ' + takeValue()); break;
+                case '-I': case '--head': method = 'HEAD'; break;
+                case '-G': case '--get': method = 'GET'; break;
+                case '-k': case '--insecure': case '-L': case '--location': case '-s': case '--silent':
+                case '-S': case '--show-error': case '-f': case '--fail': case '--compressed':
+                case '-i': case '--include': case '-v': case '--verbose': case '--http1.1': case '--http2':
+                    break;
+                default:
+                    if (flag.charAt(0) === '-') {
+                        warnings.push('Ignored unsupported option ' + flag + '.');
+                    } else if (!urlToken) {
+                        urlToken = token;
+                    } else {
+                        warnings.push('Ignored extra argument ' + token + '.');
+                    }
+            }
+        }
+
+        if (!urlToken) throw new Error('The cURL command does not include a URL.');
+        var parsed;
+        try { parsed = new URL(normalizeUrl(urlToken)); }
+        catch (error) { throw new Error('The cURL URL is not valid: ' + urlToken); }
+
+        var params = [];
+        parsed.searchParams.forEach(function (value, key) {
+            params.push({ id: newId(), enabled: true, key: key, value: value });
+        });
+        var cleanUrl = parsed.origin + parsed.pathname + parsed.hash;
+        var body = bodies.join('&');
+        var bodyType = inferBodyType(body, headers);
+        if (body.indexOf('@') === 0) {
+            warnings.push('File references in --data are imported as literal text.');
+        }
+        var headerRows = headers.map(function (header) {
+            var colon = header.indexOf(':');
+            if (colon === -1) {
+                warnings.push('Ignored header without a colon: ' + header + '.');
+                return null;
+            }
+            return {
+                id: newId(), enabled: true,
+                key: header.slice(0, colon).trim(),
+                value: header.slice(colon + 1).trim()
+            };
+        }).filter(function (row) { return row && row.key; });
+
+        var auth = { type: 'none', token: '', username: '', password: '' };
+        if (user) {
+            var separator = user.indexOf(':');
+            auth = {
+                type: 'basic',
+                token: '',
+                username: separator === -1 ? user : user.slice(0, separator),
+                password: separator === -1 ? '' : user.slice(separator + 1)
+            };
+        }
+
+        var finalMethod = method || (body ? 'POST' : 'GET');
+        if (API_METHODS.indexOf(finalMethod) === -1) {
+            warnings.push('Unsupported method ' + finalMethod + ' replaced with GET.');
+            finalMethod = 'GET';
+        }
+        var seconds = parseInt(timeout, 10);
+        return {
+            draft: {
+                method: finalMethod,
+                url: cleanUrl,
+                params: params,
+                headers: headerRows,
+                bodyType: bodyType,
+                body: body,
+                auth: auth,
+                timeout: String(seconds > 0 ? seconds : 30)
+            },
+            warnings: warnings
+        };
+    }
+
+    function prettyPayload(text, contentType) {
+        if (!text) return text;
+        /* Avoid locking up the UI on very large responses. */
+        if (text.length > 2000000) return text;
+        var type = String(contentType || '').toLowerCase();
+        if (type.indexOf('json') !== -1 || /^\s*[\[{]/.test(text)) {
+            try { return JSON.stringify(JSON.parse(text), null, 2); } catch (error) { /* not JSON */ }
+        }
+        if ((type.indexOf('xml') !== -1 || /^\s*</.test(text)) && window.xmlFormatter) {
+            try { return window.xmlFormatter(text, { indentation: '  ', lineSeparator: '\n' }); } catch (error) { /* not XML */ }
+        }
+        return text;
+    }
+
+    function KeyValueEditor(props) {
+        var Icon = props.Icon;
+        var rows = props.rows || [];
+        var onChange = props.onChange;
+        function update(id, patch) {
+            onChange(rows.map(function (row) { return row.id === id ? Object.assign({}, row, patch) : row; }));
+        }
+        return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 5, padding: '8px 10px', overflowY: 'auto', flex: 1, minHeight: 0 } },
+            rows.length === 0 ? h('div', { style: HINT }, props.emptyLabel || 'No entries yet.') : null,
+            rows.map(function (row) {
+                return h('div', { key: row.id, style: { display: 'flex', gap: 5, alignItems: 'center' } },
+                    h('input', {
+                        type: 'checkbox', checked: row.enabled, title: 'Include this entry',
+                        onChange: function (event) { update(row.id, { enabled: event.target.checked }); },
+                        style: { accentColor: 'var(--blue)', flexShrink: 0 }
+                    }),
+                    h('input', {
+                        value: row.key, placeholder: props.keyPlaceholder || 'Key',
+                        onChange: function (event) { update(row.id, { key: event.target.value }); },
+                        spellCheck: false,
+                        style: Object.assign({}, INPUT, { flex: '1 1 40%', padding: '5px 8px', fontFamily: MONO, fontSize: 11 })
+                    }),
+                    h('input', {
+                        value: row.value, placeholder: props.valuePlaceholder || 'Value',
+                        onChange: function (event) { update(row.id, { value: event.target.value }); },
+                        spellCheck: false,
+                        style: Object.assign({}, INPUT, { flex: '1 1 55%', padding: '5px 8px', fontFamily: MONO, fontSize: 11 })
+                    }),
+                    h('button', {
+                        type: 'button', title: 'Remove entry', 'aria-label': 'Remove entry',
+                        onClick: function () { onChange(rows.filter(function (item) { return item.id !== row.id; })); },
+                        style: { background: 'none', border: 'none', color: 'var(--text3)', cursor: 'pointer', padding: 3, flexShrink: 0 }
+                    }, h(Icon, { name: 'X', size: 12 }))
+                );
+            }),
+            h('button', {
+                type: 'button',
+                onClick: function () { onChange(rows.concat([{ id: newId(), enabled: true, key: '', value: '' }])); },
+                style: {
+                    alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 4,
+                    padding: '3px 8px', borderRadius: 6, border: '1px dashed var(--border2)',
+                    background: 'transparent', color: 'var(--text3)', fontSize: 11, cursor: 'pointer', marginTop: 2
+                }
+            }, h(Icon, { name: 'Plus', size: 11 }), 'Add row')
+        );
+    }
+
+    function statusColor(status) {
+        if (!status) return 'var(--text3)';
+        if (status >= 200 && status < 300) return 'var(--green)';
+        if (status >= 300 && status < 400) return 'var(--blue)';
+        if (status >= 400 && status < 500) return 'var(--amber)';
+        return 'var(--red)';
+    }
+
+    function ApiTester(props) {
+        var Panel = props.Panel;
+        var Icon = props.Icon;
+        var onClose = props.onClose;
+        var useState = window.React.useState;
+        var useMemo = window.React.useMemo;
+        var useRef = window.React.useRef;
+        var mobile = useCompact();
+
+        var draftPair = useState(loadApiDraft);
+        var draft = draftPair[0], setDraft = draftPair[1];
+        var tabPair = useState('params');
+        var tab = tabPair[0], setTab = tabPair[1];
+        var statePair = useState({ loading: false, error: '', response: null, timedOut: false });
+        var state = statePair[0], setState = statePair[1];
+        var historyPair = useState(loadHistory);
+        var history = historyPair[0], setHistory = historyPair[1];
+        var historyOpenPair = useState(false);
+        var historyOpen = historyOpenPair[0], setHistoryOpen = historyOpenPair[1];
+        var respTabPair = useState('body');
+        var respTab = respTabPair[0], setRespTab = respTabPair[1];
+        var prettyPair = useState(true);
+        var pretty = prettyPair[0], setPretty = prettyPair[1];
+        var copiedPair = useCopiedFlag();
+        var copied = copiedPair[0], markCopied = copiedPair[1];
+        var curlOpenPair = useState(false);
+        var curlOpen = curlOpenPair[0], setCurlOpen = curlOpenPair[1];
+        var curlTextPair = useState('');
+        var curlText = curlTextPair[0], setCurlText = curlTextPair[1];
+        var curlErrorPair = useState('');
+        var curlError = curlErrorPair[0], setCurlError = curlErrorPair[1];
+        var curlNotePair = useState('');
+        var curlNote = curlNotePair[0], setCurlNote = curlNotePair[1];
+        var controllerRef = useRef(null);
+        var saveTimer = useRef(null);
+
+        window.React.useEffect(function () {
+            clearTimeout(saveTimer.current);
+            saveTimer.current = setTimeout(function () { lsSet('daily_api_draft', JSON.stringify(draft)); }, 300);
+            return function () { clearTimeout(saveTimer.current); };
+        }, [draft]);
+
+        window.React.useEffect(function () {
+            return function () { if (controllerRef.current) controllerRef.current.abort(); };
+        }, []);
+
+        function update(patch) { setDraft(function (previous) { return Object.assign({}, previous, patch); }); }
+
+        function generateCurl() {
+            setCurlError('');
+            setCurlNote('');
+            try { setCurlText(buildCurl(draft)); }
+            catch (error) {
+                setCurlText('');
+                setCurlError(String(draft.url || '').trim() ? errorMessage(error) : '');
+            }
+        }
+
+        function openCurl() {
+            setCurlOpen(true);
+            generateCurl();
+        }
+
+        function importCurl() {
+            try {
+                var parsed = parseCurl(curlText);
+                setDraft(function (previous) { return Object.assign({}, previous, parsed.draft); });
+                setCurlOpen(false);
+                setCurlError('');
+                setCurlNote(parsed.warnings.join(' '));
+            } catch (error) {
+                setCurlError(errorMessage(error));
+            }
+        }
+
+        var requestUrl = useMemo(function () {
+            try { return buildRequestUrl(draft); } catch (error) { return ''; }
+        }, [draft.url, draft.params]);
+
+        var bodyError = useMemo(function () {
+            if (draft.bodyType !== 'json' || !draft.body.trim()) return '';
+            try { JSON.parse(draft.body); return ''; } catch (error) { return 'Body is not valid JSON: ' + errorMessage(error); }
+        }, [draft.body, draft.bodyType]);
+
+        var responseText = useMemo(function () {
+            if (!state.response) return '';
+            return state.response.body;
+        }, [state.response]);
+
+        var displayBody = useMemo(function () {
+            if (!state.response) return '';
+            return pretty ? prettyPayload(responseText, state.response.contentType) : responseText;
+        }, [responseText, pretty, state.response]);
+
+        function recordHistory(entry) {
+            setHistory(function (previous) {
+                var next = [entry].concat(previous).slice(0, 30);
+                lsSet('daily_api_history', JSON.stringify(next));
+                return next;
+            });
+        }
+
+        function send() {
+            if (state.loading) return;
+            var controller = new AbortController();
+            controllerRef.current = controller;
+            var timeoutMs = Math.max(1, parseInt(draft.timeout, 10) || 30) * 1000;
+            var timedOut = false;
+            var timer = setTimeout(function () { timedOut = true; controller.abort(); }, timeoutMs);
+            var started = performance.now();
+            var finalUrl;
+            setState({ loading: true, error: '', response: null, timedOut: false });
+            try {
+                finalUrl = buildRequestUrl(draft);
+            } catch (error) {
+                clearTimeout(timer);
+                setState({ loading: false, error: errorMessage(error), response: null, timedOut: false });
+                return;
+            }
+            var headers = buildRequestHeaders(draft);
+            var init = {
+                method: draft.method,
+                headers: headers,
+                body: buildRequestBody(draft),
+                signal: controller.signal,
+                credentials: 'omit',
+                redirect: 'follow',
+                mode: 'cors'
+            };
+            fetch(finalUrl, init).then(function (response) {
+                return response.text().then(function (text) {
+                    var elapsed = Math.round(performance.now() - started);
+                    var headerList = [];
+                    response.headers.forEach(function (value, key) { headerList.push([key, value]); });
+                    var contentType = response.headers.get('content-type') || '';
+                    setState({
+                        loading: false, error: '', timedOut: false,
+                        response: {
+                            status: response.status, statusText: response.statusText,
+                            headers: headerList, body: text, contentType: contentType,
+                            time: elapsed, size: byteLength(text), url: response.url || finalUrl
+                        }
+                    });
+                    recordHistory({
+                        id: newId(), at: Date.now(), method: draft.method, url: finalUrl,
+                        status: response.status, ok: response.ok, time: elapsed,
+                        request: {
+                            method: draft.method, url: draft.url, params: draft.params,
+                            headers: draft.headers, bodyType: draft.bodyType, body: draft.body,
+                            auth: draft.auth, timeout: draft.timeout
+                        }
+                    });
+                });
+            }).catch(function (error) {
+                var message = timedOut
+                    ? 'Request timed out after ' + (timeoutMs / 1000) + ' seconds.'
+                    : (error && error.name === 'AbortError'
+                        ? 'Request aborted.'
+                        : 'Request failed: ' + errorMessage(error) + '\n\nA browser request can fail when the server is offline, the host is unreachable, or the server does not allow CORS from this page.');
+                setState({ loading: false, error: message, response: null, timedOut: timedOut });
+                recordHistory({
+                    id: newId(), at: Date.now(), method: draft.method, url: finalUrl,
+                    status: 0, ok: false, time: Math.round(performance.now() - started), error: message,
+                    request: {
+                        method: draft.method, url: draft.url, params: draft.params,
+                        headers: draft.headers, bodyType: draft.bodyType, body: draft.body,
+                        auth: draft.auth, timeout: draft.timeout
+                    }
+                });
+            }).finally(function () {
+                clearTimeout(timer);
+                controllerRef.current = null;
+            });
+        }
+
+        function abort() {
+            if (controllerRef.current) controllerRef.current.abort();
+        }
+
+        function restore(entry) {
+            if (!entry || !entry.request) return;
+            var req = entry.request;
+            setDraft(function (previous) {
+                return Object.assign({}, previous, {
+                    method: req.method || 'GET', url: req.url || '', params: req.params || [],
+                    headers: req.headers || [], bodyType: req.bodyType || 'none', body: req.body || '',
+                    auth: req.auth || { type: 'none', token: '', username: '', password: '' }, timeout: req.timeout || '30'
+                });
+            });
+            setHistoryOpen(false);
+            setTab('params');
+        }
+
+        var sampleHeaders = (draft.headers || []).filter(function (row) { return row.enabled && row.key.trim(); }).length;
+        var sampleParams = (draft.params || []).filter(function (row) { return row.enabled && row.key.trim(); }).length;
+
+        var requestTabs = [
+            { id: 'params', label: 'Params' + (sampleParams ? ' (' + sampleParams + ')' : '') },
+            { id: 'headers', label: 'Headers' + (sampleHeaders ? ' (' + sampleHeaders + ')' : '') },
+            { id: 'body', label: 'Body' },
+            { id: 'auth', label: 'Auth' }
+        ];
+
+        return h(Panel, {
+            title: 'API Request Tester', icon: 'Send', onClose: onClose,
+            initW: 1040, initH: 720, storageKey: 'apitest'
+        },
+            h('div', { style: TOOLBAR },
+                h(Select, {
+                    value: draft.method, onChange: function (value) { update({ method: value }); },
+                    title: 'HTTP method', options: API_METHODS,
+                    style: { width: 92, fontWeight: 700, color: 'var(--blue)', padding: '5px 6px' }
+                }),
+                h('input', {
+                    value: draft.url,
+                    onChange: function (event) { update({ url: event.target.value }); },
+                    onKeyDown: function (event) { if (event.key === 'Enter') send(); },
+                    placeholder: 'https://api.example.com/endpoint',
+                    spellCheck: false,
+                    'aria-label': 'Request URL',
+                    style: Object.assign({}, INPUT, { flex: '1 1 300px', fontFamily: MONO, fontSize: 12 })
+                }),
+                h(Btn, {
+                    Icon: Icon, icon: state.loading ? 'LoaderCircle' : 'Send', primary: true,
+                    onClick: state.loading ? abort : send, disabled: !draft.url.trim(),
+                    title: state.loading ? 'Abort request' : 'Send request'
+                }, state.loading ? 'Abort' : 'Send'),
+                h('label', { style: LABEL }, 'Timeout',
+                    h('input', {
+                        value: draft.timeout, onChange: function (event) { update({ timeout: event.target.value.replace(/[^0-9]/g, '') }); },
+                        title: 'Timeout in seconds', 'aria-label': 'Timeout in seconds', inputMode: 'numeric',
+                        style: Object.assign({}, INPUT, { width: 52, padding: '5px 6px', textAlign: 'center' })
+                    }),
+                    h('span', null, 's')
+                ),
+                h('div', { style: { marginLeft: 'auto', display: 'flex', gap: 5, flexWrap: 'wrap' } },
+                    h(Btn, {
+                        Icon: Icon, icon: 'Terminal',
+                        onClick: function () { if (curlOpen) setCurlOpen(false); else openCurl(); },
+                        title: 'Import or export a cURL command'
+                    }, 'cURL'),
+                    h(Btn, {
+                        Icon: Icon, icon: 'History',
+                        onClick: function () { setHistoryOpen(function (value) { return !value; }); },
+                        title: 'Recent requests'
+                    }, 'History' + (history.length ? ' (' + history.length + ')' : '')),
+                    h(Btn, {
+                        Icon: Icon, icon: 'Sparkles',
+                        onClick: function () { update({ url: API_SAMPLE, method: 'GET', bodyType: 'none', body: '' }); },
+                        title: 'Load a sample endpoint'
+                    }, 'Sample'),
+                    h(Btn, { Icon: Icon, icon: 'Trash2', onClick: function () { setDraft(defaultApiDraft()); setState({ loading: false, error: '', response: null, timedOut: false }); }, title: 'Reset request' })
+                )
+            ),
+            historyOpen && h('div', {
+                style: {
+                    maxHeight: 155, overflow: 'auto', borderBottom: '1px solid var(--border)',
+                    background: 'var(--bg2)', flexShrink: 0
+                }
+            },
+                history.length === 0
+                    ? h('div', { style: Object.assign({ padding: '10px 12px' }, HINT) }, 'No requests yet. Send one to build history.')
+                    : history.map(function (entry) {
+                        return h('button', {
+                            key: entry.id, type: 'button', onClick: function () { restore(entry); },
+                            style: {
+                                display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left',
+                                padding: '5px 10px', border: 'none', borderBottom: '1px solid var(--border)',
+                                background: 'none', color: 'var(--text)', cursor: 'pointer', fontFamily: MONO, fontSize: 11
+                            }
+                        },
+                            h('span', { style: { color: 'var(--blue)', fontWeight: 700, minWidth: 42 } }, entry.method),
+                            h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, entry.url),
+                            h('span', { style: { color: statusColor(entry.status), minWidth: 30, textAlign: 'right' } }, entry.status || 'ERR'),
+                            h('span', { style: { color: 'var(--text3)', minWidth: 48, textAlign: 'right' } }, entry.time + 'ms')
+                        );
+                    }),
+                history.length > 0 && h('div', { style: { padding: '6px 10px' } },
+                    h(Btn, {
+                        Icon: Icon, icon: 'Trash2',
+                        onClick: function () { setHistory([]); lsSet('daily_api_history', '[]'); },
+                        title: 'Clear request history'
+                    }, 'Clear history')
+                )
+            ),
+            curlOpen && h('div', {
+                style: {
+                    padding: '8px 10px', background: 'var(--bg2)',
+                    borderBottom: '1px solid var(--border)', flexShrink: 0
+                }
+            },
+                h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, flexWrap: 'wrap' } },
+                    h('span', { style: { fontSize: 11, fontWeight: 600, color: 'var(--text2)' } }, 'cURL command'),
+                    h('span', { style: HINT }, 'Generate from this request, or paste a command to import.'),
+                    h('div', { style: { marginLeft: 'auto', display: 'flex', gap: 5, flexWrap: 'wrap' } },
+                        h(Btn, {
+                            Icon: Icon, icon: 'Copy',
+                            onClick: function () { copyText(curlText).then(function (ok) { if (ok) markCopied('Copied'); }); },
+                            disabled: !curlText, title: 'Copy cURL command'
+                        }, copied || 'Copy'),
+                        h(Btn, { Icon: Icon, icon: 'RefreshCw', onClick: generateCurl, title: 'Regenerate from the current request' }, 'Generate'),
+                        h(Btn, {
+                            Icon: Icon, icon: 'Upload', primary: true, onClick: importCurl,
+                            disabled: !curlText.trim(), title: 'Import method, URL, headers, body and timeout'
+                        }, 'Import'),
+                        h(Btn, {
+                            Icon: Icon, icon: 'X',
+                            onClick: function () { setCurlOpen(false); setCurlError(''); },
+                            title: 'Close the cURL panel'
+                        })
+                    )
+                ),
+                h('textarea', {
+                    value: curlText,
+                    onChange: function (event) { setCurlText(event.target.value); },
+                    placeholder: "curl 'https://api.example.com/items' \\\n  -H 'Accept: application/json'",
+                    spellCheck: false,
+                    'aria-label': 'cURL command',
+                    style: Object.assign({}, TEXTAREA, {
+                        flex: '0 0 108px', minHeight: 108, padding: '8px 10px',
+                        border: '1px solid var(--border)', borderRadius: 8
+                    })
+                }),
+                curlError && h('div', { style: { marginTop: 6, fontSize: 11, color: 'var(--red)' }, role: 'alert' }, curlError)
+            ),
+            h(ErrorNote, null, state.error),
+            h(WarnNote, null, bodyError),
+            curlNote && h(WarnNote, null, curlNote),
+            h('div', { style: { display: 'flex', gap: 2, padding: '0 8px', background: 'var(--bg3)', borderBottom: '1px solid var(--border)', flexShrink: 0 } },
+                requestTabs.map(function (item) {
+                    var active = tab === item.id;
+                    return h('button', {
+                        key: item.id, type: 'button', onClick: function () { setTab(item.id); },
+                        style: {
+                            padding: '7px 10px', fontSize: 11, fontWeight: 600, cursor: 'pointer',
+                            background: 'none', border: 'none', borderBottom: '2px solid ' + (active ? 'var(--blue)' : 'transparent'),
+                            color: active ? 'var(--text)' : 'var(--text3)'
+                        }
+                    }, item.label);
+                }),
+                h('span', { style: { marginLeft: 'auto', alignSelf: 'center', fontSize: 10, color: 'var(--text3)', paddingRight: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '45%' } },
+                    requestUrl || 'Enter a URL')
+            ),
+            h('div', { style: { flex: mobile ? '0 0 210px' : '0 0 190px', minHeight: 120, display: 'flex', flexDirection: 'column', borderBottom: '1px solid var(--border)' } },
+                tab === 'params' && h(KeyValueEditor, {
+                    Icon: Icon, rows: draft.params, keyPlaceholder: 'Query parameter', valuePlaceholder: 'Value',
+                    emptyLabel: 'Add query parameters to append them to the URL.',
+                    onChange: function (rows) { update({ params: rows }); }
+                }),
+                tab === 'headers' && h(KeyValueEditor, {
+                    Icon: Icon, rows: draft.headers, keyPlaceholder: 'Header', valuePlaceholder: 'Value',
+                    emptyLabel: 'Add request headers.',
+                    onChange: function (rows) { update({ headers: rows }); }
+                }),
+                tab === 'body' && h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 } },
+                    h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', borderBottom: '1px solid var(--border)' } },
+                        h(Select, {
+                            value: draft.bodyType, onChange: function (value) { update({ bodyType: value }); },
+                            title: 'Request body type', options: API_BODY_TYPES,
+                            style: { width: 170, padding: '4px 8px' }
+                        }),
+                        h('span', { style: HINT }, draft.method === 'GET' || draft.method === 'HEAD' ? 'GET/HEAD requests do not send a body.' : 'Body is sent as raw text.')
+                    ),
+                    h('textarea', {
+                        value: draft.body,
+                        onChange: function (event) { update({ body: event.target.value }); },
+                        placeholder: draft.bodyType === 'json' ? '{\n  "name": "Daily"\n}' : 'Request body…',
+                        spellCheck: false,
+                        disabled: draft.bodyType === 'none',
+                        style: Object.assign({}, TEXTAREA, { opacity: draft.bodyType === 'none' ? 0.5 : 1 }),
+                        'aria-label': 'Request body'
+                    })
+                ),
+                tab === 'auth' && h('div', { style: { padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8, overflow: 'auto' } },
+                    h('label', { style: LABEL }, 'Authentication',
+                        h(Select, {
+                            value: draft.auth.type, onChange: function (value) { update({ auth: Object.assign({}, draft.auth, { type: value }) }); },
+                            title: 'Authentication type',
+                            options: [{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer token' }, { value: 'basic', label: 'Basic auth' }],
+                            style: { width: 180, padding: '4px 8px' }
+                        })
+                    ),
+                    draft.auth.type === 'bearer' && h('input', {
+                        value: draft.auth.token, onChange: function (event) { update({ auth: Object.assign({}, draft.auth, { token: event.target.value }) }); },
+                        placeholder: 'Bearer token', spellCheck: false,
+                        style: Object.assign({}, INPUT, { fontFamily: MONO })
+                    }),
+                    draft.auth.type === 'basic' && h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+                        h('input', {
+                            value: draft.auth.username, onChange: function (event) { update({ auth: Object.assign({}, draft.auth, { username: event.target.value }) }); },
+                            placeholder: 'Username', spellCheck: false, style: Object.assign({}, INPUT, { flex: '1 1 160px' })
+                        }),
+                        h('input', {
+                            value: draft.auth.password, onChange: function (event) { update({ auth: Object.assign({}, draft.auth, { password: event.target.value }) }); },
+                            placeholder: 'Password', type: 'password', style: Object.assign({}, INPUT, { flex: '1 1 160px' })
+                        })
+                    ),
+                    h('div', { style: HINT }, 'Auth headers are added at send time. They are stored only in this browser.')
+                )
+            ),
+            h('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } },
+                h('div', { style: PANE_HDR },
+                    h('span', { style: { color: 'var(--text2)', fontWeight: 600 } }, 'Response'),
+                    state.response && h('span', { style: { color: statusColor(state.response.status), fontWeight: 700 } },
+                        state.response.status + ' ' + state.response.statusText),
+                    state.response && h('span', null, state.response.time + ' ms · ' + formatBytes(state.response.size)),
+                    state.response && h('label', { style: Object.assign({ marginLeft: 'auto' }, LABEL) },
+                        h('input', {
+                            type: 'checkbox', checked: pretty, onChange: function (event) { setPretty(event.target.checked); },
+                            style: { accentColor: 'var(--blue)' }
+                        }), 'Pretty'),
+                    state.response && h('div', { style: { display: 'flex', gap: 2, marginLeft: 6 } },
+                        ['body', 'headers'].map(function (id) {
+                            return h('button', {
+                                key: id, type: 'button', onClick: function () { setRespTab(id); },
+                                style: {
+                                    padding: '2px 8px', borderRadius: 4, fontSize: 10, cursor: 'pointer',
+                                    border: '1px solid ' + (respTab === id ? 'var(--blue)' : 'var(--border)'),
+                                    background: respTab === id ? 'var(--blue-dim)' : 'transparent',
+                                    color: respTab === id ? 'var(--blue)' : 'var(--text3)'
+                                }
+                            }, id === 'body' ? 'Body' : 'Headers');
+                        })
+                    ),
+                    state.response && respTab === 'body' && h('button', {
+                        type: 'button', title: 'Copy response body',
+                        onClick: function () { copyText(displayBody || responseText).then(function (ok) { if (ok) markCopied('Copied'); }); },
+                        style: { background: 'none', border: 'none', color: 'var(--text3)', cursor: 'pointer', padding: '0 2px' }
+                    }, h(Icon, { name: 'Copy', size: 11 }), copied ? ' ' + copied : ''),
+                    state.response && respTab === 'body' && h('button', {
+                        type: 'button', title: 'Download response body',
+                        onClick: function () {
+                            var extension = /json/.test(state.response.contentType) ? 'json' : /xml/.test(state.response.contentType) ? 'xml' : 'txt';
+                            downloadText(responseText, 'response.' + extension, state.response.contentType || 'text/plain');
+                        },
+                        style: { background: 'none', border: 'none', color: 'var(--text3)', cursor: 'pointer', padding: '0 2px' }
+                    }, h(Icon, { name: 'Download', size: 11 }))
+                ),
+                state.loading
+                    ? h(EmptyHint, null, h(Icon, { name: 'LoaderCircle', size: 22 }), h('span', null, 'Waiting for the server…'))
+                    : !state.response
+                        ? h(EmptyHint, null,
+                            h(Icon, { name: 'Send', size: 22 }),
+                            h('span', null, 'Send a request to inspect the response.'),
+                            h('span', { style: { fontSize: 11 } }, 'Requests run directly from your browser, so the server must allow CORS.')
+                        )
+                        : respTab === 'headers'
+                            ? h('div', { style: { flex: 1, overflow: 'auto', padding: '6px 10px' } },
+                                state.response.headers.length === 0
+                                    ? h('div', { style: HINT }, 'No response headers were exposed by the server.')
+                                    : state.response.headers.map(function (pair, index) {
+                                        return h('div', {
+                                            key: index,
+                                            style: { display: 'flex', gap: 8, fontFamily: MONO, fontSize: 11, padding: '3px 0', borderBottom: '1px solid var(--border)' }
+                                        },
+                                            h('span', { style: { color: 'var(--blue)', minWidth: 150, flexShrink: 0 } }, pair[0]),
+                                            h('span', { style: { color: 'var(--text2)', wordBreak: 'break-all' } }, pair[1])
+                                        );
+                                    })
+                            )
+                            : h('pre', { style: Object.assign({}, PRE, { userSelect: 'text' }), tabIndex: 0 }, displayBody || h('span', { style: { color: 'var(--text3)' } }, '(empty response body)'))
+            ),
+            h(Stats, null,
+                h('span', null, 'Request: ', h('b', { style: { color: 'var(--text2)' } }, draft.method + ' ' + (requestUrl || '—'))),
+                h('span', { style: { marginLeft: 'auto' } }, 'Stored locally · no proxy')
+            )
+        );
+    }
+
+    /* ══════════════════════════════════════════════════════════
+       ENCODING & SECURITY — PURE HELPERS
+       ══════════════════════════════════════════════════════════ */
+
+    var BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    var CROCKFORD_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+    /*
+     * UTF-8 <-> bytes without TextEncoder / btoa so the helpers behave the
+     * same in every browser and inside the Node test harness.
+     */
+    function utf8ToBytes(input) {
+        var text = String(input == null ? '' : input);
+        var bytes = [];
+        for (var index = 0; index < text.length; index++) {
+            var code = text.charCodeAt(index);
+            if (code < 0x80) {
+                bytes.push(code);
+            } else if (code < 0x800) {
+                bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+            } else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
+                var next = text.charCodeAt(index + 1);
+                if (next >= 0xdc00 && next <= 0xdfff) {
+                    var point = 0x10000 + ((code - 0xd800) << 10) + (next - 0xdc00);
+                    bytes.push(
+                        0xf0 | (point >> 18),
+                        0x80 | ((point >> 12) & 0x3f),
+                        0x80 | ((point >> 6) & 0x3f),
+                        0x80 | (point & 0x3f)
+                    );
+                    index += 1;
+                    continue;
+                }
+                bytes.push(0xef, 0xbf, 0xbd);
+            } else if (code >= 0xd800 && code <= 0xdfff) {
+                bytes.push(0xef, 0xbf, 0xbd);
+            } else {
+                bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+            }
+        }
+        return bytes;
+    }
+
+    function bytesToUtf8(bytes) {
+        var out = '';
+        var index = 0;
+        while (index < bytes.length) {
+            var byte = bytes[index++];
+            var code;
+            if (byte < 0x80) {
+                code = byte;
+            } else if ((byte & 0xe0) === 0xc0) {
+                code = ((byte & 0x1f) << 6) | (bytes[index++] & 0x3f);
+            } else if ((byte & 0xf0) === 0xe0) {
+                code = ((byte & 0x0f) << 12) | ((bytes[index++] & 0x3f) << 6) | (bytes[index++] & 0x3f);
+            } else if ((byte & 0xf8) === 0xf0) {
+                code = ((byte & 0x07) << 18) | ((bytes[index++] & 0x3f) << 12)
+                    | ((bytes[index++] & 0x3f) << 6) | (bytes[index++] & 0x3f);
+                code -= 0x10000;
+                out += String.fromCharCode(0xd800 + (code >> 10), 0xdc00 + (code & 0x3ff));
+                continue;
+            } else {
+                code = 0xfffd;
+            }
+            out += String.fromCharCode(code);
+        }
+        return out;
+    }
+
+    function encodeBase64Bytes(bytes, urlSafe) {
+        var output = '';
+        for (var index = 0; index < bytes.length; index += 3) {
+            var first = bytes[index];
+            var second = index + 1 < bytes.length ? bytes[index + 1] : 0;
+            var third = index + 2 < bytes.length ? bytes[index + 2] : 0;
+            output += BASE64_ALPHABET[first >> 2];
+            output += BASE64_ALPHABET[((first & 3) << 4) | (second >> 4)];
+            output += index + 1 < bytes.length
+                ? BASE64_ALPHABET[((second & 15) << 2) | (third >> 6)] : '=';
+            output += index + 2 < bytes.length ? BASE64_ALPHABET[third & 63] : '=';
+        }
+        if (urlSafe) output = output.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        return output;
+    }
+
+    function decodeBase64Bytes(input) {
+        var text = String(input == null ? '' : input)
+            .replace(/^data:[^,]*,/i, '')
+            .replace(/\s+/g, '')
+            .replace(/-/g, '+')
+            .replace(/_/g, '/')
+            .replace(/=+$/, '');
+        if (text && /[^A-Za-z0-9+/]/.test(text)) throw new Error('This is not valid Base64.');
+        var bytes = [];
+        var buffer = 0;
+        var bits = 0;
+        for (var index = 0; index < text.length; index++) {
+            buffer = (buffer << 6) | BASE64_ALPHABET.indexOf(text[index]);
+            bits += 6;
+            if (bits >= 8) {
+                bits -= 8;
+                bytes.push((buffer >> bits) & 0xff);
+            }
+        }
+        return bytes;
+    }
+
+    function encodeBase64Text(text, urlSafe) {
+        return encodeBase64Bytes(utf8ToBytes(text), !!urlSafe);
+    }
+
+    function decodeBase64Text(text) {
+        return bytesToUtf8(decodeBase64Bytes(text));
+    }
+
+    function encodeUrlText(value) {
+        return encodeURIComponent(String(value)).replace(/[!'()*]/g, function (character) {
+            return '%' + character.charCodeAt(0).toString(16).toUpperCase();
+        });
+    }
+
+    function decodeUrlText(value) {
+        return decodeURIComponent(String(value).replace(/\+/g, ' '));
+    }
+
+    var HTML_ENTITIES = {
+        amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0',
+        copy: '\u00a9', reg: '\u00ae', trade: '\u2122', hellip: '\u2026',
+        mdash: '\u2014', ndash: '\u2013', lsquo: '\u2018', rsquo: '\u2019',
+        ldquo: '\u201c', rdquo: '\u201d', laquo: '\u00ab', raquo: '\u00bb',
+        times: '\u00d7', divide: '\u00f7', euro: '\u20ac', pound: '\u00a3', yen: '\u00a5'
+    };
+
+    function encodeHtmlText(value) {
+        return String(value).replace(/[&<>"']/g, function (character) {
+            if (character === '&') return '&amp;';
+            if (character === '<') return '&lt;';
+            if (character === '>') return '&gt;';
+            if (character === '"') return '&quot;';
+            return '&#39;';
+        });
+    }
+
+    function decodeHtmlText(value) {
+        return String(value).replace(/&(#x?[0-9a-f]+|[a-z][a-z0-9]*);/gi, function (match, entity) {
+            if (entity.charAt(0) === '#') {
+                var hex = entity.charAt(1) === 'x' || entity.charAt(1) === 'X';
+                var code = parseInt(entity.slice(hex ? 2 : 1), hex ? 16 : 10);
+                if (isNaN(code)) return match;
+                try { return String.fromCodePoint(code); } catch (error) { return match; }
+            }
+            var key = entity.toLowerCase();
+            return Object.prototype.hasOwnProperty.call(HTML_ENTITIES, key) ? HTML_ENTITIES[key] : match;
+        });
+    }
+
+    function rotateLeft32(value, amount) {
+        return (value << amount) | (value >>> (32 - amount));
+    }
+
+    function rotateRight32(value, amount) {
+        return (value >>> amount) | (value << (32 - amount));
+    }
+
+    function wordToHexBE(word) {
+        var value = word >>> 0;
+        var out = '';
+        for (var shift = 28; shift >= 0; shift -= 4) out += ((value >>> shift) & 15).toString(16);
+        return out;
+    }
+
+    function wordToHexLE(word) {
+        var out = '';
+        for (var shift = 0; shift <= 24; shift += 8) out += ((word >>> shift) & 255).toString(16).padStart(2, '0');
+        return out;
+    }
+
+    function padMessageBigEndian(bytes) {
+        var bitLength = bytes.length * 8;
+        var padded = bytes.slice();
+        padded.push(0x80);
+        while (padded.length % 64 !== 56) padded.push(0);
+        var high = Math.floor(bitLength / 0x100000000);
+        var low = bitLength >>> 0;
+        padded.push((high >>> 24) & 255, (high >>> 16) & 255, (high >>> 8) & 255, high & 255);
+        padded.push((low >>> 24) & 255, (low >>> 16) & 255, (low >>> 8) & 255, low & 255);
+        return padded;
+    }
+
+    var MD5_SHIFTS = [
+        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+        5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+        4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+        6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21
+    ];
+    var MD5_CONSTANTS = (function () {
+        var values = [];
+        for (var index = 0; index < 64; index++) {
+            values.push(Math.floor(Math.abs(Math.sin(index + 1)) * 0x100000000) | 0);
+        }
+        return values;
+    })();
+
+    function hashMd5(text) {
+        var bytes = utf8ToBytes(text);
+        var padded = bytes.slice();
+        padded.push(0x80);
+        while (padded.length % 64 !== 56) padded.push(0);
+        var bitLength = bytes.length * 8;
+        var low = bitLength >>> 0;
+        var high = Math.floor(bitLength / 0x100000000);
+        for (var index = 0; index < 4; index++) padded.push((low >>> (index * 8)) & 255);
+        for (index = 0; index < 4; index++) padded.push((high >>> (index * 8)) & 255);
+
+        var a0 = 0x67452301;
+        var b0 = 0xefcdab89;
+        var c0 = 0x98badcfe;
+        var d0 = 0x10325476;
+
+        for (var offset = 0; offset < padded.length; offset += 64) {
+            var words = [];
+            for (index = 0; index < 16; index++) {
+                words.push(padded[offset + index * 4]
+                    | (padded[offset + index * 4 + 1] << 8)
+                    | (padded[offset + index * 4 + 2] << 16)
+                    | (padded[offset + index * 4 + 3] << 24));
+            }
+            var a = a0, b = b0, c = c0, d = d0;
+            for (index = 0; index < 64; index++) {
+                var f;
+                var g;
+                if (index < 16) { f = (b & c) | (~b & d); g = index; }
+                else if (index < 32) { f = (d & b) | (~d & c); g = (5 * index + 1) % 16; }
+                else if (index < 48) { f = b ^ c ^ d; g = (3 * index + 5) % 16; }
+                else { f = c ^ (b | ~d); g = (7 * index) % 16; }
+                var previousD = d;
+                d = c;
+                c = b;
+                b = (b + rotateLeft32((a + f + MD5_CONSTANTS[index] + words[g]) | 0, MD5_SHIFTS[index])) | 0;
+                a = previousD;
+            }
+            a0 = (a0 + a) | 0;
+            b0 = (b0 + b) | 0;
+            c0 = (c0 + c) | 0;
+            d0 = (d0 + d) | 0;
+        }
+        return wordToHexLE(a0) + wordToHexLE(b0) + wordToHexLE(c0) + wordToHexLE(d0);
+    }
+
+    function hashSha1(text) {
+        var padded = padMessageBigEndian(utf8ToBytes(text));
+        var h0 = 0x67452301;
+        var h1 = 0xefcdab89;
+        var h2 = 0x98badcfe;
+        var h3 = 0x10325476;
+        var h4 = 0xc3d2e1f0;
+
+        for (var offset = 0; offset < padded.length; offset += 64) {
+            var words = new Array(80);
+            for (var index = 0; index < 16; index++) {
+                words[index] = (padded[offset + index * 4] << 24)
+                    | (padded[offset + index * 4 + 1] << 16)
+                    | (padded[offset + index * 4 + 2] << 8)
+                    | padded[offset + index * 4 + 3];
+            }
+            for (index = 16; index < 80; index++) {
+                words[index] = rotateLeft32(words[index - 3] ^ words[index - 8]
+                    ^ words[index - 14] ^ words[index - 16], 1);
+            }
+            var a = h0, b = h1, c = h2, d = h3, e = h4;
+            for (index = 0; index < 80; index++) {
+                var f;
+                var k;
+                if (index < 20) { f = (b & c) | (~b & d); k = 0x5a827999; }
+                else if (index < 40) { f = b ^ c ^ d; k = 0x6ed9eba1; }
+                else if (index < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8f1bbcdc; }
+                else { f = b ^ c ^ d; k = 0xca62c1d6; }
+                var temp = (rotateLeft32(a, 5) + f + e + k + words[index]) | 0;
+                e = d;
+                d = c;
+                c = rotateLeft32(b, 30);
+                b = a;
+                a = temp;
+            }
+            h0 = (h0 + a) | 0;
+            h1 = (h1 + b) | 0;
+            h2 = (h2 + c) | 0;
+            h3 = (h3 + d) | 0;
+            h4 = (h4 + e) | 0;
+        }
+        return wordToHexBE(h0) + wordToHexBE(h1) + wordToHexBE(h2) + wordToHexBE(h3) + wordToHexBE(h4);
+    }
+
+    var SHA256_CONSTANTS = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+    ];
+
+    function hashSha256(text) {
+        var padded = padMessageBigEndian(utf8ToBytes(text));
+        var state = [
+            0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+            0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
+        ];
+
+        for (var offset = 0; offset < padded.length; offset += 64) {
+            var words = new Array(64);
+            for (var index = 0; index < 16; index++) {
+                words[index] = (padded[offset + index * 4] << 24)
+                    | (padded[offset + index * 4 + 1] << 16)
+                    | (padded[offset + index * 4 + 2] << 8)
+                    | padded[offset + index * 4 + 3];
+            }
+            for (index = 16; index < 64; index++) {
+                var s0 = rotateRight32(words[index - 15], 7)
+                    ^ rotateRight32(words[index - 15], 18) ^ (words[index - 15] >>> 3);
+                var s1 = rotateRight32(words[index - 2], 17)
+                    ^ rotateRight32(words[index - 2], 19) ^ (words[index - 2] >>> 10);
+                words[index] = (words[index - 16] + s0 + words[index - 7] + s1) | 0;
+            }
+
+            var a = state[0], b = state[1], c = state[2], d = state[3];
+            var e = state[4], f = state[5], g = state[6], h = state[7];
+
+            for (index = 0; index < 64; index++) {
+                var summer1 = rotateRight32(e, 6) ^ rotateRight32(e, 11) ^ rotateRight32(e, 25);
+                var choice = (e & f) ^ (~e & g);
+                var temp1 = (h + summer1 + choice + SHA256_CONSTANTS[index] + words[index]) | 0;
+                var summer0 = rotateRight32(a, 2) ^ rotateRight32(a, 13) ^ rotateRight32(a, 22);
+                var majority = (a & b) ^ (a & c) ^ (b & c);
+                var temp2 = (summer0 + majority) | 0;
+                h = g;
+                g = f;
+                f = e;
+                e = (d + temp1) | 0;
+                d = c;
+                c = b;
+                b = a;
+                a = (temp1 + temp2) | 0;
+            }
+
+            state[0] = (state[0] + a) | 0;
+            state[1] = (state[1] + b) | 0;
+            state[2] = (state[2] + c) | 0;
+            state[3] = (state[3] + d) | 0;
+            state[4] = (state[4] + e) | 0;
+            state[5] = (state[5] + f) | 0;
+            state[6] = (state[6] + g) | 0;
+            state[7] = (state[7] + h) | 0;
+        }
+        return state.map(wordToHexBE).join('');
+    }
+
+    function decodeJwtToken(token) {
+        var clean = String(token || '').trim().replace(/^Bearer\s+/i, '');
+        if (!clean) return { ok: false, error: '' };
+        var parts = clean.split('.');
+        if (parts.length < 2) {
+            return { ok: false, error: 'A JWT needs a header and a payload separated by dots.' };
+        }
+        try {
+            var headerText = decodeBase64Text(parts[0]);
+            var payloadText = decodeBase64Text(parts[1]);
+            return {
+                ok: true,
+                header: JSON.parse(headerText),
+                payload: JSON.parse(payloadText),
+                headerText: headerText,
+                payloadText: payloadText,
+                signature: parts[2] || '',
+                error: ''
+            };
+        } catch (error) {
+            return { ok: false, error: 'This token could not be decoded: ' + errorMessage(error) };
+        }
+    }
+
+    function relativeTimeFromNow(targetMs, nowMs) {
+        var now = typeof nowMs === 'number' ? nowMs : Date.now();
+        var diff = targetMs - now;
+        var future = diff > 0;
+        var seconds = Math.round(Math.abs(diff) / 1000);
+        var value;
+        var unit;
+        if (seconds < 45) return 'just now';
+        if (seconds < 90) { value = 1; unit = 'minute'; }
+        else if (seconds < 2700) { value = Math.round(seconds / 60); unit = 'minute'; }
+        else if (seconds < 5400) { value = 1; unit = 'hour'; }
+        else if (seconds < 79200) { value = Math.round(seconds / 3600); unit = 'hour'; }
+        else if (seconds < 129600) { value = 1; unit = 'day'; }
+        else if (seconds < 2505600) { value = Math.round(seconds / 86400); unit = 'day'; }
+        else if (seconds < 4752000) { value = 1; unit = 'month'; }
+        else if (seconds < 29808000) { value = Math.round(seconds / 2592000); unit = 'month'; }
+        else { value = Math.round(seconds / 31536000); unit = 'year'; }
+        var label = value + ' ' + unit + (value === 1 ? '' : 's');
+        return future ? 'in ' + label : label + ' ago';
+    }
+
+    function formatDateTime(ms, timeZone) {
+        var options = {
+            year: 'numeric', month: 'short', day: '2-digit',
+            hour: '2-digit', minute: '2-digit', second: '2-digit',
+            hour12: false, timeZoneName: 'short'
+        };
+        if (timeZone && timeZone !== 'local') options.timeZone = timeZone;
+        try {
+            return new Intl.DateTimeFormat('en-GB', options).format(new Date(ms));
+        } catch (error) {
+            return new Date(ms).toString();
+        }
+    }
+
+    function jwtClaims(payload, nowMs) {
+        var now = typeof nowMs === 'number' ? nowMs : Date.now();
+        var rows = [];
+        function add(key, label) {
+            if (!payload || payload[key] === undefined || payload[key] === null) return;
+            var seconds = Number(payload[key]);
+            if (!isFinite(seconds)) return;
+            var ms = seconds * 1000;
+            var state = 'info';
+            if (key === 'exp') state = ms <= now ? 'bad' : 'good';
+            if (key === 'nbf') state = ms > now ? 'warn' : 'good';
+            rows.push({
+                key: key,
+                label: label,
+                seconds: seconds,
+                date: formatDateTime(ms),
+                relative: relativeTimeFromNow(ms, now),
+                state: state
+            });
+        }
+        add('iat', 'Issued at');
+        add('nbf', 'Not before');
+        add('exp', 'Expires at');
+        return rows;
+    }
+
+    function buildSampleJwt() {
+        var now = Math.floor(Date.now() / 1000);
+        var header = encodeBase64Text(JSON.stringify({ alg: 'HS256', typ: 'JWT' }), true);
+        var payload = encodeBase64Text(JSON.stringify({
+            sub: '1234567890',
+            name: 'Ada Lovelace',
+            role: 'admin',
+            iss: 'daily.local',
+            iat: now - 60,
+            exp: now + 3600
+        }), true);
+        return header + '.' + payload + '.' + encodeBase64Text('demo-signature', true);
+    }
+
+    function secureRandomBytes(count) {
+        var bytes = new Array(count);
+        try {
+            if (window.crypto && window.crypto.getRandomValues) {
+                var view = new Uint8Array(count);
+                window.crypto.getRandomValues(view);
+                for (var index = 0; index < count; index++) bytes[index] = view[index];
+                return bytes;
+            }
+        } catch (error) { /* fall back below */ }
+        for (var index2 = 0; index2 < count; index2++) bytes[index2] = Math.floor(Math.random() * 256);
+        return bytes;
+    }
+
+    function randomIntBelow(max) {
+        var limit = Math.floor(max);
+        if (limit <= 0) return 0;
+        var bytes = secureRandomBytes(4);
+        var value = ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0;
+        return value % limit;
+    }
+
+    function uuidV4(bytes) {
+        var source = bytes && bytes.length >= 16 ? bytes.slice(0, 16) : secureRandomBytes(16);
+        source[6] = (source[6] & 0x0f) | 0x40;
+        source[8] = (source[8] & 0x3f) | 0x80;
+        var hex = source.map(function (byte) {
+            return (byte + 0x100).toString(16).slice(1);
+        }).join('');
+        return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16)
+            + '-' + hex.slice(16, 20) + '-' + hex.slice(20);
+    }
+
+    function ulidEncodeTime(time) {
+        var value = Math.max(0, Math.floor(time));
+        var out = '';
+        for (var index = 0; index < 10; index++) {
+            out = CROCKFORD_ALPHABET.charAt(value % 32) + out;
+            value = Math.floor(value / 32);
+        }
+        return out;
+    }
+
+    function ulidEncodeRandom(bytes) {
+        var out = '';
+        var buffer = 0;
+        var bits = 0;
+        for (var index = 0; index < bytes.length; index++) {
+            buffer = (buffer << 8) | (bytes[index] & 0xff);
+            bits += 8;
+            while (bits >= 5) {
+                bits -= 5;
+                out += CROCKFORD_ALPHABET.charAt((buffer >>> bits) & 31);
+            }
+        }
+        if (bits > 0) out += CROCKFORD_ALPHABET.charAt((buffer << (5 - bits)) & 31);
+        return out.slice(0, 16);
+    }
+
+    function generateUlid(time, bytes) {
+        var source = bytes && bytes.length >= 10 ? bytes.slice(0, 10) : secureRandomBytes(10);
+        return ulidEncodeTime(typeof time === 'number' ? time : Date.now()) + ulidEncodeRandom(source);
+    }
+
+    function ulidToTime(ulid) {
+        var text = String(ulid || '').toUpperCase();
+        if (text.length < 10) return null;
+        var time = 0;
+        for (var index = 0; index < 10; index++) {
+            var value = CROCKFORD_ALPHABET.indexOf(text.charAt(index));
+            if (value === -1) return null;
+            time = time * 32 + value;
+        }
+        return time;
+    }
+
+    var PASSWORD_SETS = {
+        lower: 'abcdefghijklmnopqrstuvwxyz',
+        upper: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+        digits: '0123456789',
+        symbols: '!@#$%^&*()-_=+[]{};:,.?/|~'
+    };
+    var AMBIGUOUS_CHARS = 'O0Il1|`\'"';
+
+    function passwordPool(options) {
+        var settings = options || {};
+        var pool = '';
+        ['lower', 'upper', 'digits', 'symbols'].forEach(function (key) {
+            if (!settings[key]) return;
+            var characters = PASSWORD_SETS[key];
+            if (settings.noAmbiguous) {
+                characters = characters.split('').filter(function (character) {
+                    return AMBIGUOUS_CHARS.indexOf(character) === -1;
+                }).join('');
+            }
+            pool += characters;
+        });
+        return pool || PASSWORD_SETS.lower;
+    }
+
+    function generatePassword(options) {
+        var settings = options || {};
+        var pool = passwordPool(settings);
+        var length = parseInt(settings.length, 10) || 16;
+        length = Math.max(4, Math.min(256, length));
+        var characters = [];
+        var index;
+        for (index = 0; index < length; index++) characters.push(pool.charAt(randomIntBelow(pool.length)));
+        /* Guarantee at least one character from each requested group. */
+        var groups = ['lower', 'upper', 'digits', 'symbols'].filter(function (key) {
+            return settings[key];
+        });
+        groups.forEach(function (key, groupIndex) {
+            if (groupIndex >= characters.length) return;
+            var groupPool = passwordPool(Object.assign({}, settings, {
+                lower: key === 'lower', upper: key === 'upper',
+                digits: key === 'digits', symbols: key === 'symbols'
+            }));
+            characters[groupIndex] = groupPool.charAt(randomIntBelow(groupPool.length));
+        });
+        for (index = characters.length - 1; index > 0; index--) {
+            var swap = randomIntBelow(index + 1);
+            var temp = characters[index];
+            characters[index] = characters[swap];
+            characters[swap] = temp;
+        }
+        return characters.join('');
+    }
+
+    function passwordEntropy(password) {
+        var text = String(password || '');
+        var pool = 0;
+        if (/[a-z]/.test(text)) pool += 26;
+        if (/[A-Z]/.test(text)) pool += 26;
+        if (/[0-9]/.test(text)) pool += 10;
+        if (/[^a-zA-Z0-9]/.test(text)) pool += 33;
+        var bits = text && pool ? text.length * (Math.log(pool) / Math.LN2) : 0;
+        var label = bits >= 100 ? 'Very strong' : bits >= 70 ? 'Strong' : bits >= 45 ? 'Fair' : bits > 0 ? 'Weak' : 'Empty';
+        return { bits: Math.round(bits), label: label };
+    }
+
+    function secretFromBytes(byteLength, format) {
+        var bytes = secureRandomBytes(Math.max(1, Math.min(1024, parseInt(byteLength, 10) || 32)));
+        if (format === 'base64url') return encodeBase64Bytes(bytes, true);
+        return bytes.map(function (byte) { return (byte + 0x100).toString(16).slice(1); }).join('');
+    }
+
+    function parseTimestampInput(value) {
+        var text = String(value == null ? '' : value).trim();
+        if (!text) return { ms: null, error: '' };
+        if (/^-?\d+(?:\.\d+)?$/.test(text)) {
+            var number = Number(text);
+            if (!isFinite(number)) return { ms: null, error: 'Enter a valid number of seconds or milliseconds.' };
+            var ms = Math.abs(number) < 1e11 ? number * 1000 : number;
+            if (Math.abs(ms) > 8.64e15) return { ms: null, error: 'That date is outside the supported range.' };
+            return { ms: Math.round(ms), error: '' };
+        }
+        var parsed = Date.parse(text);
+        if (isNaN(parsed)) return { ms: null, error: 'Could not read this date. Use an epoch value or an ISO date such as 2026-12-07T10:30:00Z.' };
+        return { ms: parsed, error: '' };
+    }
+
+    function toLocalDateTimeValue(ms) {
+        var date = new Date(ms);
+        function pad(value) { return (value < 10 ? '0' : '') + value; }
+        return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate())
+            + 'T' + pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds());
+    }
+
+    var TIME_ZONE_OPTIONS = [
+        { value: 'UTC', label: 'UTC' },
+        { value: 'local', label: 'Local time zone' },
+        { value: 'America/New_York', label: 'New York · Eastern' },
+        { value: 'America/Chicago', label: 'Chicago · Central' },
+        { value: 'America/Denver', label: 'Denver · Mountain' },
+        { value: 'America/Los_Angeles', label: 'Los Angeles · Pacific' },
+        { value: 'America/Sao_Paulo', label: 'São Paulo' },
+        { value: 'Europe/London', label: 'London' },
+        { value: 'Europe/Berlin', label: 'Berlin' },
+        { value: 'Europe/Paris', label: 'Paris' },
+        { value: 'Europe/Moscow', label: 'Moscow' },
+        { value: 'Africa/Cairo', label: 'Cairo' },
+        { value: 'Africa/Johannesburg', label: 'Johannesburg' },
+        { value: 'Asia/Dubai', label: 'Dubai' },
+        { value: 'Asia/Kolkata', label: 'Kolkata' },
+        { value: 'Asia/Shanghai', label: 'Shanghai' },
+        { value: 'Asia/Singapore', label: 'Singapore' },
+        { value: 'Asia/Tokyo', label: 'Tokyo' },
+        { value: 'Australia/Sydney', label: 'Sydney' },
+        { value: 'Pacific/Auckland', label: 'Auckland' }
+    ];
+
+    /* ══════════════════════════════════════════════════════════
+       ENCODING & SECURITY — UI
+       ══════════════════════════════════════════════════════════ */
+
+    var EC_TAB_GRID = {
+        display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))',
+        gap: 6, padding: '8px 10px', background: 'var(--bg4)',
+        borderBottom: '1px solid var(--border)', flexShrink: 0
+    };
+    var EC_TAB = {
+        display: 'flex', alignItems: 'center', gap: 7, minHeight: 40, padding: '7px 9px',
+        border: '1px solid var(--border)', borderRadius: 8, background: 'var(--bg3)',
+        color: 'var(--text2)', cursor: 'pointer', fontFamily: 'inherit',
+        fontSize: 12, textAlign: 'left', minWidth: 0, transition: '.12s'
+    };
+    var EC_TAB_HINT = {
+        display: 'block', fontSize: 10, color: 'var(--text3)', marginTop: 2,
+        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+    };
+    var EC_SCROLL = { flex: 1, minHeight: 0, overflow: 'auto', padding: 12 };
+    var EC_CARD = {
+        border: '1px solid var(--border)', borderRadius: 10, background: 'var(--bg2)',
+        padding: '10px 12px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8
+    };
+    var EC_TITLE = {
+        fontSize: 10.5, fontWeight: 700, color: 'var(--text3)',
+        letterSpacing: '.06em', textTransform: 'uppercase'
+    };
+    var EC_VALUE = {
+        fontFamily: MONO, fontSize: 12, color: 'var(--text)', background: 'var(--bg3)',
+        border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px',
+        whiteSpace: 'pre-wrap', wordBreak: 'break-all', userSelect: 'text'
+    };
+    var EC_MUTED = { fontSize: 11, color: 'var(--text3)', lineHeight: 1.55 };
+
+    var ENCODING_TOOLS = [
+        { id: 'encode', label: 'Encode / Decode', icon: 'ArrowLeftRight', hint: 'Base64 · URL · HTML' },
+        { id: 'jwt', label: 'JWT Decoder', icon: 'ShieldCheck', hint: 'Header · payload · expiry' },
+        { id: 'hash', label: 'Hash Generator', icon: 'Hash', hint: 'MD5 · SHA-1 · SHA-256' },
+        { id: 'generate', label: 'Generators', icon: 'KeyRound', hint: 'UUID · ULID · password' },
+        { id: 'time', label: 'Timestamp', icon: 'Clock', hint: 'Epoch ⇄ human date' }
+    ];
+
+    function EcTab(props) {
+        var active = !!props.active;
+        return h('button', {
+            type: 'button',
+            onClick: props.onClick,
+            'aria-pressed': active,
+            title: props.hint,
+            style: Object.assign({}, EC_TAB, active ? {
+                borderColor: 'var(--blue)', background: 'var(--blue-dim)', color: 'var(--blue)'
+            } : null)
+        },
+            h(props.Icon, { name: props.icon, size: 15 }),
+            h('span', { style: { display: 'flex', flexDirection: 'column', minWidth: 0 } },
+                h('span', {
+                    style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+                }, props.label),
+                h('span', { style: EC_TAB_HINT }, props.hint)
+            )
+        );
+    }
+
+    function ecValueRow(props) {
+        return h('div', {
+            style: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flexWrap: 'wrap' }
+        },
+            h('div', { style: Object.assign({}, EC_VALUE, { flex: 1, minWidth: 0 }, props.style || {}) }, props.value),
+            h(Btn, {
+                Icon: props.Icon, icon: 'Copy', title: 'Copy ' + (props.label || 'value'),
+                onClick: function () {
+                    copyText(String(props.value || '')).then(function (ok) {
+                        if (ok && props.onCopied) props.onCopied(props.label || 'Copied');
+                    });
+                }
+            }, props.copied || 'Copy')
+        );
+    }
+
+    /* ── Encode / decode ── */
+
+    var ENCODE_MODES = [
+        { value: 'base64', label: 'Base64' },
+        { value: 'base64url', label: 'Base64 URL-safe' },
+        { value: 'url', label: 'URL component' },
+        { value: 'html', label: 'HTML entities' }
+    ];
+
+    var ENCODE_SAMPLES = {
+        base64: 'Daily. keeps your tools close — no uploads, no waiting.',
+        base64url: 'https://daily.example/search?q=encoding+%26+security',
+        url: 'search term & more/less?ok=yes#note',
+        html: '<p class="note">Tom & Jerry\'s "café" &amp; more</p>'
+    };
+
+    function EncodeDecodeTool(props) {
+        var Icon = props.Icon;
+        var useState = window.React.useState;
+        var useMemo = window.React.useMemo;
+        var mobile = useCompact();
+        var inputPair = useDraft('daily_es_encode_input', '');
+        var input = inputPair[0], setInput = inputPair[1];
+        var modePair = useDraft('daily_es_encode_mode', 'base64');
+        var mode = modePair[0], setMode = modePair[1];
+        var directionPair = useDraft('daily_es_encode_direction', 'encode');
+        var direction = directionPair[0], setDirection = directionPair[1];
+        var copiedPair = useCopiedFlag();
+        var copied = copiedPair[0], markCopied = copiedPair[1];
+
+        var result = useMemo(function () {
+            if (!input) return { output: '', error: '' };
+            try {
+                var output;
+                if (mode === 'base64') output = direction === 'encode' ? encodeBase64Text(input) : decodeBase64Text(input);
+                else if (mode === 'base64url') output = direction === 'encode' ? encodeBase64Text(input, true) : decodeBase64Text(input);
+                else if (mode === 'url') output = direction === 'encode' ? encodeUrlText(input) : decodeUrlText(input);
+                else output = direction === 'encode' ? encodeHtmlText(input) : decodeHtmlText(input);
+                return { output: output, error: '' };
+            } catch (error) {
+                return { output: '', error: errorMessage(error) };
+            }
+        }, [input, mode, direction]);
+
+        function swap() {
+            if (!result.output) return;
+            setInput(result.output);
+            setDirection(direction === 'encode' ? 'decode' : 'encode');
+        }
+
+        return h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' } },
+            h('div', { style: TOOLBAR },
+                h('label', { style: LABEL }, 'Format',
+                    h(Select, {
+                        value: mode, onChange: setMode, title: 'Encoding format',
+                        options: ENCODE_MODES,
+                        style: { width: 'auto', padding: '4px 8px' }
+                    })
+                ),
+                h(Btn, {
+                    Icon: Icon, icon: 'ArrowRight', primary: direction === 'encode',
+                    onClick: function () { setDirection('encode'); }, title: 'Encode the input'
+                }, 'Encode'),
+                h(Btn, {
+                    Icon: Icon, icon: 'ArrowLeft', primary: direction === 'decode',
+                    onClick: function () { setDirection('decode'); }, title: 'Decode the input'
+                }, 'Decode'),
+                h(Btn, {
+                    Icon: Icon, icon: 'ArrowLeftRight', onClick: swap,
+                    disabled: !result.output, title: 'Use the output as the new input'
+                }, 'Swap'),
+                h('div', { style: { marginLeft: 'auto', display: 'flex', gap: 5, flexWrap: 'wrap' } },
+                    h(Btn, {
+                        Icon: Icon, icon: 'Copy', onClick: function () {
+                            copyText(result.output).then(function (ok) { if (ok) markCopied('Copied'); });
+                        }, disabled: !result.output, title: 'Copy output'
+                    }, copied || 'Copy'),
+                    h(Btn, {
+                        Icon: Icon, icon: 'Sparkles',
+                        onClick: function () { setInput(ENCODE_SAMPLES[mode] || ''); },
+                        title: 'Load sample'
+                    }, 'Sample'),
+                    h(Btn, {
+                        Icon: Icon, icon: 'Trash2',
+                        onClick: function () { setInput(''); },
+                        title: 'Clear input'
+                    })
+                )
+            ),
+            h(ErrorNote, null, result.error),
+            h('div', {
+                className: 'panel-body',
+                style: { flex: 1, display: 'flex', flexDirection: mobile ? 'column' : 'row', minHeight: 0, overflow: 'hidden' }
+            },
+                h(Pane, {
+                    title: direction === 'encode' ? 'Plain input' : 'Encoded input',
+                    meta: input.length + ' chars · ' + lineCount(input) + ' lines',
+                    border: mobile, vertical: mobile
+                },
+                    h('textarea', {
+                        value: input,
+                        onChange: function (event) { setInput(event.target.value); },
+                        placeholder: direction === 'encode' ? 'Type or paste text to encode…' : 'Paste encoded text to decode…',
+                        spellCheck: false,
+                        style: TEXTAREA,
+                        'aria-label': 'Text to encode or decode'
+                    })
+                ),
+                h(Pane, {
+                    title: direction === 'encode' ? 'Encoded output' : 'Decoded output',
+                    meta: result.output ? result.output.length + ' chars' : '',
+                    border: false
+                },
+                    result.output
+                        ? h('pre', { style: PRE, tabIndex: 0 }, result.output)
+                        : h(EmptyHint, null,
+                            h(Icon, { name: 'ArrowLeftRight', size: 22 }),
+                            h('span', null, direction === 'encode' ? 'Encoded output appears here.' : 'Decoded output appears here.'),
+                            h('span', { style: { fontSize: 11 } }, 'Everything stays on this device.')
+                        )
+                )
+            ),
+            h(Stats, null,
+                h('span', null, 'Format: ', h('b', { style: { color: 'var(--text2)' } },
+                    (ENCODE_MODES.filter(function (item) { return item.value === mode; })[0] || {}).label || mode)),
+                h('span', null, 'Input: ', h('b', { style: { color: 'var(--text2)' } }, formatBytes(byteLength(input)))),
+                h('span', null, 'Output: ', h('b', { style: { color: 'var(--text2)' } }, formatBytes(byteLength(result.output)))),
+                h('span', { style: { marginLeft: 'auto' } }, 'Runs locally · never uploaded')
+            )
+        );
+    }
+
+    /* ── JWT ── */
+
+    var JWT_STATE_COLORS = {
+        good: 'var(--green)', bad: 'var(--red)', warn: 'var(--amber)', info: 'var(--text3)'
+    };
+
+    function JwtDecoderTool(props) {
+        var Icon = props.Icon;
+        var useState = window.React.useState;
+        var useMemo = window.React.useMemo;
+        var inputPair = useDraft('daily_es_jwt_input', '');
+        var input = inputPair[0], setInput = inputPair[1];
+        var copiedPair = useCopiedFlag();
+        var copied = copiedPair[0], markCopied = copiedPair[1];
+        var decoded = useMemo(function () { return decodeJwtToken(input); }, [input]);
+        var claims = decoded.ok ? jwtClaims(decoded.payload, Date.now()) : [];
+
+        var json = function (value) {
+            try { return JSON.stringify(value, null, 2); } catch (error) { return String(value); }
+        };
+
+        return h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' } },
+            h('div', { style: TOOLBAR },
+                h(Btn, { Icon: Icon, icon: 'Sparkles', onClick: function () { setInput(buildSampleJwt()); }, title: 'Load a sample token' }, 'Sample'),
+                h(Btn, {
+                    Icon: Icon, icon: 'Copy', disabled: !decoded.ok,
+                    onClick: function () {
+                        copyText(json(decoded.payload)).then(function (ok) { if (ok) markCopied('Payload copied'); });
+                    }, title: 'Copy decoded payload'
+                }, copied || 'Copy payload'),
+                h(Btn, {
+                    Icon: Icon, icon: 'Copy', disabled: !decoded.ok,
+                    onClick: function () {
+                        copyText(json(decoded.header)).then(function (ok) { if (ok) markCopied('Header copied'); });
+                    }, title: 'Copy decoded header'
+                }, 'Copy header'),
+                h('div', { style: { marginLeft: 'auto' } },
+                    h(Btn, { Icon: Icon, icon: 'Trash2', onClick: function () { setInput(''); }, title: 'Clear token' })
+                )
+            ),
+            h(WarnNote, null, 'Decoding happens entirely on this device. The signature is displayed but not verified — never trust a token without checking it on your server.'),
+            h(ErrorNote, null, decoded.error),
+            h('div', { style: EC_SCROLL },
+                !input
+                    ? h(EmptyHint, null,
+                        h(Icon, { name: 'ShieldCheck', size: 22 }),
+                        h('span', null, 'Paste a JWT to inspect its header, payload and expiry.'),
+                        h('span', { style: { fontSize: 11 } }, 'Three dot-separated parts: header.payload.signature')
+                    )
+                    : decoded.ok
+                        ? h('div', { style: { display: 'grid', gap: 10 } },
+                            h('div', {
+                                style: {
+                                    display: 'grid', gap: 10,
+                                    gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))'
+                                }
+                            },
+                                h('div', { style: EC_CARD },
+                                    h('span', { style: EC_TITLE }, 'Header'),
+                                    h('pre', { style: Object.assign({}, EC_VALUE, { margin: 0 }) }, json(decoded.header))
+                                ),
+                                h('div', { style: EC_CARD },
+                                    h('span', { style: EC_TITLE }, 'Payload'),
+                                    h('pre', { style: Object.assign({}, EC_VALUE, { margin: 0 }) }, json(decoded.payload))
+                                )
+                            ),
+                            h('div', { style: EC_CARD },
+                                h('span', { style: EC_TITLE }, 'Time claims'),
+                                claims.length
+                                    ? claims.map(function (claim) {
+                                        return h('div', {
+                                            key: claim.key,
+                                            style: {
+                                                display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
+                                                padding: '5px 0', borderBottom: '1px solid var(--border)'
+                                            }
+                                        },
+                                            h('span', { style: { fontSize: 12, fontWeight: 600, color: 'var(--text2)', minWidth: 78 } }, claim.label),
+                                            h('span', { style: { fontFamily: MONO, fontSize: 11.5, color: 'var(--text3)' } }, claim.seconds),
+                                            h('span', { style: { fontSize: 12, color: 'var(--text)', flex: 1, minWidth: 160 } }, claim.date),
+                                            h('span', {
+                                                style: {
+                                                    fontSize: 10.5, fontWeight: 600,
+                                                    color: JWT_STATE_COLORS[claim.state] || 'var(--text3)'
+                                                }
+                                            }, claim.relative)
+                                        );
+                                    })
+                                    : h('span', { style: EC_MUTED }, 'This token has no iat, nbf or exp claims.')
+                            ),
+                            h('div', { style: EC_CARD },
+                                h('span', { style: EC_TITLE }, 'Signature'),
+                                h('div', { style: Object.assign({}, EC_VALUE, { opacity: decoded.signature ? 1 : .6 }) },
+                                    decoded.signature || '(no signature)'),
+                                h('span', { style: EC_MUTED }, 'Signature is shown as-is. Verification is not performed here.')
+                            )
+                        )
+                        : h(EmptyHint, null,
+                            h(Icon, { name: 'ShieldCheck', size: 22 }),
+                            h('span', null, 'This token could not be decoded.'),
+                            h('span', { style: { fontSize: 11 } }, decoded.error || 'Check that the header and payload are valid Base64 URL JSON.')
+                        )
+            ),
+            h(Stats, null,
+                h('span', null, 'Parts: ', h('b', { style: { color: 'var(--text2)' } }, input ? input.trim().split('.').length : 0)),
+                h('span', null, 'Expiry: ', h('b', {
+                    style: {
+                        color: claims.filter(function (claim) { return claim.key === 'exp' && claim.state === 'bad'; }).length
+                            ? 'var(--red)' : 'var(--green)'
+                    }
+                }, claims.filter(function (claim) { return claim.key === 'exp'; })[0]
+                    ? (claims.filter(function (claim) { return claim.key === 'exp'; })[0].state === 'bad' ? 'Expired' : 'Valid')
+                    : 'No exp claim')),
+                h('span', { style: { marginLeft: 'auto' } }, 'Local decoding · signature not verified')
+            )
+        );
+    }
+
+    /* ── Hashes ── */
+
+    function HashTool(props) {
+        var Icon = props.Icon;
+        var useMemo = window.React.useMemo;
+        var mobile = useCompact();
+        var inputPair = useDraft('daily_es_hash_input', '');
+        var input = inputPair[0], setInput = inputPair[1];
+        var copiedPair = useCopiedFlag();
+        var copied = copiedPair[0], markCopied = copiedPair[1];
+
+        var hashes = useMemo(function () {
+            return [
+                { label: 'MD5', value: hashMd5(input), note: '128-bit · legacy, avoid for new systems' },
+                { label: 'SHA-1', value: hashSha1(input), note: '160-bit · legacy, avoid for new systems' },
+                { label: 'SHA-256', value: hashSha256(input), note: '256-bit · recommended default' }
+            ];
+        }, [input]);
+
+        return h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' } },
+            h('div', { style: TOOLBAR },
+                h('span', { style: LABEL }, 'Hashes update as you type'),
+                h('div', { style: { marginLeft: 'auto' } },
+                    h(Btn, {
+                        Icon: Icon, icon: 'Copy',
+                        onClick: function () {
+                            copyText(hashes.map(function (item) { return item.label + ': ' + item.value; }).join('\n'))
+                                .then(function (ok) { if (ok) markCopied('Copied'); });
+                        }, disabled: !input, title: 'Copy every hash'
+                    }, copied || 'Copy all'),
+                    h(Btn, { Icon: Icon, icon: 'Trash2', onClick: function () { setInput(''); }, title: 'Clear input' })
+                )
+            ),
+            h('div', {
+                className: 'panel-body',
+                style: { flex: 1, display: 'flex', flexDirection: mobile ? 'column' : 'row', minHeight: 0, overflow: 'hidden' }
+            },
+                h(Pane, {
+                    title: 'Text to hash', meta: input.length + ' chars · ' + byteLength(input) + ' bytes',
+                    border: mobile, vertical: mobile
+                },
+                    h('textarea', {
+                        value: input,
+                        onChange: function (event) { setInput(event.target.value); },
+                        placeholder: 'Paste text, a token or a password to inspect…',
+                        spellCheck: false,
+                        style: TEXTAREA,
+                        'aria-label': 'Text to hash'
+                    })
+                ),
+                h(Pane, { title: 'Digests', meta: 'Computed locally', border: false },
+                    h('div', { style: { flex: 1, overflow: 'auto', padding: 10, display: 'flex', flexDirection: 'column', gap: 10 } },
+                        hashes.map(function (item) {
+                            return h('div', { key: item.label, style: EC_CARD },
+                                h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+                                    h('span', { style: EC_TITLE }, item.label),
+                                    h('span', { style: EC_MUTED }, item.note),
+                                    h('span', { style: { marginLeft: 'auto' } },
+                                        h(Btn, {
+                                            Icon: Icon, icon: 'Copy',
+                                            onClick: function () {
+                                                copyText(item.value).then(function (ok) { if (ok) markCopied(item.label); });
+                                            }, title: 'Copy ' + item.label
+                                        }, 'Copy')
+                                    )
+                                ),
+                                h('code', {
+                                    style: Object.assign({}, EC_VALUE, {
+                                        fontFamily: MONO, fontSize: 11.5, letterSpacing: '.02em'
+                                    })
+                                }, item.value)
+                            );
+                        })
+                    )
+                )
+            ),
+            h(Stats, null,
+                h('span', null, 'Input: ', h('b', { style: { color: 'var(--text2)' } }, formatBytes(byteLength(input)))),
+                h('span', null, 'Algorithms: ', h('b', { style: { color: 'var(--text2)' } }, 'MD5 · SHA-1 · SHA-256')),
+                h('span', { style: { marginLeft: 'auto' } }, copied ? copied + ' copied' : 'Hashing stays on this device')
+            )
+        );
+    }
+
+    /* ── Generators ── */
+
+    function GeneratorTool(props) {
+        var Icon = props.Icon;
+        var useState = window.React.useState;
+        var mobile = useCompact();
+        var copiedPair = useCopiedFlag();
+        var copied = copiedPair[0], markCopied = copiedPair[1];
+
+        var uuidPair = useState(function () { return uuidV4(); });
+        var uuid = uuidPair[0], setUuid = uuidPair[1];
+        var ulidPair = useState(function () { return generateUlid(Date.now()); });
+        var ulid = ulidPair[0], setUlid = ulidPair[1];
+
+        var defaultOptions = { length: 20, lower: true, upper: true, digits: true, symbols: true, noAmbiguous: true };
+        var optionPair = useState(defaultOptions);
+        var passwordOptions = optionPair[0], setPasswordOptions = optionPair[1];
+        var passwordPair = useState(function () { return generatePassword(defaultOptions); });
+        var password = passwordPair[0], setPassword = passwordPair[1];
+        var entropy = passwordEntropy(password);
+
+        var secretPair = useState('hex');
+        var secretFormat = secretPair[0], setSecretFormat = secretPair[1];
+        var secretBytesPair = useState('32');
+        var secretBytes = secretBytesPair[0], setSecretBytes = secretBytesPair[1];
+        var secretPairValue = useState(function () { return secretFromBytes(32, 'hex'); });
+        var secret = secretPairValue[0], setSecret = secretPairValue[1];
+
+        function setPasswordOption(name, value) {
+            setPasswordOptions(function (previous) {
+                var next = Object.assign({}, previous);
+                next[name] = value;
+                return next;
+            });
+        }
+
+        function regeneratePassword() {
+            setPassword(generatePassword(passwordOptions));
+        }
+
+        function regenerateSecret() {
+            setSecret(secretFromBytes(secretBytes, secretFormat));
+        }
+
+        function cycleSecretFormat(format) {
+            setSecretFormat(format);
+            setSecret(secretFromBytes(secretBytes, format));
+        }
+
+        function cycleSecretBytes(bytes) {
+            setSecretBytes(bytes);
+            setSecret(secretFromBytes(bytes, secretFormat));
+        }
+
+        var meterColor = entropy.bits >= 70 ? 'var(--green)'
+            : entropy.bits >= 45 ? 'var(--amber)' : 'var(--red)';
+        var meterWidth = Math.max(4, Math.min(100, Math.round(entropy.bits / 128 * 100)));
+
+        return h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' } },
+            h('div', { style: TOOLBAR },
+                h('span', { style: LABEL }, 'Random values come from your browser’s secure generator'),
+                h('div', { style: { marginLeft: 'auto' } },
+                    h(Btn, {
+                        Icon: Icon, icon: 'Copy',
+                        onClick: function () {
+                            copyText([uuid, ulid, password, secret].join('\n'))
+                                .then(function (ok) { if (ok) markCopied('All values copied'); });
+                        }, title: 'Copy generated values'
+                    }, copied || 'Copy all')
+                )
+            ),
+            h('div', { style: EC_SCROLL },
+                h('div', {
+                    style: {
+                        display: 'grid', gap: 10,
+                        gridTemplateColumns: mobile ? '1fr' : 'repeat(auto-fit, minmax(300px, 1fr))'
+                    }
+                },
+                    /* UUID + ULID */
+                    h('div', { style: EC_CARD },
+                        h('span', { style: EC_TITLE }, 'Identifiers'),
+                        h('label', { style: Object.assign({}, EC_MUTED, { fontWeight: 600 }) }, 'UUID v4'),
+                        ecValueRow({ Icon: Icon, value: uuid, label: 'UUID', copied: copied === 'UUID' ? 'Copied' : '', onCopied: markCopied }),
+                        h('div', { style: { display: 'flex', gap: 6 } },
+                            h(Btn, { Icon: Icon, icon: 'RefreshCw', onClick: function () { setUuid(uuidV4()); } }, 'New UUID')
+                        ),
+                        h('label', { style: Object.assign({}, EC_MUTED, { fontWeight: 600, marginTop: 4 }) }, 'ULID (sortable, timestamp first)'),
+                        ecValueRow({ Icon: Icon, value: ulid, label: 'ULID', copied: copied === 'ULID' ? 'Copied' : '', onCopied: markCopied }),
+                        h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+                            h(Btn, { Icon: Icon, icon: 'RefreshCw', onClick: function () { setUlid(generateUlid(Date.now())); } }, 'New ULID'),
+                            h('span', { style: EC_MUTED }, 'Time: ', formatDateTime(ulidToTime(ulid), 'UTC'))
+                        )
+                    ),
+                    /* Password */
+                    h('div', { style: EC_CARD },
+                        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+                            h('span', { style: EC_TITLE }, 'Password / secret'),
+                            h('span', {
+                                style: {
+                                    marginLeft: 'auto', fontSize: 10.5, fontWeight: 700, color: meterColor
+                                }
+                            }, entropy.label + ' · ' + entropy.bits + ' bits')
+                        ),
+                        ecValueRow({
+                            Icon: Icon, value: password, label: 'password',
+                            copied: copied === 'password' ? 'Copied' : '', onCopied: markCopied
+                        }),
+                        h('div', {
+                            style: {
+                                height: 5, borderRadius: 4, background: 'var(--bg4)', overflow: 'hidden'
+                            }
+                        }, h('div', {
+                            style: { width: meterWidth + '%', height: '100%', background: meterColor, transition: '.15s' }
+                        })),
+                        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                            h('label', { style: LABEL }, 'Length',
+                                h('input', {
+                                    type: 'number', min: 4, max: 128, value: passwordOptions.length,
+                                    onChange: function (event) {
+                                        setPasswordOption('length', parseInt(event.target.value, 10) || 16);
+                                    },
+                                    style: Object.assign({}, INPUT, { width: 68, padding: '4px 6px' })
+                                })
+                            ),
+                            h('input', {
+                                type: 'range', min: 4, max: 64, value: Math.min(64, passwordOptions.length),
+                                onChange: function (event) { setPasswordOption('length', parseInt(event.target.value, 10)); },
+                                'aria-label': 'Password length',
+                                style: { flex: 1, minWidth: 90, accentColor: 'var(--blue)' }
+                            })
+                        ),
+                        h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap' } },
+                            h(Check, { checked: passwordOptions.lower, onChange: function (value) { setPasswordOption('lower', value); } }, 'a-z'),
+                            h(Check, { checked: passwordOptions.upper, onChange: function (value) { setPasswordOption('upper', value); } }, 'A-Z'),
+                            h(Check, { checked: passwordOptions.digits, onChange: function (value) { setPasswordOption('digits', value); } }, '0-9'),
+                            h(Check, { checked: passwordOptions.symbols, onChange: function (value) { setPasswordOption('symbols', value); } }, '!@#$'),
+                            h(Check, {
+                                checked: passwordOptions.noAmbiguous,
+                                onChange: function (value) { setPasswordOption('noAmbiguous', value); }
+                            }, 'No 0/O/1/l')
+                        ),
+                        h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+                            h(Btn, { Icon: Icon, icon: 'RefreshCw', primary: true, onClick: regeneratePassword }, 'Generate password'),
+                            h(Btn, {
+                                Icon: Icon, icon: 'KeyRound', onClick: function () {
+                                    setPassword(secretFromBytes(24, 'base64url').slice(0, 32));
+                                }, title: 'Generate a random secret instead'
+                            }, 'Use secret')
+                        ),
+                        h('div', { style: { borderTop: '1px solid var(--border)', paddingTop: 8, display: 'flex', flexDirection: 'column', gap: 6 } },
+                            h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+                                h('span', { style: EC_TITLE }, 'Secret'),
+                                h(Select, {
+                                    value: secretFormat, onChange: cycleSecretFormat, title: 'Secret format',
+                                    options: [{ value: 'hex', label: 'Hex' }, { value: 'base64url', label: 'Base64 URL' }],
+                                    style: { width: 'auto', padding: '3px 6px', fontSize: 11 }
+                                }),
+                                h(Select, {
+                                    value: secretBytes, onChange: cycleSecretBytes, title: 'Secret size',
+                                    options: [{ value: '16', label: '16 bytes' }, { value: '24', label: '24 bytes' },
+                                        { value: '32', label: '32 bytes' }, { value: '64', label: '64 bytes' }],
+                                    style: { width: 'auto', padding: '3px 6px', fontSize: 11 }
+                                }),
+                                h(Btn, { Icon: Icon, icon: 'RefreshCw', onClick: regenerateSecret, title: 'Generate a new secret' }, 'New')
+                            ),
+                            ecValueRow({
+                                Icon: Icon, value: secret, label: 'secret',
+                                copied: copied === 'secret' ? 'Copied' : '', onCopied: markCopied
+                            })
+                        )
+                    )
+                )
+            ),
+            h(Stats, null,
+                h('span', null, 'Identifiers: ', h('b', { style: { color: 'var(--text2)' } }, 'UUID v4 · ULID')),
+                h('span', null, 'Password entropy: ', h('b', { style: { color: meterColor } }, entropy.bits + ' bits')),
+                h('span', { style: { marginLeft: 'auto' } }, 'Generated locally · nothing stored')
+            )
+        );
+    }
+
+    /* ── Timestamp ── */
+
+    function TimestampTool(props) {
+        var Icon = props.Icon;
+        var useMemo = window.React.useMemo;
+        var mobile = useCompact();
+        var inputPair = useDraft('daily_es_time_input', String(Math.floor(Date.now() / 1000)));
+        var input = inputPair[0], setInput = inputPair[1];
+        var zonePair = useDraft('daily_es_time_zone', 'UTC');
+        var zone = zonePair[0], setZone = zonePair[1];
+        var copiedPair = useCopiedFlag();
+        var copied = copiedPair[0], markCopied = copiedPair[1];
+
+        var parsed = useMemo(function () { return parseTimestampInput(input); }, [input]);
+        var ms = parsed.ms;
+        var zoneLabel = (TIME_ZONE_OPTIONS.filter(function (option) { return option.value === zone; })[0] || {}).label || zone;
+
+        var rows = ms === null ? [] : [
+            { label: 'Epoch seconds', value: String(Math.floor(ms / 1000)) },
+            { label: 'Epoch milliseconds', value: String(ms) },
+            { label: 'ISO 8601 (UTC)', value: new Date(ms).toISOString() },
+            { label: 'Local time', value: formatDateTime(ms) },
+            { label: zoneLabel, value: formatDateTime(ms, zone) },
+            { label: 'Relative', value: relativeTimeFromNow(ms, Date.now()) }
+        ];
+
+        function setFromLocal(value) {
+            if (!value) return;
+            var time = new Date(value).getTime();
+            if (!isNaN(time)) setInput(String(Math.floor(time / 1000)));
+        }
+
+        return h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' } },
+            h('div', { style: TOOLBAR },
+                h('label', { style: LABEL }, 'Time zone',
+                    h(Select, {
+                        value: zone, onChange: setZone, title: 'Time zone',
+                        options: TIME_ZONE_OPTIONS,
+                        style: { width: 'auto', padding: '4px 8px', maxWidth: 220 }
+                    })
+                ),
+                h(Btn, {
+                    Icon: Icon, icon: 'Clock', primary: true,
+                    onClick: function () { setInput(String(Math.floor(Date.now() / 1000))); },
+                    title: 'Use the current time'
+                }, 'Now'),
+                h(Btn, {
+                    Icon: Icon, icon: 'Copy',
+                    onClick: function () {
+                        copyText(rows.map(function (row) { return row.label + ': ' + row.value; }).join('\n'))
+                            .then(function (ok) { if (ok) markCopied('Copied'); });
+                    }, disabled: !rows.length, title: 'Copy every representation'
+                }, copied || 'Copy all'),
+                h('div', { style: { marginLeft: 'auto' } },
+                    h(Btn, { Icon: Icon, icon: 'Trash2', onClick: function () { setInput(''); }, title: 'Clear input' })
+                )
+            ),
+            h(ErrorNote, null, parsed.error),
+            h('div', { style: EC_SCROLL },
+                h('div', {
+                    style: {
+                        display: 'grid', gap: 10,
+                        gridTemplateColumns: mobile ? '1fr' : 'minmax(0, 1fr) minmax(0, 1.1fr)'
+                    }
+                },
+                    h('div', { style: EC_CARD },
+                        h('span', { style: EC_TITLE }, 'Input'),
+                        h('label', { style: EC_MUTED }, 'Epoch seconds, epoch milliseconds or an ISO date'),
+                        h('input', {
+                            type: 'text', value: input,
+                            onChange: function (event) { setInput(event.target.value); },
+                            placeholder: '1765000000 or 2026-12-07T10:30:00Z',
+                            spellCheck: false,
+                            style: Object.assign({}, INPUT, { width: '100%', fontFamily: MONO })
+                        }),
+                        h('label', { style: EC_MUTED }, '…or pick a local date and time'),
+                        h('input', {
+                            type: 'datetime-local', value: ms === null ? '' : toLocalDateTimeValue(ms),
+                            onChange: function (event) { setFromLocal(event.target.value); },
+                            style: Object.assign({}, INPUT, { width: '100%', fontFamily: MONO })
+                        }),
+                        h('span', { style: EC_MUTED },
+                            'Values below 100,000,000,000 are treated as seconds; larger values as milliseconds.')
+                    ),
+                    h('div', { style: EC_CARD },
+                        h('span', { style: EC_TITLE }, 'Converted'),
+                        rows.length
+                            ? rows.map(function (row) {
+                                return h('div', {
+                                    key: row.label,
+                                    style: {
+                                        display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
+                                        padding: '5px 0', borderBottom: '1px solid var(--border)'
+                                    }
+                                },
+                                    h('span', { style: { fontSize: 11, color: 'var(--text3)', minWidth: 130 } }, row.label),
+                                    h('code', {
+                                        style: {
+                                            fontFamily: MONO, fontSize: 11.5, color: 'var(--text)',
+                                            flex: 1, minWidth: 0, wordBreak: 'break-all'
+                                        }
+                                    }, row.value),
+                                    h('button', {
+                                        type: 'button',
+                                        title: 'Copy ' + row.label,
+                                        'aria-label': 'Copy ' + row.label,
+                                        onClick: function () {
+                                            copyText(row.value).then(function (ok) { if (ok) markCopied(row.label); });
+                                        },
+                                        style: {
+                                            background: 'none', border: 'none', color: 'var(--text3)',
+                                            cursor: 'pointer', padding: 2
+                                        }
+                                    }, h(Icon, { name: 'Copy', size: 12 }))
+                                );
+                            })
+                            : h('span', { style: EC_MUTED }, 'Enter a value to see the converted dates.')
+                    )
+                ),
+                h('div', { style: { marginTop: 10 } },
+                    h(InfoNote, null, 'Time-zone conversion uses the browser’s Intl API. The selected zone is display-only and never changes your system clock.')
+                )
+            ),
+            h(Stats, null,
+                h('span', null, 'Zone: ', h('b', { style: { color: 'var(--text2)' } }, zoneLabel)),
+                ms !== null ? h('span', null, 'ISO: ', h('b', { style: { color: 'var(--text2)' } }, new Date(ms).toISOString())) : null,
+                h('span', { style: { marginLeft: 'auto' } }, 'Converted locally')
+            )
+        );
+    }
+
+    function EncodingSecurity(props) {
+        var Panel = props.Panel;
+        var Icon = props.Icon;
+        var onClose = props.onClose;
+        var valuePair = useDraft('daily_es_tool', 'encode');
+        var active = valuePair[0], setActive = valuePair[1];
+
+        function renderTool() {
+            if (active === 'jwt') return h(JwtDecoderTool, { Icon: Icon });
+            if (active === 'hash') return h(HashTool, { Icon: Icon });
+            if (active === 'generate') return h(GeneratorTool, { Icon: Icon });
+            if (active === 'time') return h(TimestampTool, { Icon: Icon });
+            return h(EncodeDecodeTool, { Icon: Icon });
+        }
+
+        return h(Panel, {
+            title: 'Encoding & Security', icon: 'ShieldCheck', onClose: onClose,
+            initW: 1080, initH: 680, storageKey: 'encodingsecurity'
+        },
+            h('div', { style: EC_TAB_GRID, role: 'tablist', 'aria-label': 'Encoding and security tools' },
+                ENCODING_TOOLS.map(function (tool) {
+                    return h(EcTab, {
+                        key: tool.id, Icon: Icon, icon: tool.icon, label: tool.label, hint: tool.hint,
+                        active: active === tool.id,
+                        onClick: function () { setActive(tool.id); }
+                    });
+                })
+            ),
+            h('div', {
+                style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }
+            }, renderTool())
+        );
+    }
+
+    /* ══════════════════════════════════════════════════════════
+       PUBLIC API
+       ══════════════════════════════════════════════════════════ */
+
+    window.DailyDeveloperTools = {
+        XmlFormatter: XmlFormatter,
+        YamlJsonConverter: YamlJsonConverter,
+        RegexTester: RegexTester,
+        SqlFormatter: SqlFormatter,
+        ApiTester: ApiTester,
+        EncodingSecurity: EncodingSecurity,
+        XmlTree: XmlTree,
+        JsonTree: JsonTree,
+        /* Pure helpers are exported for reuse and testing. */
+        helpers: {
+            utf8ToBytes: utf8ToBytes,
+            bytesToUtf8: bytesToUtf8,
+            encodeBase64Text: encodeBase64Text,
+            decodeBase64Text: decodeBase64Text,
+            encodeUrlText: encodeUrlText,
+            decodeUrlText: decodeUrlText,
+            encodeHtmlText: encodeHtmlText,
+            decodeHtmlText: decodeHtmlText,
+            hashMd5: hashMd5,
+            hashSha1: hashSha1,
+            hashSha256: hashSha256,
+            decodeJwtToken: decodeJwtToken,
+            jwtClaims: jwtClaims,
+            buildSampleJwt: buildSampleJwt,
+            uuidV4: uuidV4,
+            generateUlid: generateUlid,
+            ulidToTime: ulidToTime,
+            generatePassword: generatePassword,
+            passwordEntropy: passwordEntropy,
+            secretFromBytes: secretFromBytes,
+            parseTimestampInput: parseTimestampInput,
+            formatDateTime: formatDateTime,
+            relativeTimeFromNow: relativeTimeFromNow,
+            toLocalDateTimeValue: toLocalDateTimeValue,
+            fallbackXml: fallbackXml,
+            xmlSyntaxError: xmlSyntaxError,
+            xmlTagColor: xmlTagColor,
+            parseXmlAttributes: parseXmlAttributes,
+            parseXmlTree: parseXmlTree,
+            collectXmlPaths: collectXmlPaths,
+            countXmlElements: countXmlElements,
+            jsonCollapsiblePaths: jsonCollapsiblePaths,
+            escapeRegExp: escapeRegExp,
+            collectMatches: collectMatches,
+            positionAt: positionAt,
+            normalizeUrl: normalizeUrl,
+            buildRequestUrl: buildRequestUrl,
+            buildRequestHeaders: buildRequestHeaders,
+            buildCurl: buildCurl,
+            parseCurl: parseCurl,
+            tokenizeCurlCommand: tokenizeCurlCommand,
+            shellQuote: shellQuote,
+            tokenizeYamlLine: tokenizeYamlLine,
+            tokenizeSql: tokenizeSql,
+            prettyPayload: prettyPayload,
+            formatBytes: formatBytes
+        }
+    };
+})();

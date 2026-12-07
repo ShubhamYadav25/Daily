@@ -36,10 +36,20 @@ Whether you're a **solo entrepreneur**, **student**, **freelancer**, or **team l
 - **Scratch Tabs** - Open Scratch Pad (E), use **+** to add independent notes, and rename or delete added tabs. The original **Scratch** tab keeps existing notes. Use the sidebar button to switch between top and vertical tabs.
 - **Optional Line Numbers** - Toggle the numbered-list button in Scratch Pad to show a scrolling left gutter. Numbered editing uses unwrapped lines so each number matches one text line; turn it off to restore wrapping.
 - **Image Upload & Text Recognition** – Convert images to text with integrated OCR
+- **Creative Image Editor** – Add film grain, light leaks, dust/scratches, VHS glitch, halftone, mosaic, and pixelate effects; stamp dates, place stickers, and apply Polaroid, film-strip, phone, or photobooth frames. Build grid collages, split panoramas, use wallpaper presets, add meme captions, and blur backgrounds with a paint brush mask.
+- **Pro Design Tools** – A Layers panel with rename, lock, hide, reorder, group, opacity, and blend modes; align/distribute and match-size; shapes and a pen tool; linear/radial multi-stop gradients; shadow, glow, stroke, and clipping masks; curved and per-word styled text with Google Fonts search; eyedropper, swatches, image palettes, HEX/RGB/HSL input, and a WCAG contrast checker; artboard presets for Instagram, YouTube, LinkedIn, and A4; rulers, grid, guides, and smart snapping; 1x/2x/3x, transparent PNG, SVG, PDF, and PSD import/export; version history, autosave, and a reusable brand kit. Option controls apply immediately and undo as a single step.
+- **Creator Tools** – Safe-zone overlays for Reels, Stories, YouTube, and TikTok; frame grab from video; Story/Reel templates, quote cards, countdowns, and polls; trending neon, outline, karaoke, sticker, and gradient text; quick progress, follow, subscribe, arrow, and link-in-bio overlays; carousel duplicate-and-edit; batch watermark and ZIP export; aspect-ratio switching; and preset sharing by link or QR code.
 - **Base64 Converter** – Encode/decode data directly in the app
 - **Diff Checker** – Compare text versions and track changes
 - **Drawing Board** – Sketch ideas and visualize concepts
-- **JSON Prettifier** – Format and validate JSON with one click
+- **JSON Prettifier** – Format and validate JSON with one click; collapsible tree view with coloured keys and expand/collapse controls
+- **XML Formatter** – Format, validate, minify XML locally; colour-matched open/close tags with expandable sections for large documents
+- **YAML ↔ JSON** – Convert in either direction with multi-document YAML, flow/block styles, a colourful collapsible JSON tree, and colour-highlighted YAML output
+- **Regex Tester** – Highlight matches, inspect capture groups, toggle flags and preview replacements
+- **SQL Formatter** – Dialect-aware formatting for 15 SQL engines with keyword casing, indentation, and colour-highlighted output
+- **API Request Tester** – Send HTTP requests and inspect status, headers, timing and response payloads; generate a cURL command from the current request or import one to fill URL, method, headers, auth, body and timeout
+- **Case & String Utilities** — Convert between 11 naming styles, slugify, trim/clean whitespace, dedupe and sort lines, and chain operations in a pipeline with live text statistics
+- **Encoding & Security** — Encode/decode Base64, URL and HTML, decode JWT header/payload/expiry locally, generate MD5, SHA-1 and SHA-256 hashes, create UUID/ULID identifiers, passwords and secrets, and convert Unix timestamps to readable dates in any time zone
 
 ### 🎨 **Design & UX**
 - **Minimal & Distraction-Free Design** – Focus on what matters
@@ -297,6 +307,12 @@ New browsers automatically show an **interactive guided tour** of every feature.
 | **B** | Base64 Converter | Encode/decode data |
 | **G** | Diagrams | Create flowcharts and visual diagrams |
 | **J** | JSON Prettifier | Format and validate JSON |
+| **1** | XML Formatter | Format, validate and minify XML |
+| **2** | YAML ↔ JSON | Convert YAML to JSON and back |
+| **3** | Regex Tester | Test patterns, flags, matches and replacements |
+| **4** | SQL Formatter | Format SQL for multiple dialects |
+| **5** | API Request Tester | Send HTTP requests and inspect responses |
+| **6** | Case & String Utilities | Convert case, slugify, clean, dedupe, sort and chain operations |
 | **Z** | ZPL Generator | Create printer labels |
 | **C** | Calendar Events | View and sync calendar |
 | **M** | Time Machine | Browse history and revert changes |

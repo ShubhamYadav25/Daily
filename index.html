@@ -57,7 +57,10 @@
                 { id: 'jsonlint', url: 'https://cdn.jsdelivr.net/npm/@jsonlint/core@0.1.1/src/index.js', module: true, global: 'JSONLint' },
                 { id: 'jsqr', url: 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js' },
                 { id: 'quagga', url: 'https://cdn.jsdelivr.net/npm/quagga@0.12.1/dist/quagga.min.js' },
-                { id: 'zxing', url: 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js' }
+                { id: 'zxing', url: 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js' },
+                { id: 'xmlformatter', url: 'https://cdn.jsdelivr.net/npm/xml-formatter@3.6.4/dist/browser/xml-formatter-singleton.js' },
+                { id: 'jsyaml', url: 'https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js' },
+                { id: 'sqlformatter', url: 'https://cdn.jsdelivr.net/npm/sql-formatter@15.6.6/dist/sql-formatter.min.js' }
             ];
 
             /* ---------- cache plumbing ---------- */
@@ -4357,8 +4360,10 @@
     <script src="./sync-engine.js"></script>
     <link rel="stylesheet" href="./pdf-editor.css" />
     <script src="./pdf-editor.js"></script>
-    <link rel="stylesheet" href="./image-editor.css" />
-    <script src="./image-editor.js"></script>
+    <link rel="stylesheet" href="./image-editor.css?v=pro4" />
+    <script src="./image-editor.js?v=pro4"></script>
+    <script src="./developer-tools.js"></script>
+    <script src="./case-string-utilities.js"></script>
     <link rel="stylesheet" href="./file-sharing.css" />
     <script src="./file-sharing-worker.js"></script>
     <link rel="stylesheet" href="./invite-qr.css" />
@@ -9228,6 +9233,13 @@
             { id: 'files', key: 'y', label: 'File Sharing', icon: 'Send', body: 'Send files to other devices without uploading them. Create a room, share the invitation and choose your files. Each person accepts what they want. Rejoin with the same invitation to continue interrupted transfers. Keep devices awake while sharing.' },
             { id: 'diagrams', key: 'g', label: 'Diagrams', icon: 'Workflow', body: 'Write diagram source and preview it visually. Diagram rendering uses an external service; avoid submitting confidential content.' },
             { id: 'json', key: 'j', label: 'JSON Prettifier', icon: 'Braces', body: 'Format and validate JSON, inspect source diagnostics, and recover malformed input. Review recovery warnings and unresolved text before using repaired output.' },
+            { id: 'xml', key: '1', label: 'XML Formatter', icon: 'FileCode2', body: 'Format, validate and minify XML documents locally. Choose indentation, collapse inline text or strip comments, then copy or download the result.' },
+            { id: 'yaml', key: '2', label: 'YAML ↔ JSON', icon: 'ArrowLeftRight', body: 'Convert YAML to JSON and JSON to YAML in either direction. Handles multi-document YAML, optional key sorting and flow or block style output.' },
+            { id: 'regex', key: '3', label: 'Regex Tester', icon: 'Regex', body: 'Test JavaScript regular expressions against sample text. Highlight matches, inspect capture groups, toggle flags and preview replacements.' },
+            { id: 'sql', key: '4', label: 'SQL Formatter', icon: 'Database', body: 'Format SQL for multiple dialects with keyword casing and indentation. Useful for reading generated or pasted queries before review.' },
+            { id: 'api', key: '5', label: 'API Request Tester', icon: 'Send', body: 'Build and send HTTP requests, then inspect status, headers, timing and response payloads. Recent requests are restored from local history.' },
+            { id: 'encoding', key: '7', label: 'Encoding & Security', icon: 'ShieldCheck', body: 'Encode and decode Base64, URL and HTML, inspect a JWT header, payload and expiry, generate MD5, SHA-1 and SHA-256 hashes, create UUIDs, ULIDs, passwords and secrets, and convert Unix timestamps to readable dates in any time zone. Every operation runs locally and nothing is uploaded.' },
+            { id: 'case', key: '6', label: 'Case & String Utilities', icon: 'CaseSensitive', body: 'Convert case, slugify, clean whitespace, remove duplicate lines, sort lines and chain operations in a pipeline. Live statistics cover words, lines, sentences, reading time and frequent words; input and the selected tool are remembered on this device.' },
             { id: 'calendar', key: 'c', label: 'Calendar & Time Machine', icon: 'CalendarDays', body: 'Schedule events and reminders in Events. Switch to Time Machine to browse automatic board snapshots and manage history backups. Events and history stay on this device.' },
             { id: 'history', key: 'm', label: 'Time Machine', icon: 'History', body: 'Go directly to board history. Pick a date and snapshot to inspect earlier work, and use the history import/export controls to back up snapshots separately from your board.' },
             { id: 'sync', key: 's', label: 'Device Sync', icon: 'RefreshCw', body: 'Connect your laptop and mobile, preview the combined board and resolve every conflict. Commit final board explicitly saves the agreed values to each connected original board. Success requires each device to confirm saving; offline devices must rejoin and commit again.' },
@@ -9245,7 +9257,7 @@
         ];
 
         const FEATURE_CATEGORIES = [
-            { label: 'Developer', icon: 'Code2', ids: ['diff', 'base64', 'ocr', 'diagrams', 'files', 'json'] },
+            { label: 'Developer', icon: 'Code2', ids: ['diff', 'base64', 'ocr', 'diagrams', 'files', 'json', 'xml', 'yaml', 'regex', 'case', 'sql', 'api', 'encoding'] },
             { label: 'Team', icon: 'Users', ids: ['collaborate', 'drawing', 'ai', 'calendar', 'sync'] },
             { label: 'Design', icon: 'Image', ids: ['pdf', 'image'] },
             { label: 'Tool', icon: 'Wrench', ids: ['card', 'column', 'search', 'scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts'] },
@@ -11512,6 +11524,8 @@
             const [searchQ, setSearchQ] = useState('');
             const [wrapLines, setWrapLines] = useState(true);
             const [showSteps, setShowSteps] = useState(false);
+            const [jsonView, setJsonView] = useState('tree');
+            const [treeCollapsed, setTreeCollapsed] = useState({});
             const debounceRef = useRef();
             const inputRef = useRef();
 
@@ -11526,6 +11540,9 @@
                 }, 400);
                 return () => clearTimeout(debounceRef.current);
             }, [input]);
+
+            useEffect(() => { setTreeCollapsed({}); }, [result?.result]);
+            useEffect(() => { if (searchQ.trim()) setTreeCollapsed({}); }, [searchQ]);
 
             function exportResult() {
                 return result.status === 'partial' ? JSON.stringify({
@@ -11584,6 +11601,37 @@
                 const esc = searchQ.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
                 return (result.result.match(new RegExp(esc, 'gi')) || []).length;
             }, [searchQ, result]);
+
+            const treeRoot = useMemo(() => {
+                if (!result?.ok || !result.result || result.result.length >= 2000000) return { ok: false, value: null };
+                try { return { ok: true, value: JSON.parse(result.result) }; }
+                catch { return { ok: false, value: null }; }
+            }, [result]);
+
+            const treePaths = useMemo(() => {
+                if (!treeRoot.ok || !window.DailyDeveloperTools) return [];
+                try { return window.DailyDeveloperTools.helpers.jsonCollapsiblePaths(treeRoot.value); }
+                catch { return []; }
+            }, [treeRoot]);
+
+            const canShowTree = !!window.DailyDeveloperTools && treeRoot.ok
+                && result.result.length < 2000000;
+            const showingTree = jsonView === 'tree' && canShowTree;
+
+            function toggleTreeSection(path) {
+                setTreeCollapsed(previous => {
+                    const next = { ...previous };
+                    if (next[path]) delete next[path];
+                    else next[path] = true;
+                    return next;
+                });
+            }
+
+            function collapseTreeAll() {
+                const next = {};
+                treePaths.forEach(path => { next[path] = true; });
+                setTreeCollapsed(next);
+            }
 
             const bgColor = theme === 'dark' ? '#1e1e1e' : '#fafafa';
             const textColor = theme === 'dark' ? '#d4d4d4' : '#333';
@@ -11762,7 +11810,8 @@
                             <div style={{
                                 padding: '4px 10px', borderBottom: '1px solid var(--border)',
                                 fontSize: 10, color: 'var(--text3)', display: 'flex', alignItems: 'center',
-                                gap: 5, flexShrink: 0, background: bgColor, transition: 'background .2s'
+                                gap: 5, flexShrink: 0, background: bgColor, transition: 'background .2s',
+                                flexWrap: 'wrap', rowGap: 3
                             }}>
                                 <span style={{ fontWeight: 600, color: theme === 'dark' ? '#aaa' : '#555' }}>
                                     Pretty Output
@@ -11772,6 +11821,42 @@
                                     <span style={{ color: theme === 'dark' ? '#666' : '#aaa' }}>·</span>
                                     <span style={{ color: theme === 'dark' ? '#666' : '#aaa' }}>{charCount} chars</span>
                                 </>}
+                                {canShowTree && result?.ok && (
+                                    <div style={{ display: 'flex', gap: 2, marginLeft: 'auto' }}>
+                                        {[['tree', 'Tree'], ['text', 'Text']].map(([id, label]) => (
+                                            <button key={id} type="button" onClick={() => setJsonView(id)}
+                                                title={id === 'tree' ? 'Collapsible tree view' : 'Plain text view'}
+                                                style={{
+                                                    padding: '1px 7px', borderRadius: 4, fontSize: 10, cursor: 'pointer',
+                                                    border: '1px solid ' + (jsonView === id ? 'var(--blue)' : 'var(--border)'),
+                                                    background: jsonView === id ? 'var(--blue-dim)' : 'transparent',
+                                                    color: jsonView === id ? 'var(--blue)' : 'var(--text3)'
+                                                }}>
+                                                {label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                                {showingTree && treePaths.length > 0 && (
+                                    <div style={{ display: 'flex', gap: 2 }}>
+                                        <button type="button" onClick={() => setTreeCollapsed({})}
+                                            title="Expand all JSON sections"
+                                            style={{
+                                                padding: '1px 7px', borderRadius: 4, fontSize: 10, cursor: 'pointer',
+                                                border: '1px solid var(--border)', background: 'transparent', color: 'var(--text3)'
+                                            }}>
+                                            Expand
+                                        </button>
+                                        <button type="button" onClick={collapseTreeAll}
+                                            title="Collapse all JSON sections"
+                                            style={{
+                                                padding: '1px 7px', borderRadius: 4, fontSize: 10, cursor: 'pointer',
+                                                border: '1px solid var(--border)', background: 'transparent', color: 'var(--text3)'
+                                            }}>
+                                            Collapse
+                                        </button>
+                                    </div>
+                                )}
                             </div>
 
                             <div style={{
@@ -11836,7 +11921,17 @@
                                     </div>
                                 )}
 
-                                {result?.ok && (
+                                {showingTree ? (
+                                    <window.DailyDeveloperTools.JsonTree
+                                        value={treeRoot.value}
+                                        Icon={Icon}
+                                        theme={theme}
+                                        search={searchQ}
+                                        wrap={wrapLines}
+                                        collapsed={treeCollapsed}
+                                        onToggle={toggleTreeSection}
+                                    />
+                                ) : result?.ok && (
                                     <div style={{ display: 'flex', minHeight: '100%' }}>
                                         <div style={{
                                             padding: '10px 0', background: theme === 'dark' ? '#161616' : '#f0f0f0',
@@ -13466,6 +13561,13 @@
             const [calendarInitialTab, setCalendarInitialTab] = useState('events');
             const [showOcr, setShowOcr] = useState(false);
             const [showDiff, setShowDiff] = useState(false);
+            const [showXml, setShowXml] = useState(false);
+            const [showYaml, setShowYaml] = useState(false);
+            const [showRegex, setShowRegex] = useState(false);
+            const [showSql, setShowSql] = useState(false);
+            const [showApi, setShowApi] = useState(false);
+            const [showEncoding, setShowEncoding] = useState(false);
+            const [showCase, setShowCase] = useState(false);
 
             /* ── Guided tour ── */
             const [showTour, setShowTour] = useState(false);
@@ -14514,7 +14616,8 @@
                     if (e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
                     if (quickMove || openCard || addCardCol || showAddCol || showShortcuts || showEditor || showDraw
                         || showAi || showKroki || showBase64 || showPdf || showImage || showFileSharing || showJson || showCalendar
-                        || showOcr || showDiff || showSyncModal || (activeRoom && conflicts.length && showConflicts) || openFeatureCategory || mobileFeatureMenuOpen) return;
+                        || showOcr || showDiff || showXml || showYaml || showRegex || showSql || showApi || showCase || showEncoding
+                        || showSyncModal || (activeRoom && conflicts.length && showConflicts) || openFeatureCategory || mobileFeatureMenuOpen) return;
                     const feature = APP_FEATURES.find(item => item.key === e.key.toLowerCase());
                     if (!feature) return;
                     e.preventDefault();
@@ -14543,6 +14646,13 @@
                 setShowCalendar(false);
                 setShowOcr(false);
                 setShowDiff(false);
+                setShowXml(false);
+                setShowYaml(false);
+                setShowRegex(false);
+                setShowSql(false);
+                setShowApi(false);
+                setShowCase(false);
+                setShowEncoding(false);
                 setShowSyncModal(false);
                 setShowConflicts(false);
                 setShowOverflow(false);
@@ -14579,6 +14689,13 @@
                     files: () => setShowFileSharing(true),
                     diagrams: () => setShowKroki(true),
                     json: () => setShowJson(true),
+                    xml: () => setShowXml(true),
+                    yaml: () => setShowYaml(true),
+                    regex: () => setShowRegex(true),
+                    sql: () => setShowSql(true),
+                    api: () => setShowApi(true),
+                    encoding: () => setShowEncoding(true),
+                    case: () => setShowCase(true),
                     calendar: () => { setCalendarInitialTab('events'); setShowCalendar(true); },
                     history: () => { setCalendarInitialTab('timemachine'); setShowCalendar(true); },
                     sync: () => { setSyncDialog('device'); setShowSyncModal(true); },
@@ -15098,6 +15215,12 @@
                 { icon: 'Send', label: 'File Sharing', action: () => runFeature('files') },
                 { icon: '📐', label: 'Diagrams', action: () => setShowKroki(true) },
                 { icon: '✨', label: 'JSON Prettifier', action: () => setShowJson(true) },
+                { icon: 'FileCode2', label: 'XML Formatter', action: () => setShowXml(true) },
+                { icon: 'ArrowLeftRight', label: 'YAML ↔ JSON', action: () => setShowYaml(true) },
+                { icon: 'Regex', label: 'Regex Tester', action: () => setShowRegex(true) },
+                { icon: 'CaseSensitive', label: 'Case & String Utilities', action: () => setShowCase(true) },
+                { icon: 'Database', label: 'SQL Formatter', action: () => setShowSql(true) },
+                { icon: 'Send', label: 'API Request Tester', action: () => setShowApi(true) },
 
                 null,
                 { icon: '📅', label: 'Calendar', action: () => runFeature('calendar') },
@@ -15406,6 +15529,13 @@
                     {showAi && <AiPanel onClose={() => setShowAi(false)} />}
                     {showKroki && <KrokiPanel onClose={() => setShowKroki(false)} />}
                     {showJson && <JsonPanel onClose={() => setShowJson(false)} />}
+                    {showXml && <window.DailyDeveloperTools.XmlFormatter Panel={FloatingPanel} Icon={Icon} onClose={() => setShowXml(false)} />}
+                    {showYaml && <window.DailyDeveloperTools.YamlJsonConverter Panel={FloatingPanel} Icon={Icon} onClose={() => setShowYaml(false)} />}
+                    {showRegex && <window.DailyDeveloperTools.RegexTester Panel={FloatingPanel} Icon={Icon} onClose={() => setShowRegex(false)} />}
+                    {showSql && <window.DailyDeveloperTools.SqlFormatter Panel={FloatingPanel} Icon={Icon} onClose={() => setShowSql(false)} />}
+                    {showApi && <window.DailyDeveloperTools.ApiTester Panel={FloatingPanel} Icon={Icon} onClose={() => setShowApi(false)} />}
+                    {showEncoding && <window.DailyDeveloperTools.EncodingSecurity Panel={FloatingPanel} Icon={Icon} onClose={() => setShowEncoding(false)} />}
+                    {showCase && <window.DailyCaseStringUtilities.CaseStringUtilities Panel={FloatingPanel} Icon={Icon} onClose={() => setShowCase(false)} />}
                     {showCalendar && <CalendarPanel onClose={() => setShowCalendar(false)} addToast={addToast}
                         initialTab={calendarInitialTab} />}
                     {showOcr && <OcrPanel onClose={() => setShowOcr(false)} addToast={addToast} />}

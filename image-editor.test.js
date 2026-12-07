@@ -4,7 +4,30 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const context = { window: {}, Uint8Array, Uint8ClampedArray, DataView, Blob };
+// Minimal canvas stand-in so ink measurement can run outside a browser.
+function pixelCanvas() {
+    const canvas = { width: 0, height: 0, _data: null };
+    canvas.getContext = () => {
+        if (canvas._context) return canvas._context;
+        const width = canvas.width, height = canvas.height;
+        const data = canvas._data = new Uint8ClampedArray(width * height * 4).fill(255);
+        canvas._context = {
+            drawImage(source, sx, sy, sw, sh, dx, dy, dw) {
+                for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+                    const from = ((sy + y) * source.width + sx + x) * 4;
+                    const to = ((dy + y) * dw + dx + x) * 4;
+                    for (let channel = 0; channel < 4; channel++) data[to + channel] = source._data[from + channel];
+                }
+            },
+            getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(data), width: w, height: h }),
+            putImageData: image => data.set(image.data),
+        };
+        return canvas._context;
+    };
+    return canvas;
+}
+const context = { window: {}, Uint8Array, Uint8ClampedArray, DataView, Blob,
+    document: { createElement: () => pixelCanvas() } };
 vm.createContext(context);
 vm.runInContext(fs.readFileSync(path.join(__dirname, 'image-editor.js'), 'utf8'), context);
 const tools = context.window.DailyImageTools;
@@ -154,9 +177,9 @@ test('enhancer preserves alpha and does not alter constant images', () => {
 
 test('image tool is wired to menu, header, shortcut, tour and close handling', () => {
     const source = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
-    for (const expected of ['src="./image-editor.js"', 'href="./image-editor.css"', "id: 'image', key: 'z'",
+    for (const expected of ['src="./image-editor.js?v=', 'href="./image-editor.css?v=', "id: 'image', key: 'z'",
         'const [showImage, setShowImage]', '|| showImage ||', 'setShowImage(false);',
-        'image: () => setShowImage(true)', 'label="Image Editor"', 'label: \'Image Editor\', action:',
+        'image: () => setShowImage(true)', 'label: \'Image Editor\'', 'label: \'Image Editor\', action:',
         '{showImage && <window.DailyImageEditor']) assert.ok(source.includes(expected), expected);
 });
 
@@ -191,6 +214,64 @@ test('OCR converts recognized lines to bounded editable text targets', () => {
     assert.equal(tools.ocrTargets(undefined, 800, 400).length, 0);
 });
 
+test('OCR line grouping feeds whole lines to font matching while words stay editable', () => {
+    const targets = tools.ocrTargets([
+        { text: 'Hello', bbox: { x0: 10, y0: 20, x1: 60, y1: 40 } },
+        { text: 'world', bbox: { x0: 70, y0: 20, x1: 130, y1: 40 } }
+    ], 200, 100);
+    tools.lineMatches(targets, [{ text: ' Hello   world ', bbox: { x0: 8, y0: 18, x1: 132, y1: 42 } }], 200, 100);
+    assert.equal(targets[0].matchText, 'Hello world');
+    assert.deepEqual(plain(targets[0].matchBox), { x: 8, y: 18, width: 124, height: 24 });
+    assert.equal(targets[1].matchText, 'Hello world');
+    assert.equal(targets[0].text, 'Hello');
+});
+
+test('replacement slots stop edited words from overlapping the next word', () => {
+    const target = { id: 'a', x: 100, y: 50, width: 80, height: 30 };
+    const next = { id: 'b', x: 200, y: 52, width: 60, height: 28 };
+    assert.deepEqual(plain(tools.replacementSlot(target, [target, next], 400)),
+        { x: 100, y: 50, width: 80, height: 30, maxWidth: 92 });
+    const otherLine = { id: 'c', x: 220, y: 120, width: 60, height: 28 };
+    assert.equal(tools.replacementSlot(target, [target, otherLine], 400).maxWidth, 300);
+    assert.equal(tools.replacementSlot({ ...target, matchBox: { x: 90, y: 40, width: 220, height: 50 } }, [target], 400).maxWidth, 210);
+});
+
+test('ink bounds tighten padded OCR boxes to the real glyphs', () => {
+    const width = 40, height = 20;
+    const source = { width, height, _data: new Uint8ClampedArray(width * height * 4).fill(255) };
+    for (let y = 5; y < 13; y++) for (let x = 10; x < 16; x++) {
+        const index = (y * width + x) * 4;
+        source._data[index] = source._data[index + 1] = source._data[index + 2] = 0;
+    }
+    const bounds = tools.textInkBounds(source, { x: 8, y: 3, width: 12, height: 12 },
+        { paper: '#ffffff', fill: '#000000' });
+    assert.deepEqual(plain(bounds), { x: 10, y: 5, width: 6, height: 8 });
+});
+
+test('line baseline ignores descenders so replacements without one stay on the line', () => {
+    const width = 40, height = 24;
+    const source = { width, height, _data: new Uint8ClampedArray(width * height * 4).fill(255) };
+    const ink = (x, y) => {
+        const index = (y * width + x) * 4;
+        source._data[index] = source._data[index + 1] = source._data[index + 2] = 0;
+    };
+    // Five columns stop at the baseline (row 14); two descender columns reach row 18.
+    for (let y = 8; y <= 14; y++) for (let x = 10; x < 15; x++) ink(x, y);
+    for (let y = 8; y <= 18; y++) for (let x = 16; x < 18; x++) ink(x, y);
+    const matchBox = { x: 8, y: 6, width: 14, height: 15 };
+    // A word without a descender still uses the line's baseline, not its own ink bottom.
+    const baseline = tools.textBaseline(source, { x: 10, y: 8, width: 5, height: 7, matchBox },
+        { paper: '#ffffff', fill: '#000000' });
+    assert.equal(baseline, 14.5);
+});
+
+test('matched font properties keep only editable style fields', () => {
+    assert.deepEqual(plain(tools.fontProperties({ fontFamily: 'A', fontWeight: 'bold', fontStyle: 'italic',
+        fontSize: 42, confidence: .9, label: 'unused' })),
+    { fontFamily: 'A', fontWeight: 'bold', fontStyle: 'italic', fontSize: 42 });
+    assert.deepEqual(plain(tools.fontProperties(null)), {});
+});
+
 test('compact image UI has one command row, explicit steppers and no Apply adjustments', () => {
     const editor = fs.readFileSync(path.join(__dirname, 'image-editor.js'), 'utf8');
     assert.ok(editor.includes("className: 'image-commandbar'"));
@@ -208,12 +289,17 @@ test('compact image UI has one command row, explicit steppers and no Apply adjus
 
 test('source text editing retains OCR masks and targets across undo snapshots', () => {
     const editor = fs.readFileSync(path.join(__dirname, 'image-editor.js'), 'utf8');
-    assert.ok(editor.includes("object.toObject(['replacementMask', 'replacementTarget', 'name', 'selectable', 'evented'])"));
+    assert.ok(editor.includes("object.toObject(['replacementMask', 'replacementTarget', 'replacementSlot', 'objectCaching', 'name', 'selectable', 'evented', 'lineData', 'locked', 'lockMovementX', 'lockMovementY', 'hasControls'])"));
     assert.ok(editor.includes('targets: value.targets'));
     assert.ok(editor.includes('value.targets = state.targets || []'));
     assert.ok(editor.includes('text.enterEditing(); text.selectAll()'));
-    assert.ok(editor.includes('mask.name === object.replacementMask'));
-    assert.ok(editor.includes('replacementMask: undefined, replacementTarget: undefined'));
+    assert.ok(editor.includes('item.name === object.replacementMask'));
+    assert.ok(editor.includes('replacementTarget: undefined, replacementSlot: undefined'));
+    assert.ok(editor.includes('function textBaseline(source, target, colors)'));
+    assert.ok(editor.includes('anchorTextBaseline(object, slot.baseline'));
+    assert.ok(editor.includes('MIN_TEXT_SCALE = .6'));
+    assert.ok(editor.includes('enableRetinaScaling: true'));
+    assert.ok(!editor.includes('Math.max(-500, spacing)'));
 });
 
 function shortcut(key, options = {}) {
@@ -355,12 +441,169 @@ test('font confidence rejects poor matches and short ambiguous words', () => {
     assert.equal(tools.reliableFontMatch({ confidence: 1 }, 'I'), false);
 });
 
+test('grid templates produce JSON-driven spacing and spanning cells', () => {
+    const square = tools.gridLayout('2x2', 100, 80, 10);
+    assert.equal(square.width, 230); assert.equal(square.height, 190);
+    assert.deepEqual(plain(square.cells[0]), { x: 10, y: 10, width: 100, height: 80 });
+    const hero = tools.gridLayout('hero-left', 100, 80, 10);
+    assert.deepEqual(plain(hero.cells[0]), { x: 10, y: 10, width: 210, height: 170 });
+    assert.throws(() => tools.gridLayout('missing', 100, 100, 10), /template/);
+});
+
+test('carousel and panorama slices cover every pixel exactly once', () => {
+    const vertical = tools.sliceBounds(1000, 600, 4, 'vertical');
+    assert.deepEqual(plain(vertical.map(bound => bound.width)), [250, 250, 250, 250]);
+    assert.deepEqual(plain(vertical.map(bound => bound.x)), [0, 250, 500, 750]);
+    assert.ok(vertical.every(bound => bound.y === 0 && bound.height === 600));
+    const horizontal = tools.sliceBounds(600, 900, 3, 'horizontal');
+    assert.deepEqual(plain(horizontal.map(bound => bound.height)), [300, 300, 300]);
+    assert.deepEqual(plain(horizontal.map(bound => bound.y)), [0, 300, 600]);
+    assert.ok(horizontal.every(bound => bound.x === 0 && bound.width === 600));
+    const remainder = tools.sliceBounds(1001, 1001, 4, 'vertical');
+    assert.equal(remainder.reduce((sum, bound) => sum + bound.width, 0), 1001);
+    assert.equal(remainder[0].x, 0);
+    assert.equal(remainder[3].x + remainder[3].width, 1001);
+    for (const count of [1, 0, 51, 2.5]) assert.throws(() => tools.sliceBounds(100, 100, count), /slices/);
+});
+
+test('stickers are self-contained SVG with the chosen fill color', () => {
+    const svg = tools.stickerSvg('sparkle', '#ff8800');
+    assert.ok(svg.startsWith('<svg'));
+    assert.ok(svg.includes('fill="#ff8800"'));
+    assert.ok(svg.includes('<path'));
+    assert.ok(tools.stickerSvg('heart').includes('C12 62'));
+    assert.ok(tools.stickerSvg('unknown').includes('M50 0'));
+});
+
+test('creative tool tab exposes retro effects, frames, grids, splitter and meme text', () => {
+    const source = fs.readFileSync(path.join(__dirname, 'image-editor.js'), 'utf8');
+    for (const expected of ["tab === 'effects'", "tab === 'layout'", 'Add film grain', 'Add date stamp',
+        'Chromatic aberration', 'Add dust & scratches', 'Halftone', 'Pixelate', 'Polaroid frame',
+        'Film strip', 'Phone frame', 'Photobooth strip', 'Create template collage', 'Split into equal slices',
+        'Wallpaper maker', 'Add meme text', 'Brush blur mask', 'Blur painted area', 'stickerSvg(']) {
+        assert.ok(source.includes(expected), expected);
+    }
+});
+
+test('color helpers convert between HEX, RGB and HSL and compute WCAG contrast', () => {
+    assert.deepEqual(plain(tools.hexToRgb('#4f8ef7')), { r: 79, g: 142, b: 247, a: 1 });
+    assert.equal(tools.rgbToHex(79, 142, 247), '#4f8ef7');
+    assert.deepEqual(plain(tools.rgbToHsl(255, 0, 0)), { h: 0, s: 100, l: 50 });
+    assert.deepEqual(plain(tools.hslToRgb(120, 100, 50)), { r: 0, g: 255, b: 0 });
+    assert.deepEqual(plain(tools.parseColor('rgb(10, 20, 30)')), { r: 10, g: 20, b: 30, a: 1 });
+    assert.deepEqual(plain(tools.parseColor('hsl(0, 100%, 50%)')), { r: 255, g: 0, b: 0, a: 1 });
+    assert.equal(tools.parseColor('not-a-color'), null);
+    assert.ok(Math.abs(tools.contrastRatio('#000000', '#ffffff') - 21) < 0.01);
+    assert.ok(tools.contrastRatio('#777777', '#777777') < 1.01);
+    assert.ok(tools.relativeLuminance('#ffffff') > tools.relativeLuminance('#000000'));
+});
+
+test('palette extraction deduplicates similar pixels into readable colors', () => {
+    const data = new Uint8ClampedArray(400 * 4);
+    for (let index = 0; index < 400; index++) {
+        data[index * 4] = 255; data[index * 4 + 1] = 0; data[index * 4 + 2] = 0; data[index * 4 + 3] = 255;
+    }
+    for (let index = 0; index < 20; index++) {
+        data[index * 4] = 0; data[index * 4 + 1] = 0; data[index * 4 + 2] = 255;
+    }
+    const palette = tools.paletteFromPixels(data, 4);
+    assert.ok(palette.length >= 1 && palette.length <= 4);
+    assert.ok(palette.every(color => /^#[0-9a-f]{6}$/.test(color)));
+    assert.ok(palette.includes('#ff0000'));
+});
+
+test('alignment and distribution math positions layers predictably', () => {
+    const rects = [
+        { id: 0, left: 10, top: 10, width: 40, height: 20 },
+        { id: 1, left: 100, top: 60, width: 20, height: 20 },
+        { id: 2, left: 200, top: 30, width: 60, height: 20 }
+    ];
+    assert.deepEqual(plain(tools.alignRects(rects, 'left', { width: 300, height: 100 })), {
+        0: { left: 0, top: 10 }, 1: { left: 0, top: 60 }, 2: { left: 0, top: 30 }
+    });
+    assert.equal(tools.alignRects(rects, 'right', { width: 300, height: 100 })[2].left, 240);
+    const distributed = tools.distributeRects(rects, 'horizontal', { width: 300, height: 100 });
+    assert.equal(distributed[0].left, 10);
+    assert.equal(distributed[2].left, 200);
+    assert.ok(distributed[1].left > 10 && distributed[1].left < 200);
+    assert.deepEqual(plain(tools.distributeRects([rects[0]], 'horizontal', { width: 300, height: 100 })), {});
+});
+
+test('arc text, polygon and star layout helpers produce stable geometry', () => {
+    const arc = tools.arcTextLayout('HELLO', 100, 180);
+    assert.equal(arc.length, 5);
+    assert.equal(arc[0].character, 'H');
+    assert.ok(Math.abs(arc[0].x + 100) < 0.001);
+    assert.ok(Math.abs(arc[2].y + 100) < 0.001);
+    assert.equal(tools.arcTextLayout('', 100).length, 0);
+    const polygon = tools.polygonPoints(6, 10);
+    assert.equal(polygon.length, 6);
+    assert.ok(Math.abs(polygon[0].y + 10) < 0.001);
+    const star = tools.starPoints(5, 10, 4);
+    assert.equal(star.length, 10);
+    assert.ok(Math.abs(star[0].y + 10) < 0.001);
+});
+
+test('preset links round-trip and artboard / safe-zone data is available', () => {
+    const preset = { colors: { primary: '#ff0000' }, fonts: { family: 'Inter' }, effects: { grain: 20 } };
+    assert.deepEqual(plain(tools.decodePreset(tools.encodePreset(preset))), preset);
+    const link = 'https://daily.example/index.html#image-preset=' + tools.encodePreset(preset);
+    assert.deepEqual(plain(tools.decodePreset(link)), preset);
+    assert.deepEqual(plain(tools.decodePreset('#image-preset=' + tools.encodePreset(preset))), preset);
+    assert.equal(tools.decodePreset('not valid'), null);
+    assert.deepEqual(plain(tools.artboardFor('ig-story')), { label: 'Instagram Story 9:16', width: 1080, height: 1920 });
+    assert.throws(() => tools.artboardFor('missing'), /artboard/);
+    assert.equal(tools.safeZoneFor('ig-story').areas.length, 3);
+    assert.equal(tools.safeZoneFor('missing'), null);
+    assert.ok(tools.STORY_TEMPLATES['quote-card'].items.length > 0);
+    assert.ok(tools.TEXT_PRESETS.neon.stroke);
+});
+
+test('pro design and creator tabs expose the new tools', () => {
+    const source = fs.readFileSync(path.join(__dirname, 'image-editor.js'), 'utf8');
+    for (const expected of ["tab === 'design'", "tab === 'layers'", "tab === 'creator'",
+        'Curved text', 'Clip to top layer', 'Clear effects', 'Gradient',
+        'Highlight word in selection', 'Palette from image', 'Add vertical guide', 'Save current font',
+        'Restore autosave', 'Layer stack', 'Distribute H', 'Match size',
+        'Grab current frame', 'Create template', 'Watermark all images', 'Export all as ZIP',
+        'Create preset link', 'Show QR code', 'Transparent PNG', 'Export 2x', 'Download all as ZIP',
+        'writePsdUint8Array', 'readPsd', 'JSZip', 'showSafeZones']) {
+        assert.ok(source.includes(expected), expected);
+    }
+});
+
+test('option controls auto-apply and keep undo as a single step', () => {
+    const source = fs.readFileSync(path.join(__dirname, 'image-editor.js'), 'utf8');
+    assert.ok(!/button\('Apply /.test(source), 'no Apply buttons remain');
+    for (const expected of [
+        'const autoApply = action =>', 'const settingsRef = useRef(settings)',
+        'commitGroup', 'lastCommit', 'const merge = group && commitGroup.current === group',
+        "select('Artboard', 'artboard'", '{ after: id => applyArtboard(id) }',
+        "select('Clip shape', 'clipShape'", '{ after: kind => clipSelection(kind) }',
+        "field('HEX / RGB / HSL', 'colorInput', 'text', { after:", 'applyTextStyle()',
+        'function applyDpi(value)', "after: applyDpi", 'applyPresetLink(value)'
+    ]) assert.ok(source.includes(expected), expected);
+});
+
 test('OCR font workflow asks for confirmation before altering uncertain source text', () => {
     const source = fs.readFileSync(path.join(__dirname, 'image-editor.js'), 'utf8');
     assert.ok(source.includes('await loadOpenFonts()'));
-    assert.ok(source.includes('if (!reliableFontMatch(matched, target.text))'));
+    assert.ok(source.includes('if (!reliableFontMatch(matched, statement))'));
     assert.ok(source.includes('Confirm font & edit'));
     assert.ok(source.includes('Recognize selected text'));
     assert.ok(source.includes('x: target.x + rect.x, y: target.y + rect.y'));
+    // "Select text area" must let the user draw the box on the image and then
+    // continue straight into recognition instead of only nudging a preset box.
+    assert.ok(source.includes("className: 'image-region-draw'"));
+    assert.ok(source.includes('Drag on the image to select the text area'));
+    assert.ok(source.includes("if (regionMode === 'text') recognizeTextRegion(rect)"));
+    assert.ok(source.includes('Choose cover and text colors, then click Replace text'));
+    assert.ok(!source.includes("mode === 'blur' ? doc().blurRegion : aspectCrop"));
+    assert.ok(source.includes('identifyFont('));
+    assert.ok(source.includes('await ensureFont(font)'));
+    assert.ok(source.includes('Scan installed fonts'));
+    assert.ok(source.includes('image-font-candidate'));
+    assert.ok(source.includes('fitTextToTarget'));
+    assert.ok(source.includes('function lineMatches(targets, lines'));
     assert.ok(source.includes("const extension = settings.format;"));
 });

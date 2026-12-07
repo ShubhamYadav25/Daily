@@ -264,6 +264,9 @@ function harness(overrides = {}) {
         showAi: false, showKroki: false, showBase64: false, showZpl: false,
         showPdf: false, showImage: false,
         showJson: false, showCalendar: false, showOcr: false, showDiff: false,
+        showXml: false, showYaml: false, showRegex: false, showSql: false, showApi: false,
+        showCase: false, showFileSharing: false, showEncoding: false,
+        openFeatureCategory: null, mobileFeatureMenuOpen: false,
         showSyncModal: false, showConflicts: false,
         commitRef: { current: null },
         document: { querySelector: () => null },
@@ -917,7 +920,7 @@ test('feature launcher categorizes every registered feature in a scrollable drop
     assert.equal(new Set(categorized).size, categorized.length);
     assert.deepEqual([...categorized].sort(), [...context.featureIds].sort());
     assert.equal(JSON.stringify(context.categories.map(group => group.label)), JSON.stringify(['Developer', 'Team', 'Design', 'Tool']));
-    assert.equal(JSON.stringify(context.categories[0].ids), JSON.stringify(['diff', 'base64', 'ocr', 'diagrams', 'files', 'json']));
+    assert.equal(JSON.stringify(context.categories[0].ids), JSON.stringify(['diff', 'base64', 'ocr', 'diagrams', 'files', 'json', 'xml', 'yaml', 'regex', 'case', 'sql', 'api', 'encoding']));
     assert.equal(JSON.stringify(context.categories[1].ids), JSON.stringify(['collaborate', 'drawing', 'ai', 'calendar', 'sync']));
     assert.equal(JSON.stringify(context.categories[2].ids), JSON.stringify(['pdf', 'image']));
     assert.ok(source.includes('className="feature-launcher"'));
