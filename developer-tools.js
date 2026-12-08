@@ -2,7 +2,7 @@
  * Daily. — Developer tools
  * ------------------------------------------------------------------
  * XML formatter · YAML <-> JSON converter · Regex tester
- * SQL formatter · API request tester
+ * SQL formatter · API request tester · Fake test data generator
  *
  * The module is loaded as a plain script (before React boots) and exposes
  * `window.DailyDeveloperTools`. Every panel receives the host `Panel` and
@@ -4100,6 +4100,1830 @@
     }
 
     /* ══════════════════════════════════════════════════════════
+       FAKE TEST DATA GENERATOR
+
+       Dependency-free generator (in the spirit of Faker.js, but with
+       no CDN download) so bulk test data works fully offline, in
+       keeping with Daily's offline shell. A seed makes a dataset
+       reproducible: the same seed + settings always produce the same
+       rows. Credit card numbers are Luhn-valid *test* numbers for
+       payment-form testing — never real cards.
+       ══════════════════════════════════════════════════════════ */
+
+    var FAKE_FIELD_DEFS = [
+        { key: 'id', label: 'ID', group: 'Personal' },
+        { key: 'firstName', label: 'First name', group: 'Personal' },
+        { key: 'lastName', label: 'Last name', group: 'Personal' },
+        { key: 'username', label: 'Username', group: 'Personal' },
+        { key: 'email', label: 'Email', group: 'Personal' },
+        { key: 'phone', label: 'Phone', group: 'Personal' },
+        { key: 'dateOfBirth', label: 'Date of birth', group: 'Personal' },
+        { key: 'age', label: 'Age', group: 'Personal' },
+        { key: 'streetAddress', label: 'Street address', group: 'Address' },
+        { key: 'city', label: 'City', group: 'Address' },
+        { key: 'state', label: 'State / region', group: 'Address' },
+        { key: 'postalCode', label: 'Postal code / ZIP', group: 'Address' },
+        { key: 'country', label: 'Country', group: 'Address' },
+        { key: 'company', label: 'Company', group: 'Work & web' },
+        { key: 'jobTitle', label: 'Job title', group: 'Work & web' },
+        { key: 'website', label: 'Website', group: 'Work & web' },
+        { key: 'creditCardNumber', label: 'Credit card number', group: 'Payment (test cards)' },
+        { key: 'creditCardType', label: 'Card type', group: 'Payment (test cards)' },
+        { key: 'creditCardExpiry', label: 'Card expiry', group: 'Payment (test cards)' },
+        { key: 'creditCardCvv', label: 'Card CVV', group: 'Payment (test cards)' }
+    ];
+
+    /* Listed in canonical FAKE_FIELD_DEFS order so the opening dataset matches a fresh Generate. */
+    var FAKE_DEFAULT_FIELDS = [
+        'id', 'firstName', 'lastName', 'username', 'email', 'phone', 'dateOfBirth', 'age',
+        'streetAddress', 'city', 'state', 'postalCode', 'country',
+        'company', 'jobTitle',
+        'creditCardNumber', 'creditCardType', 'creditCardExpiry'
+    ];
+
+    var FAKE_FIELD_GROUPS = ['Personal', 'Address', 'Work & web', 'Payment (test cards)'];
+
+    var FAKE_LOCALES = {
+        'en-US': {
+            label: 'English (US)',
+            country: 'United States',
+            firstNames: [
+                'James', 'Mary', 'John', 'Patricia', 'Robert', 'Jennifer', 'Michael', 'Linda',
+                'William', 'Elizabeth', 'David', 'Barbara', 'Richard', 'Susan', 'Joseph', 'Jessica',
+                'Thomas', 'Sarah', 'Charles', 'Karen', 'Daniel', 'Nancy', 'Matthew', 'Lisa',
+                'Anthony', 'Betty', 'Mark', 'Margaret', 'Donald', 'Sandra', 'Steven', 'Ashley',
+                'Paul', 'Kimberly', 'Andrew', 'Emily', 'Joshua', 'Michelle', 'Kevin', 'Amanda',
+                'Brian', 'Melissa', 'George', 'Deborah', 'Timothy', 'Rebecca', 'Ronald', 'Laura'
+            ],
+            lastNames: [
+                'Smith', 'Johnson', 'Williams', 'Brown', 'Jones', 'Garcia', 'Miller', 'Davis',
+                'Rodriguez', 'Martinez', 'Hernandez', 'Lopez', 'Gonzalez', 'Wilson', 'Anderson', 'Thomas',
+                'Taylor', 'Moore', 'Jackson', 'Martin', 'Lee', 'Perez', 'Thompson', 'White',
+                'Harris', 'Sanchez', 'Clark', 'Ramirez', 'Lewis', 'Robinson', 'Walker', 'Young',
+                'Allen', 'King', 'Wright', 'Scott', 'Torres', 'Hill', 'Flores', 'Green',
+                'Adams', 'Nelson', 'Baker', 'Hall', 'Rivera', 'Campbell', 'Mitchell', 'Carter'
+            ],
+            cities: [
+                { city: 'New York', state: 'New York' }, { city: 'Los Angeles', state: 'California' },
+                { city: 'Chicago', state: 'Illinois' }, { city: 'Houston', state: 'Texas' },
+                { city: 'Phoenix', state: 'Arizona' }, { city: 'Philadelphia', state: 'Pennsylvania' },
+                { city: 'San Antonio', state: 'Texas' }, { city: 'San Diego', state: 'California' },
+                { city: 'Dallas', state: 'Texas' }, { city: 'San Jose', state: 'California' },
+                { city: 'Austin', state: 'Texas' }, { city: 'Jacksonville', state: 'Florida' },
+                { city: 'Columbus', state: 'Ohio' }, { city: 'Charlotte', state: 'North Carolina' },
+                { city: 'Indianapolis', state: 'Indiana' }, { city: 'Seattle', state: 'Washington' },
+                { city: 'Denver', state: 'Colorado' }, { city: 'Nashville', state: 'Tennessee' },
+                { city: 'Boston', state: 'Massachusetts' }, { city: 'Portland', state: 'Oregon' }
+            ],
+            streetNames: ['Main', 'Oak', 'Maple', 'Cedar', 'Elm', 'Washington', 'Lincoln', 'Park', 'Hill', 'Sunset', 'River', 'Lake', 'Forest', 'Spring', 'Walnut', 'Chestnut', 'Highland', 'Meadow', 'Harbor', 'Summit'],
+            streetSuffixes: ['Street', 'Avenue', 'Road', 'Lane', 'Drive', 'Boulevard', 'Court', 'Place', 'Way', 'Trail']
+        },
+        'en-GB': {
+            label: 'English (UK)',
+            country: 'United Kingdom',
+            firstNames: [
+                'Oliver', 'George', 'Arthur', 'Harry', 'Jack', 'Charlie', 'Noah', 'Alfie',
+                'Leo', 'Freddie', 'Archie', 'Oscar', 'Henry', 'Theo', 'Frankie', 'Lucas',
+                'Amelia', 'Olivia', 'Isla', 'Ava', 'Evie', 'Ivy', 'Freya', 'Grace',
+                'Florence', 'Ella', 'Matilda', 'Sienna', 'Evelyn', 'Willow', 'Harper', 'Lily',
+                'Sophia', 'Mia', 'Charlotte', 'Emily', 'Aria', 'Poppy', 'Daisy', 'Maisie'
+            ],
+            lastNames: [
+                'Davies', 'Evans', 'Thomas', 'Roberts', 'Walker', 'Wright', 'Thompson', 'White',
+                'Hughes', 'Edwards', 'Green', 'Hall', 'Wood', 'Harris', 'Martin', 'Clarke',
+                'Lewis', 'Young', 'Gibson', 'Chapman', 'Hunt', 'Robertson', 'Hunter', 'Kelly',
+                'King', 'Harrison', 'Cooper', 'Marshall', 'Ward', 'Fletcher', 'Webb', 'Simpson',
+                'Palmer', 'Holmes', 'Richards', 'Coleman'
+            ],
+            cities: [
+                { city: 'London', state: 'Greater London' }, { city: 'Birmingham', state: 'West Midlands' },
+                { city: 'Manchester', state: 'Greater Manchester' }, { city: 'Leeds', state: 'West Yorkshire' },
+                { city: 'Glasgow', state: 'Scotland' }, { city: 'Edinburgh', state: 'Scotland' },
+                { city: 'Cardiff', state: 'Wales' }, { city: 'Belfast', state: 'Northern Ireland' },
+                { city: 'Bristol', state: 'South West England' }, { city: 'Liverpool', state: 'North West England' },
+                { city: 'Sheffield', state: 'South Yorkshire' }, { city: 'Newcastle', state: 'North East England' },
+                { city: 'Brighton', state: 'South East England' }, { city: 'Oxford', state: 'South East England' },
+                { city: 'Cambridge', state: 'East of England' }, { city: 'York', state: 'Yorkshire' },
+                { city: 'Bath', state: 'South West England' }, { city: 'Norwich', state: 'East of England' },
+                { city: 'Exeter', state: 'South West England' }, { city: 'Inverness', state: 'Scotland' }
+            ],
+            streetNames: ['High', 'Station', 'Church', 'Victoria', 'Albert', 'Queen', 'King', 'Mill', 'Park', 'North', 'South', 'West', 'East', 'London', 'Manchester', 'Abbey', 'Castle', 'Garden', 'Bridge', 'Market'],
+            streetSuffixes: ['Road', 'Street', 'Lane', 'Avenue', 'Way', 'Close', 'Drive', 'Crescent', 'Terrace', 'Hill']
+        },
+        'en-IN': {
+            label: 'English (IN)',
+            country: 'India',
+            firstNames: [
+                'Aarav', 'Vivaan', 'Aditya', 'Vihaan', 'Arjun', 'Sai', 'Reyansh', 'Krishna',
+                'Ishaan', 'Rohan', 'Kabir', 'Ananya', 'Aadhya', 'Diya', 'Myra', 'Sara',
+                'Priya', 'Aisha', 'Kavya', 'Ishita', 'Sneha', 'Pooja', 'Neha', 'Riya',
+                'Meera', 'Divya', 'Nisha', 'Aditi', 'Kiran', 'Vikram', 'Arun', 'Deepak',
+                'Lakshmi', 'Rahul', 'Manish', 'Suresh', 'Anita', 'Ramesh', 'Sunita', 'Vijay'
+            ],
+            lastNames: [
+                'Sharma', 'Verma', 'Patel', 'Gupta', 'Singh', 'Kumar', 'Das', 'Nair',
+                'Menon', 'Iyer', 'Reddy', 'Rao', 'Chowdhury', 'Banerjee', 'Bose', 'Mishra',
+                'Pandey', 'Yadav', 'Tiwari', 'Joshi', 'Kulkarni', 'Patil', 'Desai', 'Mehta',
+                'Kapoor', 'Malhotra', 'Chopra', 'Saxena', 'Agarwal', 'Shah', 'Bhatt', 'Trivedi',
+                'Pillai', 'Shetty', 'Hegde', 'Kaur'
+            ],
+            cities: [
+                { city: 'Mumbai', state: 'Maharashtra' }, { city: 'Delhi', state: 'Delhi' },
+                { city: 'Bengaluru', state: 'Karnataka' }, { city: 'Hyderabad', state: 'Telangana' },
+                { city: 'Chennai', state: 'Tamil Nadu' }, { city: 'Kolkata', state: 'West Bengal' },
+                { city: 'Pune', state: 'Maharashtra' }, { city: 'Ahmedabad', state: 'Gujarat' },
+                { city: 'Jaipur', state: 'Rajasthan' }, { city: 'Lucknow', state: 'Uttar Pradesh' },
+                { city: 'Kochi', state: 'Kerala' }, { city: 'Indore', state: 'Madhya Pradesh' },
+                { city: 'Surat', state: 'Gujarat' }, { city: 'Nagpur', state: 'Maharashtra' },
+                { city: 'Patna', state: 'Bihar' }, { city: 'Bhopal', state: 'Madhya Pradesh' },
+                { city: 'Coimbatore', state: 'Tamil Nadu' }, { city: 'Visakhapatnam', state: 'Andhra Pradesh' },
+                { city: 'Chandigarh', state: 'Chandigarh' }, { city: 'Guwahati', state: 'Assam' }
+            ],
+            streetNames: ['MG', 'Main', 'Park', 'Station', 'College', 'Temple', 'Market', 'Gandhi', 'Nehru', 'Lake', 'River', 'Hill', 'Garden', 'Model', 'Civil', 'Industrial', 'University', 'Hospital', 'School', 'Fort'],
+            streetSuffixes: ['Road', 'Street', 'Marg', 'Lane', 'Nagar', 'Avenue', 'Circle', 'Chowk', 'Path', 'Extension']
+        }
+    };
+
+    var FAKE_EMAIL_DOMAINS = ['example.com', 'example.net', 'example.org', 'mail.example.com', 'inbox.example.net'];
+
+    var FAKE_COMPANY_PREFIXES = [
+        'Acme', 'Northwind', 'Summit', 'BluePeak', 'NovaTech', 'BrightLine', 'CoreCraft', 'Evergreen',
+        'HarborLight', 'PixelForge', 'Silverline', 'UrbanNest', 'GreenField', 'Redwood', 'Lakeshore',
+        'Ironclad', 'Wildflower', 'Cascade', 'Pioneer', 'Meridian'
+    ];
+    var FAKE_COMPANY_SUFFIXES = ['Labs', 'Group', 'Solutions', 'Studio', 'Systems', 'Partners', 'Consulting', 'Industries', 'Technologies', 'Holdings'];
+    var FAKE_JOB_TITLES = [
+        'Software Engineer', 'Product Manager', 'Data Analyst', 'UX Designer', 'Teacher', 'Nurse',
+        'Accountant', 'Marketing Manager', 'Sales Representative', 'Electrician', 'Chef', 'Architect',
+        'Pharmacist', 'Management Consultant', 'Customer Support Specialist', 'Civil Engineer',
+        'Content Writer', 'Project Coordinator', 'HR Manager', 'Graphic Designer', 'Bank Clerk',
+        'Lab Technician', 'Real Estate Agent', 'Operations Manager'
+    ];
+
+    var FAKE_CARD_BRANDS = {
+        visa: { label: 'Visa', prefixes: ['4'], length: 16, cvvLength: 3 },
+        mastercard: { label: 'Mastercard', prefixes: ['51', '52', '53', '54', '55'], length: 16, cvvLength: 3 },
+        amex: { label: 'American Express', prefixes: ['34', '37'], length: 15, cvvLength: 4 },
+        discover: { label: 'Discover', prefixes: ['6011'], length: 16, cvvLength: 3 }
+    };
+    var FAKE_CARD_BRAND_KEYS = ['visa', 'mastercard', 'amex', 'discover'];
+
+    /* xmur3 string hash feeding a mulberry32 PRNG — small, fast and stable across browsers. */
+    function createSeededRandom(seed) {
+        var text = String(seed === null || seed === undefined ? '' : seed);
+        var hash = 1779033703 ^ text.length;
+        for (var index = 0; index < text.length; index++) {
+            hash = Math.imul(hash ^ text.charCodeAt(index), 3432918353);
+            hash = hash << 13 | hash >>> 19;
+        }
+        hash = Math.imul(hash ^ hash >>> 16, 2246822507);
+        hash = Math.imul(hash ^ hash >>> 13, 3266489909);
+        var state = (hash ^ hash >>> 16) >>> 0;
+        return function () {
+            state = state + 0x6D2B79F5 | 0;
+            var value = Math.imul(state ^ state >>> 15, 1 | state);
+            value = value + Math.imul(value ^ value >>> 7, 61 | value) ^ value;
+            return ((value ^ value >>> 14) >>> 0) / 4294967296;
+        };
+    }
+
+    function pad2(value) { return (value < 10 ? '0' : '') + value; }
+
+    function fakePick(rng, list) {
+        var index = Math.floor(rng() * list.length);
+        if (index < 0) index = 0;
+        if (index >= list.length) index = list.length - 1;
+        return list[index];
+    }
+
+    function fakeInt(rng, min, max) {
+        var value = min + Math.floor(rng() * (max - min + 1));
+        return Math.min(max, Math.max(min, value));
+    }
+
+    function fakeDigitString(rng, count) {
+        var out = '';
+        for (var index = 0; index < count; index++) out += Math.floor(rng() * 10);
+        return out;
+    }
+
+    function fakeSlug(value) {
+        var text = String(value || '');
+        if (text.normalize) text = text.normalize('NFD');
+        return text.toLowerCase().replace(/[^a-z0-9]/g, '');
+    }
+
+    function fakeFieldLabel(key) {
+        for (var index = 0; index < FAKE_FIELD_DEFS.length; index++) {
+            if (FAKE_FIELD_DEFS[index].key === key) return FAKE_FIELD_DEFS[index].label;
+        }
+        return key;
+    }
+
+    function luhnCheckDigit(payload) {
+        var digits = String(payload || '');
+        var sum = 0;
+        var doubleDigit = true;
+        for (var index = digits.length - 1; index >= 0; index--) {
+            var digit = parseInt(digits.charAt(index), 10);
+            if (isNaN(digit)) continue;
+            if (doubleDigit) { digit *= 2; if (digit > 9) digit -= 9; }
+            sum += digit;
+            doubleDigit = !doubleDigit;
+        }
+        return String((10 - (sum % 10)) % 10);
+    }
+
+    function isLuhnValid(number) {
+        var digits = String(number || '').replace(/\D/g, '');
+        if (!digits) return false;
+        var sum = 0;
+        var doubleDigit = false;
+        for (var index = digits.length - 1; index >= 0; index--) {
+            var digit = parseInt(digits.charAt(index), 10);
+            if (doubleDigit) { digit *= 2; if (digit > 9) digit -= 9; }
+            sum += digit;
+            doubleDigit = !doubleDigit;
+        }
+        return sum % 10 === 0;
+    }
+
+    function generateTestCreditCard(rng, brand, baseYear) {
+        var randomFn = typeof rng === 'function' ? rng : Math.random;
+        var requested = brand;
+        if (typeof rng === 'string') {
+            requested = rng;
+            randomFn = Math.random;
+            if (typeof brand === 'number') baseYear = brand;
+        }
+        var key = FAKE_CARD_BRANDS[requested] ? requested : fakePick(randomFn, FAKE_CARD_BRAND_KEYS);
+        var spec = FAKE_CARD_BRANDS[key];
+        var filled = fakePick(randomFn, spec.prefixes);
+        while (filled.length < spec.length - 1) filled += String(Math.floor(randomFn() * 10));
+        var number = filled + luhnCheckDigit(filled);
+        var yearBase = typeof baseYear === 'number' && isFinite(baseYear) ? baseYear : new Date().getFullYear();
+        var expiryMonth = fakeInt(randomFn, 1, 12);
+        var expiryYear = yearBase + fakeInt(randomFn, 1, 5);
+        var cvv = '';
+        while (cvv.length < spec.cvvLength) cvv += String(Math.floor(randomFn() * 10));
+        return {
+            brand: key,
+            type: spec.label,
+            number: number,
+            expiry: pad2(expiryMonth) + '/' + pad2(expiryYear % 100),
+            cvv: cvv
+        };
+    }
+
+    function normalizeFakeOptions(options) {
+        var settings = options || {};
+        var localeKey = FAKE_LOCALES[settings.locale] ? settings.locale : 'en-US';
+        var requestedFields = Array.isArray(settings.fields) && settings.fields.length ? settings.fields : FAKE_DEFAULT_FIELDS;
+        var fields = [];
+        FAKE_FIELD_DEFS.forEach(function (def) {
+            if (requestedFields.indexOf(def.key) !== -1) fields.push(def.key);
+        });
+        if (!fields.length) fields = FAKE_DEFAULT_FIELDS.slice();
+        var rowCount = parseInt(settings.rowCount, 10);
+        if (isNaN(rowCount)) rowCount = 25;
+        rowCount = Math.max(1, Math.min(10000, rowCount));
+        var brand = (settings.cardBrand === 'any' || FAKE_CARD_BRANDS[settings.cardBrand]) ? settings.cardBrand : 'any';
+        var seed = settings.seed === undefined || settings.seed === null ? '' : String(settings.seed);
+        var rng;
+        if (typeof settings.rng === 'function') rng = settings.rng;
+        else if (seed.trim() !== '') rng = createSeededRandom(seed);
+        else rng = Math.random;
+        var unique = settings.unique !== undefined ? !!settings.unique
+            : (settings.uniqueEmails !== undefined ? !!settings.uniqueEmails : true);
+        var nowMs;
+        if (typeof settings.now === 'number' && isFinite(settings.now)) nowMs = settings.now;
+        else if (settings.now && typeof settings.now.getTime === 'function') nowMs = settings.now.getTime();
+        else if (settings.now) {
+            var parsed = Date.parse(settings.now);
+            nowMs = isNaN(parsed) ? Date.now() : parsed;
+        } else nowMs = Date.now();
+        return {
+            fields: fields,
+            rowCount: rowCount,
+            locale: localeKey,
+            cardBrand: brand,
+            seed: seed,
+            rng: rng,
+            unique: unique,
+            idType: settings.idType === 'sequential' ? 'sequential' : 'uuid',
+            now: nowMs
+        };
+    }
+
+    function fakePhone(rng, localeKey) {
+        if (localeKey === 'en-GB') {
+            var gbDigits = '7' + fakeDigitString(rng, 9);
+            return '+44 ' + gbDigits.slice(0, 4) + ' ' + gbDigits.slice(4, 7) + ' ' + gbDigits.slice(7);
+        }
+        if (localeKey === 'en-IN') {
+            var mobile = String(fakeInt(rng, 6, 9)) + fakeDigitString(rng, 4);
+            return '+91 ' + mobile + ' ' + fakeDigitString(rng, 5);
+        }
+        var area = String(fakeInt(rng, 2, 9)) + fakeDigitString(rng, 2);
+        var exchange = String(fakeInt(rng, 2, 9)) + fakeDigitString(rng, 2);
+        return '+1 (' + area + ') ' + exchange + '-' + fakeDigitString(rng, 4);
+    }
+
+    function fakePostalCode(rng, localeKey) {
+        if (localeKey === 'en-GB') {
+            var pattern = fakePick(rng, ['AA9 9AA', 'A99 9AA', 'AA99 9AA', 'A9 9AA', 'AA9A 9AA']);
+            var letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+            var out = '';
+            for (var index = 0; index < pattern.length; index++) {
+                var character = pattern.charAt(index);
+                if (character === 'A') out += letters.charAt(fakeInt(rng, 0, 25));
+                else if (character === '9') out += String(Math.floor(rng() * 10));
+                else out += character;
+            }
+            return out;
+        }
+        if (localeKey === 'en-IN') return String(fakeInt(rng, 1, 9)) + fakeDigitString(rng, 5);
+        return String(fakeInt(rng, 1, 9)) + fakeDigitString(rng, 4);
+    }
+
+    function fakeFormatDateUTC(date) {
+        return date.getUTCFullYear() + '-' + pad2(date.getUTCMonth() + 1) + '-' + pad2(date.getUTCDate());
+    }
+
+    function fakeDateOfBirth(rng, nowMs) {
+        var base = new Date(nowMs);
+        var ageYears = fakeInt(rng, 18, 80);
+        var dob = new Date(Date.UTC(base.getUTCFullYear() - ageYears, base.getUTCMonth(), base.getUTCDate()));
+        dob.setUTCDate(dob.getUTCDate() - fakeInt(rng, 0, 364));
+        return fakeFormatDateUTC(dob);
+    }
+
+    function fakeAge(dateOfBirth, nowMs) {
+        var parts = String(dateOfBirth || '').split('-');
+        if (parts.length !== 3) return null;
+        var now = new Date(nowMs);
+        var age = now.getUTCFullYear() - parseInt(parts[0], 10);
+        var monthDiff = (now.getUTCMonth() + 1) - parseInt(parts[1], 10);
+        if (monthDiff < 0 || (monthDiff === 0 && now.getUTCDate() < parseInt(parts[2], 10))) age -= 1;
+        return age;
+    }
+
+    function fakeUuidFromRng(rng) {
+        var bytes = [];
+        for (var index = 0; index < 16; index++) bytes.push(Math.floor(rng() * 256));
+        return uuidV4(bytes);
+    }
+
+    function fakeEmailParts(rng, firstName, lastName) {
+        var first = fakeSlug(firstName);
+        var last = fakeSlug(lastName);
+        var style = fakeInt(rng, 1, 4);
+        var local;
+        if (style === 2) local = first + '_' + last;
+        else if (style === 3) local = first.charAt(0) + last;
+        else if (style === 4) local = first + '.' + last + String(fakeInt(rng, 2, 99));
+        else local = first + '.' + last;
+        return { local: local, domain: fakePick(rng, FAKE_EMAIL_DOMAINS) };
+    }
+
+    function fakeUsername(rng, firstName, lastName) {
+        var first = fakeSlug(firstName);
+        var last = fakeSlug(lastName);
+        var style = fakeInt(rng, 1, 3);
+        if (style === 2) return first + '_' + last;
+        if (style === 3) return first + last + String(fakeInt(rng, 2, 99));
+        return first + '.' + last;
+    }
+
+    /*
+     * Every underlying value is generated in a fixed order for each row, then
+     * projected onto the selected fields. That keeps a person's email, card
+     * etc. stable when the same seed is reused with a different field subset.
+     */
+    function generateFakeData(options) {
+        var settings = normalizeFakeOptions(options);
+        var locale = FAKE_LOCALES[settings.locale];
+        var referenceYear = new Date(settings.now).getUTCFullYear();
+        var rng = settings.rng;
+        var seenEmails = Object.create(null);
+        var seenUsernames = Object.create(null);
+        var rows = [];
+
+        for (var index = 0; index < settings.rowCount; index++) {
+            var firstName = fakePick(rng, locale.firstNames);
+            var lastName = fakePick(rng, locale.lastNames);
+            var place = fakePick(rng, locale.cities);
+            var emailParts = fakeEmailParts(rng, firstName, lastName);
+            var username = fakeUsername(rng, firstName, lastName);
+            var phone = fakePhone(rng, settings.locale);
+            var dateOfBirth = fakeDateOfBirth(rng, settings.now);
+            var streetAddress = String(fakeInt(rng, 1, 9999)) + ' ' + fakePick(rng, locale.streetNames) + ' ' + fakePick(rng, locale.streetSuffixes);
+            var postalCode = fakePostalCode(rng, settings.locale);
+            var company = fakePick(rng, FAKE_COMPANY_PREFIXES) + ' ' + fakePick(rng, FAKE_COMPANY_SUFFIXES);
+            var jobTitle = fakePick(rng, FAKE_JOB_TITLES);
+            var card = generateTestCreditCard(rng, settings.cardBrand, referenceYear);
+            var id = settings.idType === 'sequential' ? String(index + 1) : fakeUuidFromRng(rng);
+
+            var values = {
+                id: id,
+                firstName: firstName,
+                lastName: lastName,
+                username: username,
+                email: emailParts.local + '@' + emailParts.domain,
+                phone: phone,
+                dateOfBirth: dateOfBirth,
+                age: fakeAge(dateOfBirth, settings.now),
+                streetAddress: streetAddress,
+                city: place.city,
+                state: place.state,
+                postalCode: postalCode,
+                country: locale.country,
+                company: company,
+                jobTitle: jobTitle,
+                website: 'https://www.' + fakeSlug(company) + '.example',
+                creditCardNumber: card.number,
+                creditCardType: card.type,
+                creditCardExpiry: card.expiry,
+                creditCardCvv: card.cvv
+            };
+
+            var row = {};
+            settings.fields.forEach(function (key) { row[key] = values[key]; });
+
+            if (settings.unique) {
+                if (row.email) {
+                    var emailCounter = 2;
+                    var emailLocal = emailParts.local;
+                    while (seenEmails[row.email]) {
+                        row.email = emailLocal + emailCounter + '@' + emailParts.domain;
+                        emailCounter += 1;
+                    }
+                    seenEmails[row.email] = true;
+                }
+                if (row.username) {
+                    var baseUsername = username;
+                    var userCounter = 2;
+                    while (seenUsernames[row.username]) {
+                        row.username = baseUsername + userCounter;
+                        userCounter += 1;
+                    }
+                    seenUsernames[row.username] = true;
+                }
+            }
+
+            rows.push(row);
+        }
+        return rows;
+    }
+
+    function fakeCsvCell(value) {
+        if (value === null || value === undefined) return '';
+        var text = String(value);
+        return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+    }
+
+    function rowsToCsv(rows, fields) {
+        var list = Array.isArray(rows) ? rows : [];
+        var keys = Array.isArray(fields) && fields.length ? fields.slice() : (list[0] ? Object.keys(list[0]) : []);
+        if (!keys.length) return '';
+        var lines = [keys.map(fakeCsvCell).join(',')];
+        list.forEach(function (row) {
+            lines.push(keys.map(function (key) { return fakeCsvCell(row ? row[key] : ''); }).join(','));
+        });
+        return lines.join('\n');
+    }
+
+    function rowsToJson(rows, pretty) {
+        return JSON.stringify(Array.isArray(rows) ? rows : [], null, pretty === false ? 0 : 2);
+    }
+
+    /* ══════════════════════════════════════════════════════════
+       FAKE TEST DATA — SCHEMA-DRIVEN GENERATION
+
+       Paste a JSON Schema (draft-07 / 2020-12 subset: objects,
+       arrays, enums, formats, bounds, lengths, simple patterns and
+       internal $refs) or plain sample JSON, and rows are generated
+       in exactly that structure. Property names act as hints
+       (email -> a fake email, age -> 18-80, ...), with sibling
+       first/last names reused so a row's email matches its person.
+       ══════════════════════════════════════════════════════════ */
+
+    var FAKE_SCHEMA_TYPES = ['string', 'number', 'integer', 'boolean', 'object', 'array', 'null'];
+    var FAKE_KNOWN_FORMATS = ['email', 'date', 'date-time', 'time', 'uuid', 'guid', 'uri', 'url', 'hostname', 'ipv4', 'ipv6', 'phone', 'credit-card', 'creditcard', 'password', 'byte', 'binary', 'regex'];
+    var FAKE_SCHEMA_KEYS = ['$schema', '$id', '$ref', '$defs', 'definitions', 'type', 'title', 'description', 'properties', 'required', 'items', 'prefixItems', 'additionalProperties', 'patternProperties', 'enum', 'const', 'format', 'minimum', 'exclusiveMinimum', 'maximum', 'exclusiveMaximum', 'multipleOf', 'minLength', 'maxLength', 'pattern', 'minItems', 'maxItems', 'uniqueItems', 'minProperties', 'maxProperties', 'anyOf', 'oneOf', 'allOf', 'not', 'default', 'examples'];
+    var FAKE_WORDS = ['river', 'summit', 'harbor', 'meadow', 'cedar', 'amber', 'birch', 'cascade', 'delta', 'ember', 'field', 'grove', 'harvest', 'island', 'juniper', 'keel', 'lakeside', 'maple', 'north', 'onyx', 'prairie', 'quartz', 'ridge', 'sierra', 'tundra', 'upland', 'valley', 'willow', 'yonder', 'zephyr', 'alpha', 'beacon', 'cobalt', 'dune', 'elm', 'fjord'];
+    var FAKE_STATUSES = ['active', 'pending', 'completed', 'inactive', 'draft'];
+
+    var FAKE_SCHEMA_EXAMPLE = JSON.stringify({
+        $schema: 'http://json-schema.org/draft-07/schema#',
+        type: 'object',
+        required: ['id', 'firstName', 'lastName', 'email', 'age', 'address', 'tags', 'orders'],
+        properties: {
+            id: { type: 'integer', minimum: 1 },
+            firstName: { type: 'string', minLength: 2, maxLength: 20 },
+            lastName: { type: 'string' },
+            email: { type: 'string', format: 'email' },
+            age: { type: 'integer', minimum: 18, maximum: 80 },
+            address: {
+                type: 'object',
+                required: ['city', 'postalCode', 'country'],
+                properties: {
+                    street: { type: 'string' },
+                    city: { type: 'string' },
+                    postalCode: { type: 'string' },
+                    country: { type: 'string', enum: ['United States', 'United Kingdom', 'India'] }
+                }
+            },
+            tags: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', enum: ['alpha', 'beta', 'urgent', 'reviewed'] } },
+            orders: {
+                type: 'array', minItems: 1, maxItems: 2,
+                items: {
+                    type: 'object',
+                    properties: {
+                        orderId: { type: 'string', format: 'uuid' },
+                        total: { type: 'number', minimum: 0, maximum: 500 },
+                        status: { type: 'string', enum: ['pending', 'paid', 'shipped'] }
+                    }
+                }
+            },
+            newsletter: { type: 'boolean' }
+        }
+    }, null, 2);
+
+    var FAKE_SAMPLE_EXAMPLE = JSON.stringify({
+        id: 1,
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        email: 'ada@example.com',
+        phone: '+1 (555) 010-1234',
+        age: 36,
+        address: { street: '12 Analytical Way', city: 'London', postalCode: 'SW1A 1AA', country: 'United Kingdom' },
+        tags: ['math', 'code'],
+        active: true,
+        score: 9.5
+    }, null, 2);
+
+    function fakeClone(value) {
+        if (value === null || typeof value !== 'object') return value;
+        try { return JSON.parse(JSON.stringify(value)); } catch (e) { return value; }
+    }
+
+    function fakeIsPlainObject(value) {
+        return !!value && typeof value === 'object' && !Array.isArray(value);
+    }
+
+    function fakeNameTokens(name) {
+        var spaced = String(name || '')
+            .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+            .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+            .replace(/[^A-Za-z0-9]+/g, ' ')
+            .toLowerCase();
+        return spaced.split(/\s+/).filter(function (token) { return !!token; });
+    }
+
+    function fakeHintForName(name) {
+        var tokens = fakeNameTokens(name);
+        var compact = tokens.join('');
+        function has(token) { return tokens.indexOf(token) !== -1; }
+        if (has('email')) return 'email';
+        if (compact === 'firstname' || compact === 'givenname' || compact === 'forename') return 'firstName';
+        if (compact === 'lastname' || compact === 'surname' || compact === 'familyname') return 'lastName';
+        if (compact === 'fullname' || compact === 'displayname' || (has('full') && has('name'))) return 'fullName';
+        if (has('username') || has('handle')) return 'username';
+        if (has('phone') || has('mobile') || has('telephone')) return 'phone';
+        if (compact === 'dateofbirth' || compact === 'dob' || compact === 'birthdate' || compact === 'birthday') return 'dateOfBirth';
+        if (has('password') || has('passwd')) return 'password';
+        if (compact === 'creditcard' || compact === 'creditcardnumber' || compact === 'cardnumber' || compact === 'ccnumber') return 'creditCard';
+        if (has('cvv') || has('cvc')) return 'cvv';
+        if (compact === 'cardexpiry' || compact === 'expiry' || compact === 'expires' || compact === 'expiration') return 'expiry';
+        if (compact === 'streetaddress' || compact === 'address1' || compact === 'address2' || has('street')) return 'streetAddress';
+        if (has('city') || has('town')) return 'city';
+        if (compact === 'postalcode' || compact === 'pincode' || compact === 'zipcode' || compact === 'postcode' || has('zip') || (has('postal') && has('code'))) return 'postalCode';
+        if (has('country')) return 'country';
+        if (has('state') || has('region') || has('province') || has('county')) return 'state';
+        if (has('company') || has('organisation') || has('organization') || has('employer')) return 'company';
+        if (compact === 'jobtitle' || compact === 'occupation' || tokens[0] === 'job') return 'jobTitle';
+        if (has('website') || has('url') || has('link') || has('homepage')) return 'website';
+        if (has('uuid') || has('guid')) return 'uuid';
+        if (tokens.length === 1 && tokens[0] === 'id') return 'id';
+        if (has('age')) return 'age';
+        if (has('salary') || has('wage') || has('income')) return 'salary';
+        if (has('price') || has('amount') || has('cost') || has('total') || has('fee') || has('balance')) return 'money';
+        if (has('quantity') || has('qty') || has('count') || has('stock')) return 'count';
+        if (has('rating') || has('score')) return 'rating';
+        if (has('year')) return 'year';
+        if (has('status')) return 'status';
+        if (tokens[0] === 'is' || tokens[0] === 'has' || tokens[0] === 'can' || has('active') || has('enabled')) return 'boolean';
+        if (has('description') || has('summary') || has('comment') || has('message') || has('content') || has('body')) return 'sentence';
+        if (has('title')) return 'title';
+        if (has('name')) return 'fullName';
+        if (has('code')) return 'code';
+        if (has('address')) return 'streetAddress';
+        return '';
+    }
+
+    function resolveFakeRef(root, ref) {
+        if (typeof ref !== 'string' || ref.charAt(0) !== '#') return null;
+        if (ref === '#') return root;
+        if (ref.slice(0, 2) !== '#/') return null;
+        var parts = ref.slice(2).split('/');
+        var current = root;
+        for (var index = 0; index < parts.length; index++) {
+            var part = parts[index].replace(/~1/g, '/').replace(/~0/g, '~');
+            try { part = decodeURIComponent(part); } catch (e) { /* keep raw part */ }
+            if (current === null || typeof current !== 'object') return null;
+            current = current[part];
+            if (current === undefined) return null;
+        }
+        return current;
+    }
+
+    function fakeStringFromPattern(pattern, rng) {
+        var source = String(pattern || '');
+        var pos = 0;
+        function fail() { throw new Error('Unsupported regex pattern: ' + source); }
+        function peek() { return pos < source.length ? source.charAt(pos) : ''; }
+        function parseAlternation() {
+            var branches = [parseSequence()];
+            while (peek() === '|') { pos += 1; branches.push(parseSequence()); }
+            if (branches.length === 1) return branches[0];
+            return function () { return fakePick(rng, branches)(); };
+        }
+        function parseSequence() {
+            var parts = [];
+            while (pos < source.length && peek() !== '|' && peek() !== ')') parts.push(parseRepeated());
+            return function () {
+                var out = '';
+                parts.forEach(function (part) { out += part(); });
+                return out;
+            };
+        }
+        function parseRepeated() {
+            var atom = parseAtom();
+            var min = 1, max = 1, quantified = false;
+            var ch = peek();
+            if (ch === '*') { pos += 1; min = 0; max = 3; quantified = true; }
+            else if (ch === '+') { pos += 1; min = 1; max = 3; quantified = true; }
+            else if (ch === '?') { pos += 1; min = 0; max = 1; quantified = true; }
+            else if (ch === '{') {
+                var match = /^\{(\d+)(,(\d*))?\}/.exec(source.slice(pos));
+                if (match) {
+                    pos += match[0].length;
+                    min = parseInt(match[1], 10);
+                    max = match[3] === undefined ? min : (match[3] === '' ? min + 3 : parseInt(match[3], 10));
+                    if (max < min) max = min;
+                    quantified = true;
+                }
+            }
+            if (quantified && peek() === '?') pos += 1; /* lazy marker */
+            return function () {
+                var count = fakeInt(rng, min, max);
+                var out = '';
+                for (var index = 0; index < count; index++) out += atom();
+                return out;
+            };
+        }
+        function parseEscapeAtom() {
+            var e = source.charAt(pos);
+            if (!e) fail();
+            pos += 1;
+            switch (e) {
+                case 'd': return function () { return String(fakeInt(rng, 0, 9)); };
+                case 'D': return function () { return fakePick(rng, 'abcdefghijklmnopqrstuvwxyz'); };
+                case 'w': return function () { return fakePick(rng, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_'); };
+                case 'W': return function () { return fakePick(rng, ' -_@#'); };
+                case 's': return function () { return fakePick(rng, ' \t'); };
+                case 'S': return function () { return fakePick(rng, 'abcdefghijklmnopqrstuvwxyz'); };
+                case 'b': case 'B': case 'A': case 'z': case 'G': return function () { return ''; };
+                case 'n': return function () { return '\n'; };
+                case 'r': return function () { return '\r'; };
+                case 't': return function () { return '\t'; };
+                case 'f': return function () { return '\f'; };
+                case 'v': return function () { return '\v'; };
+                case '0': return function () { return '\0'; };
+                case 'x': {
+                    var hex = source.slice(pos, pos + 2);
+                    if (!/^[0-9a-f]{2}$/i.test(hex)) fail();
+                    pos += 2;
+                    var code = parseInt(hex, 16);
+                    return function () { return String.fromCharCode(code); };
+                }
+                case 'u': {
+                    if (source.charAt(pos) === '{') {
+                        var endBrace = source.indexOf('}', pos);
+                        if (endBrace === -1) fail();
+                        var cp = parseInt(source.slice(pos + 1, endBrace), 16);
+                        if (isNaN(cp)) fail();
+                        pos = endBrace + 1;
+                        return function () { return String.fromCharCode(cp); };
+                    }
+                    var hex4 = source.slice(pos, pos + 4);
+                    if (!/^[0-9a-f]{4}$/i.test(hex4)) fail();
+                    pos += 4;
+                    var code4 = parseInt(hex4, 16);
+                    return function () { return String.fromCharCode(code4); };
+                }
+                default:
+                    if (e >= '1' && e <= '9') fail(); /* backreference unsupported */
+                    return function () { return e; };
+            }
+        }
+        function parseClassChar() {
+            var ch = source.charAt(pos);
+            if (!ch) fail();
+            if (ch !== '\\') { pos += 1; return ch; }
+            pos += 1;
+            var e = source.charAt(pos);
+            if (!e) fail();
+            pos += 1;
+            if (e === 'n') return '\n';
+            if (e === 'r') return '\r';
+            if (e === 't') return '\t';
+            if (e === 'f') return '\f';
+            if (e === 'v') return '\v';
+            if (e === '0') return '\0';
+            if (e === 'x') {
+                var hex = source.slice(pos, pos + 2);
+                if (!/^[0-9a-f]{2}$/i.test(hex)) fail();
+                pos += 2;
+                return String.fromCharCode(parseInt(hex, 16));
+            }
+            if (e === 'u') {
+                var hex4 = source.slice(pos, pos + 4);
+                if (!/^[0-9a-f]{4}$/i.test(hex4)) fail();
+                pos += 4;
+                return String.fromCharCode(parseInt(hex4, 16));
+            }
+            if (e === 'd' || e === 'w' || e === 's' || e === 'D' || e === 'W' || e === 'S') fail();
+            return e;
+        }
+        function parseClass() {
+            var negated = false;
+            if (peek() === '^') { negated = true; pos += 1; }
+            var chars = [];
+            var seen = Object.create(null);
+            function addChar(c) { if (!seen[c]) { seen[c] = true; chars.push(c); } }
+            function addPool(pool) { pool.split('').forEach(addChar); }
+            var first = true;
+            var closed = false;
+            while (pos < source.length) {
+                var ch = source.charAt(pos);
+                if (ch === ']' && !first) { pos += 1; closed = true; break; }
+                first = false;
+                if (ch === '\\') {
+                    var cleared = source.charAt(pos + 1);
+                    if (cleared === 'd') { pos += 2; addPool('0123456789'); continue; }
+                    if (cleared === 'w') { pos += 2; addPool('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_'); continue; }
+                    if (cleared === 's') { pos += 2; addPool(' \t\n\r'); continue; }
+                    if (cleared === 'D' || cleared === 'S') { pos += 2; addPool('abcdefghijklmnopqrstuvwxyz'); continue; }
+                    if (cleared === 'W') { pos += 2; addPool(' -_@#'); continue; }
+                }
+                var startChar = parseClassChar();
+                if (peek() === '-' && pos + 1 < source.length && source.charAt(pos + 1) !== ']') {
+                    pos += 1; /* range dash */
+                    var endChar = parseClassChar();
+                    var startCode = startChar.charCodeAt(0);
+                    var endCode = endChar.charCodeAt(0);
+                    for (var code = startCode; code <= endCode && code < startCode + 512; code++) addChar(String.fromCharCode(code));
+                } else {
+                    addChar(startChar);
+                }
+            }
+            if (!closed) fail();
+            if (negated) {
+                var filtered = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,_-@#'.split('').filter(function (c) { return !seen[c]; });
+                if (!filtered.length) fail();
+                return function () { return fakePick(rng, filtered); };
+            }
+            if (!chars.length) fail();
+            return function () { return fakePick(rng, chars); };
+        }
+        function parseAtom() {
+            var ch = source.charAt(pos);
+            if (!ch) fail();
+            pos += 1;
+            if (ch === '(') {
+                if (source.slice(pos, pos + 2) === '?:') {
+                    pos += 2;
+                } else if (source.slice(pos, pos + 2) === '?=' || source.slice(pos, pos + 2) === '?!' || source.slice(pos, pos + 2) === '?<' && (source.charAt(pos + 2) === '=' || source.charAt(pos + 2) === '!')) {
+                    fail();
+                } else if (source.charAt(pos) === '?' && source.charAt(pos + 1) === '<') {
+                    var closeName = source.indexOf('>', pos);
+                    if (closeName === -1) fail();
+                    pos = closeName + 1;
+                } else if (source.charAt(pos) === '?') {
+                    var flagEnd = pos + 1;
+                    while (flagEnd < source.length && /[a-z-]/i.test(source.charAt(flagEnd))) flagEnd += 1;
+                    if (source.charAt(flagEnd) === ':') pos = flagEnd + 1;
+                    else fail();
+                }
+                var inner = parseAlternation();
+                if (peek() !== ')') fail();
+                pos += 1;
+                return inner;
+            }
+            if (ch === '[') return parseClass();
+            if (ch === '.') return function () { return fakePick(rng, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -_'); };
+            if (ch === '^' || ch === '$') return function () { return ''; };
+            if (ch === '\\') return parseEscapeAtom();
+            return function () { return ch; };
+        }
+        var generator = parseAlternation();
+        if (pos < source.length) fail();
+        return generator();
+    }
+
+    function fakePasswordFromRng(rng, length) {
+        var letters = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+        var pool = letters + '0123456789!@#$%^&*';
+        var out = '';
+        for (var index = 0; index < length; index++) out += fakePick(rng, pool);
+        out = String(fakeInt(rng, 0, 9)) + out.slice(1);
+        out = out.slice(0, length - 1) + fakePick(rng, letters);
+        return out;
+    }
+
+    function fakeSentence(rng) {
+        var count = fakeInt(rng, 6, 10);
+        var words = [];
+        for (var index = 0; index < count; index++) words.push(fakePick(rng, FAKE_WORDS));
+        var text = words.join(' ');
+        return text.charAt(0).toUpperCase() + text.slice(1) + '.';
+    }
+
+    function fakeTitleWords(rng) {
+        var count = fakeInt(rng, 2, 4);
+        var words = [];
+        for (var index = 0; index < count; index++) {
+            var word = fakePick(rng, FAKE_WORDS);
+            words.push(word.charAt(0).toUpperCase() + word.slice(1));
+        }
+        return words.join(' ');
+    }
+
+    function fakeRandomDateText(rng, nowMs, format) {
+        if (format === 'time') {
+            return pad2(fakeInt(rng, 0, 23)) + ':' + pad2(fakeInt(rng, 0, 59)) + ':' + pad2(fakeInt(rng, 0, 59));
+        }
+        var start = Date.UTC(2000, 0, 1);
+        var ms = start + Math.floor(rng() * Math.max(1, nowMs - start));
+        var date = new Date(ms);
+        if (format === 'date-time') return date.toISOString();
+        return fakeFormatDateUTC(date);
+    }
+
+    function fakeStringForHint(hint, ctx, siblings) {
+        var rng = ctx.rng;
+        var locale = ctx.locale;
+        switch (hint) {
+            case 'email': {
+                var firstName = (siblings && siblings.firstName) || fakePick(rng, locale.firstNames);
+                var lastName = (siblings && siblings.lastName) || fakePick(rng, locale.lastNames);
+                var parts = fakeEmailParts(rng, firstName, lastName);
+                return parts.local + '@' + parts.domain;
+            }
+            case 'firstName': return (siblings && siblings.firstName) || fakePick(rng, locale.firstNames);
+            case 'lastName': return (siblings && siblings.lastName) || fakePick(rng, locale.lastNames);
+            case 'fullName': {
+                var fn = (siblings && siblings.firstName) || fakePick(rng, locale.firstNames);
+                var ln = (siblings && siblings.lastName) || fakePick(rng, locale.lastNames);
+                return fn + ' ' + ln;
+            }
+            case 'username': {
+                var uf = (siblings && siblings.firstName) || fakePick(rng, locale.firstNames);
+                var ul = (siblings && siblings.lastName) || fakePick(rng, locale.lastNames);
+                return fakeUsername(rng, uf, ul);
+            }
+            case 'phone': return fakePhone(rng, ctx.localeKey);
+            case 'dateOfBirth': return fakeDateOfBirth(rng, ctx.now);
+            case 'password': return fakePasswordFromRng(rng, 14);
+            case 'creditCard': {
+                var card = generateTestCreditCard(rng, ctx.cardBrand, new Date(ctx.now).getUTCFullYear());
+                return card.number;
+            }
+            case 'cvv': return fakeDigitString(rng, 3);
+            case 'expiry': {
+                var expiryCard = generateTestCreditCard(rng, ctx.cardBrand, new Date(ctx.now).getUTCFullYear());
+                return expiryCard.expiry;
+            }
+            case 'streetAddress':
+                return String(fakeInt(rng, 1, 9999)) + ' ' + fakePick(rng, locale.streetNames) + ' ' + fakePick(rng, locale.streetSuffixes);
+            case 'city': return fakePick(rng, locale.cities).city;
+            case 'state': return fakePick(rng, locale.cities).state;
+            case 'postalCode': return fakePostalCode(rng, ctx.localeKey);
+            case 'country': return locale.country;
+            case 'company': return fakePick(rng, FAKE_COMPANY_PREFIXES) + ' ' + fakePick(rng, FAKE_COMPANY_SUFFIXES);
+            case 'jobTitle': return fakePick(rng, FAKE_JOB_TITLES);
+            case 'website': return 'https://www.' + fakePick(rng, FAKE_WORDS) + '.example';
+            case 'uuid': return fakeUuidFromRng(rng);
+            case 'sentence': return fakeSentence(rng);
+            case 'title': return fakeTitleWords(rng);
+            case 'status': return fakePick(rng, FAKE_STATUSES);
+            case 'code': {
+                var codeChars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+                var code = '';
+                for (var ci = 0; ci < 8; ci++) code += fakePick(rng, codeChars);
+                return code;
+            }
+            default: return '';
+        }
+    }
+
+    function fakeStringForFormat(format, ctx, siblings) {
+        var rng = ctx.rng;
+        switch (format) {
+            case 'email': return fakeStringForHint('email', ctx, siblings);
+            case 'date': return fakeRandomDateText(rng, ctx.now, 'date');
+            case 'date-time': return fakeRandomDateText(rng, ctx.now, 'date-time');
+            case 'time': return fakeRandomDateText(rng, ctx.now, 'time');
+            case 'uuid': case 'guid': return fakeUuidFromRng(rng);
+            case 'uri': case 'url': return 'https://www.' + fakePick(rng, FAKE_WORDS) + '.example/' + fakePick(rng, FAKE_WORDS);
+            case 'hostname': return fakePick(rng, FAKE_WORDS) + '.example';
+            case 'ipv4': return [fakeInt(rng, 0, 255), fakeInt(rng, 0, 255), fakeInt(rng, 0, 255), fakeInt(rng, 0, 255)].join('.');
+            case 'ipv6': {
+                var groups = [];
+                for (var gi = 0; gi < 8; gi++) groups.push(Math.floor(rng() * 65536).toString(16));
+                return groups.join(':');
+            }
+            case 'phone': return fakePhone(rng, ctx.localeKey);
+            case 'credit-card': case 'creditcard': {
+                var card = generateTestCreditCard(rng, ctx.cardBrand, new Date(ctx.now).getUTCFullYear());
+                return card.number;
+            }
+            case 'password': return fakePasswordFromRng(rng, 14);
+            case 'byte': case 'binary': {
+                var alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+                var out = '';
+                for (var bi = 0; bi < 16; bi++) out += fakePick(rng, alphabet);
+                return out;
+            }
+            default: return null;
+        }
+    }
+
+    function generateFakeString(schema, ctx, hint, siblings) {
+        var rng = ctx.rng;
+        if (typeof schema.pattern === 'string' && schema.pattern) {
+            var regex = null;
+            try { regex = new RegExp(schema.pattern); } catch (e) { regex = null; }
+            if (regex) {
+                for (var attempt = 0; attempt < 10; attempt++) {
+                    try {
+                        var candidate = fakeStringFromPattern(schema.pattern, rng);
+                        if (regex.test(candidate)) return candidate;
+                    } catch (e) { break; }
+                }
+            }
+        }
+        var text = null;
+        if (typeof schema.format === 'string') text = fakeStringForFormat(schema.format, ctx, siblings);
+        if (text === null && hint) {
+            var hinted = fakeStringForHint(hint, ctx, siblings);
+            if (hinted) text = hinted;
+        }
+        if (text === null) {
+            var count = fakeInt(rng, 2, 3);
+            var words = [];
+            for (var wi = 0; wi < count; wi++) words.push(fakePick(rng, FAKE_WORDS));
+            text = words.join(' ');
+        }
+        if (typeof schema.minLength === 'number') {
+            while (text.length < schema.minLength) text += fakePick(rng, 'abcdefghijklmnopqrstuvwxyz');
+        }
+        if (typeof schema.maxLength === 'number' && text.length > schema.maxLength) {
+            text = text.slice(0, Math.max(0, schema.maxLength));
+        }
+        return text;
+    }
+
+    function generateFakeNumber(schema, ctx, hint, isInteger) {
+        var rng = ctx.rng;
+        var min = typeof schema.minimum === 'number' ? schema.minimum : undefined;
+        var max = typeof schema.maximum === 'number' ? schema.maximum : undefined;
+        if (typeof schema.exclusiveMinimum === 'number') min = min === undefined ? schema.exclusiveMinimum : Math.max(min, schema.exclusiveMinimum);
+        if (typeof schema.exclusiveMaximum === 'number') max = max === undefined ? schema.exclusiveMaximum : Math.min(max, schema.exclusiveMaximum);
+        var minExclusive = schema.exclusiveMinimum === true;
+        var maxExclusive = schema.exclusiveMaximum === true;
+        var multiple = typeof schema.multipleOf === 'number' && schema.multipleOf > 0 ? schema.multipleOf : null;
+
+        if (hint === 'id' && isInteger && !multiple) {
+            var idMin = min === undefined ? 1 : Math.ceil(minExclusive ? min + 1 : min);
+            var candidate = idMin + ctx.rowIndex;
+            if (max !== undefined && candidate > max) {
+                var range = Math.floor(max) - idMin + 1;
+                candidate = range > 0 ? idMin + ((candidate - idMin) % range) : idMin;
+            }
+            return candidate;
+        }
+
+        var defMin = 0, defMax = 1000;
+        if (hint === 'age') { defMin = 18; defMax = 80; }
+        else if (hint === 'salary') { defMin = 10000; defMax = 250000; }
+        else if (hint === 'money') { defMin = 1; defMax = isInteger ? 1000 : 999.99; }
+        else if (hint === 'count') { defMin = 1; defMax = 100; }
+        else if (hint === 'rating') { defMin = isInteger ? 1 : 0; defMax = 5; }
+        else if (hint === 'year') { defMin = 1970; defMax = new Date(ctx.now).getUTCFullYear(); }
+        if (min === undefined) min = defMin;
+        if (max === undefined) max = defMax;
+        var step = multiple || (isInteger ? 1 : 0.01);
+        if (minExclusive) min += step;
+        if (maxExclusive) max -= step;
+        if (max < min) max = min;
+
+        if (multiple) {
+            var steps = Math.floor((max - min) / multiple + 1e-9);
+            var value = min + fakeInt(rng, 0, Math.max(0, steps)) * multiple;
+            value = Math.round(value * 1e10) / 1e10;
+            return isInteger ? Math.round(value) : value;
+        }
+        if (isInteger) return fakeInt(rng, Math.ceil(min), Math.floor(max));
+        var decimals = hint === 'rating' ? 1 : 2;
+        var factor = Math.pow(10, decimals);
+        return Math.round((min + rng() * (max - min)) * factor) / factor;
+    }
+
+    function mergeFakeSchemas(branches, ctx) {
+        var merged = {};
+        var properties = {};
+        var required = [];
+        branches.forEach(function (branch) {
+            var resolved = branch;
+            var guard = 0;
+            while (resolved && typeof resolved === 'object' && typeof resolved.$ref === 'string' && guard < 10) {
+                resolved = resolveFakeRef(ctx.root, resolved.$ref);
+                guard += 1;
+            }
+            if (!fakeIsPlainObject(resolved)) return;
+            Object.keys(resolved).forEach(function (key) {
+                if (key === 'properties' || key === 'required' || key === 'allOf') return;
+                if (merged[key] === undefined) merged[key] = resolved[key];
+            });
+            if (resolved.properties) {
+                Object.keys(resolved.properties).forEach(function (prop) {
+                    if (!properties[prop]) properties[prop] = resolved.properties[prop];
+                });
+            }
+            if (Array.isArray(resolved.required)) {
+                resolved.required.forEach(function (req) { if (required.indexOf(req) === -1) required.push(req); });
+            }
+        });
+        if (Object.keys(properties).length) { merged.properties = properties; if (merged.type === undefined) merged.type = 'object'; }
+        if (required.length) merged.required = required;
+        return merged;
+    }
+
+    function generateFromSchema(schema, ctx, hint, siblings, depth) {
+        if (depth > 20) return null;
+        if (schema === true) return fakePick(ctx.rng, FAKE_WORDS);
+        if (schema === false || schema === null || typeof schema !== 'object') return null;
+        if (typeof schema.$ref === 'string') {
+            var target = resolveFakeRef(ctx.root, schema.$ref);
+            if (!target) throw new Error('Unresolved $ref "' + schema.$ref + '".');
+            return generateFromSchema(target, ctx, hint, siblings, depth + 1);
+        }
+        if (Array.isArray(schema.enum) && schema.enum.length) return fakeClone(fakePick(ctx.rng, schema.enum));
+        if ('const' in schema) return fakeClone(schema.const);
+        if (Array.isArray(schema.oneOf) && schema.oneOf.length) return generateFromSchema(fakePick(ctx.rng, schema.oneOf), ctx, hint, siblings, depth + 1);
+        if (Array.isArray(schema.anyOf) && schema.anyOf.length) return generateFromSchema(fakePick(ctx.rng, schema.anyOf), ctx, hint, siblings, depth + 1);
+        if (Array.isArray(schema.allOf) && schema.allOf.length) {
+            return generateFromSchema(mergeFakeSchemas(schema.allOf, ctx), ctx, hint, siblings, depth + 1);
+        }
+
+        /* `hint` arrives as the raw property name; normalise it to a hint category here. */
+        var hintCategory = fakeHintForName(hint);
+        var type = null;
+        if (Array.isArray(schema.type)) {
+            var validTypes = schema.type.filter(function (entry) { return FAKE_SCHEMA_TYPES.indexOf(entry) !== -1; });
+            type = validTypes.length ? fakePick(ctx.rng, validTypes) : null;
+        } else if (typeof schema.type === 'string' && FAKE_SCHEMA_TYPES.indexOf(schema.type) !== -1) {
+            type = schema.type;
+        }
+        if (!type) {
+            if (schema.properties || schema.additionalProperties) type = 'object';
+            else if (schema.items || schema.prefixItems) type = 'array';
+            else if (schema.format || schema.pattern || typeof schema.minLength === 'number') type = 'string';
+            else if (typeof schema.minimum === 'number' || typeof schema.maximum === 'number') type = (hintCategory === 'age' || hintCategory === 'count' || hintCategory === 'year' || hintCategory === 'id') ? 'integer' : 'number';
+            else if ('default' in schema) return fakeClone(schema.default);
+            else if (hintCategory === 'boolean') type = 'boolean';
+            else if (hintCategory === 'age' || hintCategory === 'count' || hintCategory === 'year' || hintCategory === 'id') type = 'integer';
+            else if (hintCategory === 'money' || hintCategory === 'salary' || hintCategory === 'rating') type = 'number';
+            else type = 'string';
+        }
+
+        if (type === 'null') return null;
+        if (type === 'boolean') return ctx.rng() < 0.5;
+        if (type === 'integer') return generateFakeNumber(schema, ctx, hintCategory, true);
+        if (type === 'number') return generateFakeNumber(schema, ctx, hintCategory, false);
+        if (type === 'string') return generateFakeString(schema, ctx, hintCategory, siblings);
+
+        if (type === 'array') {
+            var tuple = Array.isArray(schema.items) ? schema.items : (Array.isArray(schema.prefixItems) ? schema.prefixItems : null);
+            var itemSchema = schema.items && !Array.isArray(schema.items) ? schema.items : null;
+            var minItems = typeof schema.minItems === 'number' ? schema.minItems : (tuple ? tuple.length : 1);
+            var maxItems = typeof schema.maxItems === 'number' ? schema.maxItems : (tuple ? tuple.length : minItems + 2);
+            if (maxItems < minItems) maxItems = minItems;
+            var count = fakeInt(ctx.rng, minItems, maxItems);
+            var result = [];
+            var seenValues = Object.create(null);
+            var guardCount = 0;
+            while (result.length < count && guardCount < count * 20 + 20) {
+                guardCount += 1;
+                var itemHint = hint;
+                var eachSchema = itemSchema;
+                if (tuple) {
+                    var tupleIndex = result.length < tuple.length ? result.length : tuple.length - 1;
+                    eachSchema = tuple[tupleIndex] || itemSchema || { type: 'string' };
+                }
+                if (!eachSchema) eachSchema = { type: 'string' };
+                var item = generateFromSchema(eachSchema, ctx, itemHint, null, depth + 1);
+                if (schema.uniqueItems) {
+                    var key = JSON.stringify(item);
+                    if (seenValues[key]) continue;
+                    seenValues[key] = true;
+                }
+                result.push(item);
+            }
+            return result;
+        }
+
+        /* object */
+        var properties = fakeIsPlainObject(schema.properties) ? schema.properties : {};
+        var objectSiblings = {};
+        var firstKey = null, lastKey = null;
+        Object.keys(properties).forEach(function (key) {
+            var propertyHint = fakeHintForName(key);
+            if (propertyHint === 'firstName' && !firstKey) firstKey = key;
+            if (propertyHint === 'lastName' && !lastKey) lastKey = key;
+        });
+        /* Generate sibling names once so email/username/full-name match this row's person. */
+        var generatedFirst = null, generatedLast = null;
+        if (firstKey) {
+            var firstGenerated = generateFromSchema(properties[firstKey], ctx, firstKey, objectSiblings, depth + 1);
+            if (typeof firstGenerated === 'string') { generatedFirst = firstGenerated; objectSiblings.firstName = firstGenerated; }
+        }
+        if (lastKey) {
+            var lastGenerated = generateFromSchema(properties[lastKey], ctx, lastKey, objectSiblings, depth + 1);
+            if (typeof lastGenerated === 'string') { generatedLast = lastGenerated; objectSiblings.lastName = lastGenerated; }
+        }
+        var objectResult = {};
+        Object.keys(properties).forEach(function (key) {
+            if (key === firstKey && generatedFirst !== null) { objectResult[key] = generatedFirst; return; }
+            if (key === lastKey && generatedLast !== null) { objectResult[key] = generatedLast; return; }
+            objectResult[key] = generateFromSchema(properties[key], ctx, key, objectSiblings, depth + 1);
+        });
+        if (!Object.keys(properties).length && fakeIsPlainObject(schema.additionalProperties)) {
+            objectResult.key1 = generateFromSchema(schema.additionalProperties, ctx, '', objectSiblings, depth + 1);
+            objectResult.key2 = generateFromSchema(schema.additionalProperties, ctx, '', objectSiblings, depth + 1);
+        }
+        if (typeof schema.minProperties === 'number') {
+            var extraIndex = 1;
+            while (Object.keys(objectResult).length < schema.minProperties) {
+                var extraKey = 'additional' + extraIndex;
+                extraIndex += 1;
+                if (objectResult[extraKey] !== undefined) continue;
+                objectResult[extraKey] = fakeIsPlainObject(schema.additionalProperties)
+                    ? generateFromSchema(schema.additionalProperties, ctx, extraKey, objectSiblings, depth + 1)
+                    : fakePick(ctx.rng, FAKE_WORDS);
+            }
+        }
+        if (typeof schema.maxProperties === 'number' && Object.keys(objectResult).length > schema.maxProperties) {
+            var kept = {};
+            Object.keys(objectResult).slice(0, Math.max(0, schema.maxProperties)).forEach(function (key) { kept[key] = objectResult[key]; });
+            objectResult = kept;
+        }
+        return objectResult;
+    }
+
+    function generateFakeDataFromSchema(schema, options) {
+        var settings = normalizeFakeOptions(options || {});
+        var root = (options && options.root) || schema;
+        var rows = [];
+        var seenEmails = Object.create(null);
+        var seenUsernames = Object.create(null);
+        var seenIds = Object.create(null);
+        for (var index = 0; index < settings.rowCount; index++) {
+            var ctx = {
+                rng: settings.rng,
+                localeKey: settings.locale,
+                locale: FAKE_LOCALES[settings.locale],
+                now: settings.now,
+                root: root,
+                cardBrand: settings.cardBrand,
+                rowIndex: index
+            };
+            var row = generateFromSchema(schema, ctx, '', null, 0);
+            if (settings.unique && fakeIsPlainObject(row)) {
+                ['email', 'username', 'id'].forEach(function (key) {
+                    var value = row[key];
+                    if (typeof value !== 'string') return;
+                    var seen = key === 'email' ? seenEmails : (key === 'username' ? seenUsernames : seenIds);
+                    var counter = 2;
+                    var candidate = value;
+                    while (seen[candidate]) {
+                        if (key === 'email' && candidate.indexOf('@') !== -1) {
+                            var at = value.indexOf('@');
+                            candidate = value.slice(0, at) + counter + value.slice(at);
+                        } else {
+                            candidate = value + counter;
+                        }
+                        counter += 1;
+                    }
+                    seen[candidate] = true;
+                    row[key] = candidate;
+                });
+            }
+            rows.push(row);
+        }
+        return rows;
+    }
+
+    function detectFakeStringFormat(value) {
+        var text = String(value);
+        if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) return 'email';
+        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text)) return 'uuid';
+        var digitsOnly = text.replace(/[\s-]/g, '');
+        if (/^\d{13,19}$/.test(digitsOnly) && isLuhnValid(digitsOnly)) return 'credit-card';
+        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text)) return 'date-time';
+        if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return 'date';
+        if (/^\d{2}:\d{2}(:\d{2})?$/.test(text)) return 'time';
+        if (/^https?:\/\/\S+$/.test(text)) return 'uri';
+        if (/^\d{1,3}(\.\d{1,3}){3}$/.test(text)) return 'ipv4';
+        if (/^\+?[\d\s()-]{7,}$/.test(text) && text.replace(/\D/g, '').length >= 7) return 'phone';
+        return '';
+    }
+
+    function inferFakeSchema(value, depth) {
+        if (depth > 20) return { type: 'string' };
+        if (value === null) return { type: 'null' };
+        if (Array.isArray(value)) {
+            if (!value.length) return { type: 'array', items: { type: 'string' }, minItems: 0, maxItems: 0 };
+            return { type: 'array', items: inferFakeSchema(value[0], depth + 1), minItems: 1, maxItems: 5 };
+        }
+        if (typeof value === 'object') {
+            var properties = {};
+            Object.keys(value).forEach(function (key) { properties[key] = inferFakeSchema(value[key], depth + 1); });
+            return { type: 'object', properties: properties, required: Object.keys(value) };
+        }
+        if (typeof value === 'number') return { type: Number.isInteger(value) ? 'integer' : 'number' };
+        if (typeof value === 'boolean') return { type: 'boolean' };
+        var format = detectFakeStringFormat(value);
+        var schema = { type: 'string' };
+        if (format) schema.format = format;
+        return schema;
+    }
+
+    function looksLikeJsonSchema(value) {
+        if (!fakeIsPlainObject(value)) return false;
+        if (value.$schema || value.$ref || value.properties || value.items || value.enum || ('const' in value) || value.anyOf || value.oneOf || value.allOf || value.$defs || value.definitions) return true;
+        if (!('type' in value)) return false;
+        return Object.keys(value).every(function (key) { return FAKE_SCHEMA_KEYS.indexOf(key) !== -1; });
+    }
+
+    function validateFakeSchemaNode(node, root, path, errors, warnings, depth) {
+        function warn(message) { if (warnings.indexOf(message) === -1) warnings.push(message); }
+        if (depth > 40) { errors.push('Schema is nested too deeply at "' + path + '".'); return; }
+        if (typeof node === 'boolean') return;
+        if (!fakeIsPlainObject(node)) { errors.push('Schema at "' + path + '" must be an object.'); return; }
+        if (typeof node.$ref === 'string') {
+            if (!resolveFakeRef(root, node.$ref)) errors.push('Unresolved $ref "' + node.$ref + '" at "' + path + '".');
+            return;
+        }
+        if (node.type !== undefined) {
+            var types = Array.isArray(node.type) ? node.type : [node.type];
+            types.forEach(function (entry) {
+                if (FAKE_SCHEMA_TYPES.indexOf(entry) === -1) errors.push('Unknown type "' + entry + '" at "' + path + '".');
+            });
+        }
+        if (Array.isArray(node.enum) && !node.enum.length) errors.push('Empty enum at "' + path + '".');
+        if (typeof node.minimum === 'number' && typeof node.maximum === 'number' && node.minimum > node.maximum) errors.push('minimum is greater than maximum at "' + path + '".');
+        if (typeof node.minLength === 'number' && typeof node.maxLength === 'number' && node.minLength > node.maxLength) errors.push('minLength is greater than maxLength at "' + path + '".');
+        if (typeof node.minItems === 'number' && typeof node.maxItems === 'number' && node.minItems > node.maxItems) errors.push('minItems is greater than maxItems at "' + path + '".');
+        if (typeof node.format === 'string' && FAKE_KNOWN_FORMATS.indexOf(node.format) === -1) warn('Unknown format "' + node.format + '" at "' + path + '" will be treated as a plain string.');
+        if (typeof node.pattern === 'string') {
+            var regex = null;
+            try { regex = new RegExp(node.pattern); } catch (e) { errors.push('Invalid pattern at "' + path + '": ' + errorMessage(e)); }
+            if (regex) {
+                var rng = createSeededRandom('fake-pattern-check');
+                var matched = false;
+                for (var attempt = 0; attempt < 20 && !matched; attempt++) {
+                    try {
+                        if (regex.test(fakeStringFromPattern(node.pattern, rng))) matched = true;
+                    } catch (e) { break; }
+                }
+                if (!matched) warn('Pattern at "' + path + '" could not be generated reliably; values may not match it.');
+            }
+        }
+        function recurse(child, childPath) { validateFakeSchemaNode(child, root, childPath, errors, warnings, depth + 1); }
+        if (fakeIsPlainObject(node.properties)) Object.keys(node.properties).forEach(function (key) { recurse(node.properties[key], path + '.' + key); });
+        if (node.items && typeof node.items === 'object') {
+            if (Array.isArray(node.items)) node.items.forEach(function (entry, idx) { recurse(entry, path + '.items[' + idx + ']'); });
+            else recurse(node.items, path + '.items');
+        }
+        if (Array.isArray(node.prefixItems)) node.prefixItems.forEach(function (entry, idx) { recurse(entry, path + '.prefixItems[' + idx + ']'); });
+        ['anyOf', 'oneOf', 'allOf'].forEach(function (key) {
+            if (Array.isArray(node[key])) node[key].forEach(function (entry, idx) { recurse(entry, path + '.' + key + '[' + idx + ']'); });
+        });
+        if (fakeIsPlainObject(node.$defs)) Object.keys(node.$defs).forEach(function (key) { recurse(node.$defs[key], path + '.$defs.' + key); });
+        if (fakeIsPlainObject(node.definitions)) Object.keys(node.definitions).forEach(function (key) { recurse(node.definitions[key], path + '.definitions.' + key); });
+        if (node.additionalProperties && typeof node.additionalProperties === 'object') recurse(node.additionalProperties, path + '.additionalProperties');
+        if (node.not && typeof node.not === 'object') recurse(node.not, path + '.not');
+    }
+
+    function prepareFakeSchema(text) {
+        var raw = String(text || '').trim();
+        if (!raw) return { ok: false, error: 'Paste a JSON Schema or sample JSON to generate matching rows.', warnings: [], schema: null, source: 'schema' };
+        var parsed;
+        try { parsed = JSON.parse(raw); } catch (e) { return { ok: false, error: 'Invalid JSON: ' + errorMessage(e), warnings: [], schema: null, source: 'schema' }; }
+        var schema, source;
+        if (Array.isArray(parsed)) {
+            source = 'sample';
+            schema = parsed.length ? inferFakeSchema(parsed[0], 0) : { type: 'array', items: { type: 'string' }, minItems: 0, maxItems: 0 };
+        } else if (looksLikeJsonSchema(parsed)) {
+            source = 'schema';
+            schema = parsed;
+        } else {
+            source = 'sample';
+            schema = inferFakeSchema(parsed, 0);
+        }
+        var errors = [], warnings = [];
+        validateFakeSchemaNode(schema, schema, '$', errors, warnings, 0);
+        if (errors.length) return { ok: false, error: errors.join('\n'), warnings: warnings, schema: schema, source: source };
+        return { ok: true, error: '', warnings: warnings, schema: schema, source: source };
+    }
+
+    function schemaLeafPaths(schema, root) {
+        var paths = [];
+        var seen = Object.create(null);
+        function add(path) {
+            var key = path || 'value';
+            if (!seen[key]) { seen[key] = true; paths.push(key); }
+        }
+        function walk(node, path, depth) {
+            if (depth > 20 || node === null || typeof node !== 'object') { add(path); return; }
+            if (typeof node.$ref === 'string') {
+                var target = resolveFakeRef(root || schema, node.$ref);
+                if (target) walk(target, path, depth + 1);
+                else add(path);
+                return;
+            }
+            if (Array.isArray(node.oneOf) && node.oneOf.length) { walk(node.oneOf[0], path, depth + 1); return; }
+            if (Array.isArray(node.anyOf) && node.anyOf.length) { walk(node.anyOf[0], path, depth + 1); return; }
+            if (Array.isArray(node.allOf) && node.allOf.length) {
+                var merged = mergeFakeSchemas(node.allOf, { root: root || schema });
+                walk(merged, path, depth + 1);
+                return;
+            }
+            if (fakeIsPlainObject(node.properties) && Object.keys(node.properties).length) {
+                Object.keys(node.properties).forEach(function (key) {
+                    walk(node.properties[key], path ? path + '.' + key : key, depth + 1);
+                });
+                return;
+            }
+            if (node.items && !Array.isArray(node.items)) { walk(node.items, path + '[]', depth + 1); return; }
+            add(path);
+        }
+        walk(schema, '', 0);
+        return paths;
+    }
+
+    function flattenFakeRows(rows) {
+        var fields = [];
+        var seen = Object.create(null);
+        var out = [];
+        function add(flat, path, value) {
+            if (!seen[path]) { seen[path] = true; fields.push(path); }
+            flat[path] = value;
+        }
+        function walk(flat, value, path) {
+            if (Array.isArray(value)) {
+                if (!value.length) { add(flat, path || 'value', ''); return; }
+                var hasObject = value.some(function (entry) { return entry !== null && typeof entry === 'object'; });
+                if (!hasObject) { add(flat, path || 'value', JSON.stringify(value)); return; }
+                value.forEach(function (entry, index) { walk(flat, entry, path ? path + '.' + index : String(index)); });
+                return;
+            }
+            if (fakeIsPlainObject(value)) {
+                var keys = Object.keys(value);
+                if (!keys.length) { add(flat, path || 'value', ''); return; }
+                keys.forEach(function (key) { walk(flat, value[key], path ? path + '.' + key : key); });
+                return;
+            }
+            add(flat, path || 'value', value);
+        }
+        (Array.isArray(rows) ? rows : []).forEach(function (row) {
+            var flat = {};
+            walk(flat, row, '');
+            out.push(flat);
+        });
+        return { rows: out, fields: fields };
+    }
+
+    /* ══════════════════════════════════════════════════════════
+       FAKE TEST DATA GENERATOR — UI
+       ══════════════════════════════════════════════════════════ */
+
+    var FAKE_TABLE = {
+        borderCollapse: 'collapse', minWidth: '100%', fontSize: 11.5,
+        fontFamily: MONO, color: 'var(--text)'
+    };
+    var FAKE_TH = {
+        position: 'sticky', top: 0, zIndex: 1, background: 'var(--bg4)', color: 'var(--text2)',
+        textAlign: 'left', padding: '6px 10px', borderBottom: '1px solid var(--border)',
+        whiteSpace: 'nowrap', fontFamily: 'inherit', fontSize: 10.5,
+        letterSpacing: '.04em', textTransform: 'uppercase'
+    };
+    var FAKE_TD = { padding: '5px 10px', borderBottom: '1px solid var(--border)', whiteSpace: 'nowrap', verticalAlign: 'top' };
+    var FAKE_ROW_PRESETS = ['10', '25', '50', '100', '500', '1000'];
+    var FAKE_PREVIEW_ROWS = 25;
+
+    var FAKE_LOCALE_OPTIONS = [
+        { value: 'en-US', label: 'English (US)' },
+        { value: 'en-GB', label: 'English (UK)' },
+        { value: 'en-IN', label: 'English (IN)' }
+    ];
+    var FAKE_CARD_OPTIONS = [
+        { value: 'any', label: 'Any card' },
+        { value: 'visa', label: 'Visa' },
+        { value: 'mastercard', label: 'Mastercard' },
+        { value: 'amex', label: 'American Express' },
+        { value: 'discover', label: 'Discover' }
+    ];
+    var FAKE_ID_OPTIONS = [
+        { value: 'uuid', label: 'UUID' },
+        { value: 'sequential', label: '1, 2, 3…' }
+    ];
+
+    function defaultFakeFields() {
+        var fields = {};
+        FAKE_FIELD_DEFS.forEach(function (def) { fields[def.key] = FAKE_DEFAULT_FIELDS.indexOf(def.key) !== -1; });
+        return fields;
+    }
+
+    function FakeTestDataGenerator(props) {
+        var Panel = props.Panel;
+        var Icon = props.Icon;
+        var onClose = props.onClose;
+        var useState = window.React.useState;
+        var useMemo = window.React.useMemo;
+
+        var countPair = useDraft('daily_fake_count', '25');
+        var count = countPair[0], setCount = countPair[1];
+        var localePair = useDraft('daily_fake_locale', 'en-US');
+        var locale = localePair[0], setLocale = localePair[1];
+        var brandPair = useDraft('daily_fake_brand', 'any');
+        var brand = brandPair[0], setBrand = brandPair[1];
+        var seedPair = useDraft('daily_fake_seed', 'daily-demo');
+        var seed = seedPair[0], setSeed = seedPair[1];
+        var idTypePair = useDraft('daily_fake_idtype', 'uuid');
+        var idType = idTypePair[0], setIdType = idTypePair[1];
+        var modePair = useDraft('daily_fake_mode', 'fields');
+        var mode = modePair[0], setMode = modePair[1];
+        var schemaPair = useDraft('daily_fake_schema', '');
+        var schemaText = schemaPair[0], setSchemaText = schemaPair[1];
+
+        var fieldsPair = useState(defaultFakeFields);
+        var fields = fieldsPair[0], setFields = fieldsPair[1];
+        var uniquePair = useState(true);
+        var uniqueValues = uniquePair[0], setUniqueValues = uniquePair[1];
+        var prettyPair = useState(true);
+        var prettyJson = prettyPair[0], setPrettyJson = prettyPair[1];
+        var viewPair = useState('table');
+        var view = viewPair[0], setView = viewPair[1];
+        var copiedPair = useCopiedFlag();
+        var copied = copiedPair[0], markCopied = copiedPair[1];
+        var prepared = useMemo(function () {
+            return mode === 'schema'
+                ? prepareFakeSchema(schemaText)
+                : { ok: true, error: '', warnings: [], schema: null, source: 'schema' };
+        }, [mode, schemaText]);
+        var schemaFieldCount = useMemo(function () {
+            return prepared.ok && prepared.schema ? schemaLeafPaths(prepared.schema, prepared.schema).length : 0;
+        }, [prepared]);
+
+        function selectedKeys() {
+            var keys = [];
+            FAKE_FIELD_DEFS.forEach(function (def) { if (fields[def.key]) keys.push(def.key); });
+            return keys;
+        }
+
+        function buildOptions() {
+            return {
+                rowCount: parseInt(count, 10) || 25,
+                locale: locale,
+                cardBrand: brand,
+                fields: selectedKeys(),
+                seed: seed,
+                unique: uniqueValues,
+                idType: idType,
+                pretty: prettyJson,
+                mode: mode === 'schema' ? 'schema' : 'fields',
+                schema: mode === 'schema' ? schemaText : ''
+            };
+        }
+
+        var datasetPair = useState(function () {
+            var options = buildOptions();
+            if (!FAKE_LOCALES[options.locale]) options.locale = 'en-US';
+            var rows = null;
+            var datasetMode = 'fields';
+            var initialSchemaFields = 0;
+            if (options.mode === 'schema') {
+                var prep = prepareFakeSchema(options.schema);
+                if (prep.ok) {
+                    rows = generateFakeDataFromSchema(prep.schema, Object.assign({}, options, { root: prep.schema }));
+                    datasetMode = 'schema';
+                    initialSchemaFields = schemaLeafPaths(prep.schema, prep.schema).length;
+                }
+            }
+            if (!rows) {
+                if (!options.fields.length) options.fields = FAKE_DEFAULT_FIELDS.slice();
+                rows = generateFakeData(options);
+                datasetMode = 'fields';
+            }
+            return {
+                rows: rows,
+                fields: options.fields.slice(),
+                locale: options.locale,
+                seed: options.seed,
+                mode: datasetMode,
+                schemaFields: initialSchemaFields,
+                fingerprint: JSON.stringify(options)
+            };
+        });
+        var dataset = datasetPair[0], setDataset = datasetPair[1];
+
+        var currentOptions = buildOptions();
+        var stale = dataset.fingerprint !== JSON.stringify(currentOptions);
+        var isSchemaDataset = dataset.mode === 'schema';
+        var hasCardField = currentOptions.fields.some(function (key) { return key.indexOf('creditCard') === 0; })
+            || (mode === 'schema' && /credit-?card/i.test(schemaText));
+        var canGenerate = mode === 'schema' ? prepared.ok : currentOptions.fields.length > 0;
+        var errorText = mode === 'schema'
+            ? prepared.error
+            : (currentOptions.fields.length ? '' : 'Select at least one field to generate data.');
+        var warnParts = [];
+        if (hasCardField) warnParts.push('Credit card numbers are Luhn-valid test numbers generated locally for payment-form testing. They are not real cards — never use them for payments.');
+        if (mode === 'schema' && prepared.ok && prepared.warnings.length) warnParts.push(prepared.warnings.slice(0, 3).join(' '));
+        var warnText = warnParts.join(' ');
+        var previewRows = dataset.rows.slice(0, FAKE_PREVIEW_ROWS);
+        var previewFlat = flattenFakeRows(previewRows);
+        var displayFields = isSchemaDataset ? previewFlat.fields : dataset.fields;
+        var displayRows = isSchemaDataset ? previewFlat.rows : previewRows;
+        var rawPreview = view === 'csv'
+            ? (isSchemaDataset ? rowsToCsv(previewFlat.rows, previewFlat.fields) : rowsToCsv(previewRows, dataset.fields))
+            : rowsToJson(previewRows, prettyJson);
+
+        function generate() {
+            var options = buildOptions();
+            if (options.mode === 'schema') {
+                if (!prepared.ok) return;
+                setDataset({
+                    rows: generateFakeDataFromSchema(prepared.schema, Object.assign({}, options, { root: prepared.schema })),
+                    fields: options.fields.slice(),
+                    locale: options.locale,
+                    seed: options.seed,
+                    mode: 'schema',
+                    schemaFields: schemaFieldCount,
+                    fingerprint: JSON.stringify(options)
+                });
+                return;
+            }
+            if (!options.fields.length) return;
+            setDataset({
+                rows: generateFakeData(options),
+                fields: options.fields.slice(),
+                locale: options.locale,
+                seed: options.seed,
+                mode: 'fields',
+                schemaFields: 0,
+                fingerprint: JSON.stringify(options)
+            });
+        }
+
+        function toggleField(key, value) {
+            setFields(function (previous) {
+                var next = Object.assign({}, previous);
+                next[key] = value;
+                return next;
+            });
+        }
+
+        function setAllFields(value) {
+            var next = {};
+            FAKE_FIELD_DEFS.forEach(function (def) { next[def.key] = value; });
+            setFields(next);
+        }
+
+        function exportText(format) {
+            if (!dataset.rows.length) return '';
+            if (format === 'csv') {
+                if (isSchemaDataset) {
+                    var flat = flattenFakeRows(dataset.rows);
+                    return rowsToCsv(flat.rows, flat.fields);
+                }
+                return rowsToCsv(dataset.rows, dataset.fields);
+            }
+            return rowsToJson(dataset.rows, prettyJson);
+        }
+
+        function copyExport() {
+            copyText(exportText(view === 'csv' ? 'csv' : 'json')).then(function (ok) { if (ok) markCopied('Copied'); });
+        }
+
+        var localeLabel = (FAKE_LOCALES[dataset.locale] || {}).label || dataset.locale;
+
+        return h(Panel, {
+            title: 'Fake Test Data Generator', icon: 'Dices', onClose: onClose,
+            initW: 1080, initH: 680, storageKey: 'fakedata'
+        },
+            h('div', { style: TOOLBAR },
+                h('label', { style: LABEL }, 'Mode',
+                    h(Select, {
+                        value: mode === 'schema' ? 'schema' : 'fields', onChange: setMode,
+                        title: 'Field picker, or generate rows matching your own JSON Schema / sample structure',
+                        options: [{ value: 'fields', label: 'Field picker' }, { value: 'schema', label: 'Custom schema' }],
+                        style: { width: 'auto', padding: '4px 8px' }
+                    })
+                ),
+                h('label', { style: LABEL }, 'Rows',
+                    h('input', {
+                        type: 'number', min: 1, max: 10000, value: count,
+                        onChange: function (event) { setCount(event.target.value); },
+                        title: 'Number of rows to generate (1–10000)',
+                        'aria-label': 'Number of rows',
+                        style: Object.assign({}, INPUT, { width: 72, padding: '4px 6px', fontFamily: MONO })
+                    })
+                ),
+                FAKE_ROW_PRESETS.map(function (preset) {
+                    return h(Btn, {
+                        key: preset, Icon: Icon, icon: 'List',
+                        primary: String(count) === preset,
+                        onClick: function () { setCount(preset); },
+                        title: 'Generate ' + preset + ' rows',
+                        style: { padding: '4px 8px' }
+                    }, preset);
+                }),
+                h('label', { style: LABEL }, 'Locale',
+                    h(Select, {
+                        value: locale, onChange: setLocale, title: 'Name, address and phone locale',
+                        options: FAKE_LOCALE_OPTIONS, style: { width: 'auto', padding: '4px 8px' }
+                    })
+                ),
+                h('label', { style: LABEL }, 'Card',
+                    h(Select, {
+                        value: brand, onChange: setBrand, title: 'Credit card brand',
+                        options: FAKE_CARD_OPTIONS, style: { width: 'auto', padding: '4px 8px' }
+                    })
+                ),
+                h('label', { style: LABEL }, 'ID',
+                    h(Select, {
+                        value: idType, onChange: setIdType, title: 'ID style',
+                        options: FAKE_ID_OPTIONS, style: { width: 'auto', padding: '4px 8px' }
+                    })
+                ),
+                h('label', { style: LABEL }, 'Seed',
+                    h('input', {
+                        type: 'text', value: seed,
+                        onChange: function (event) { setSeed(event.target.value); },
+                        placeholder: 'blank = random',
+                        spellCheck: false,
+                        title: 'Same seed + settings = same rows. Leave blank for random data.',
+                        'aria-label': 'Random seed',
+                        style: Object.assign({}, INPUT, { width: 124, padding: '4px 8px', fontFamily: MONO })
+                    })
+                ),
+                h(Btn, {
+                    Icon: Icon, icon: 'RefreshCw', primary: true, onClick: generate,
+                    disabled: !canGenerate, title: 'Generate data with the current settings'
+                }, 'Generate'),
+                h('div', { style: { marginLeft: 'auto', display: 'flex', gap: 5, flexWrap: 'wrap' } },
+                    h(Btn, { Icon: Icon, icon: 'Copy', onClick: copyExport, disabled: !dataset.rows.length, title: 'Copy ' + (view === 'csv' ? 'CSV' : 'JSON') }, copied || 'Copy'),
+                    h(Btn, {
+                        Icon: Icon, icon: 'Download', disabled: !dataset.rows.length,
+                        onClick: function () { downloadText(exportText('csv'), 'fake-test-data.csv', 'text/csv'); },
+                        title: 'Download all rows as CSV'
+                    }, 'CSV'),
+                    h(Btn, {
+                        Icon: Icon, icon: 'Download', disabled: !dataset.rows.length,
+                        onClick: function () { downloadText(exportText('json'), 'fake-test-data.json', 'application/json'); },
+                        title: 'Download all rows as JSON'
+                    }, 'JSON')
+                )
+            ),
+            h(ErrorNote, null, errorText),
+            h(WarnNote, null, warnText),
+            h('div', {
+                style: {
+                    padding: '8px 10px', borderBottom: '1px solid var(--border)', background: 'var(--bg2)',
+                    display: 'flex', flexDirection: 'column', gap: 6, flexShrink: 0
+                }
+            },
+                mode === 'schema'
+                    ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+                        h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+                            h('span', { style: EC_TITLE }, 'Schema'),
+                            h(Btn, { Icon: Icon, icon: 'Sparkles', onClick: function () { setSchemaText(FAKE_SCHEMA_EXAMPLE); }, title: 'Load a sample JSON Schema', style: { padding: '3px 8px' } }, 'Sample schema'),
+                            h(Btn, { Icon: Icon, icon: 'Braces', onClick: function () { setSchemaText(FAKE_SAMPLE_EXAMPLE); }, title: 'Load sample JSON — the schema is inferred from its structure', style: { padding: '3px 8px' } }, 'Sample data'),
+                            h(Btn, { Icon: Icon, icon: 'Trash2', onClick: function () { setSchemaText(''); }, title: 'Clear schema', style: { padding: '3px 8px' } }, 'Clear'),
+                            h('span', { style: { marginLeft: 'auto', fontSize: 11, color: prepared.ok ? 'var(--text3)' : 'var(--red)' } },
+                                prepared.ok
+                                    ? schemaFieldCount + ' fields · ' + (prepared.source === 'schema' ? 'JSON Schema' : 'inferred from sample')
+                                    : 'Invalid schema')
+                        ),
+                        h('textarea', {
+                            value: schemaText,
+                            onChange: function (event) { setSchemaText(event.target.value); },
+                            placeholder: 'Paste a JSON Schema…\n\n{ "type": "object", "properties": { "email": { "type": "string", "format": "email" } } }\n\n…or paste sample JSON (e.g. one record) and Daily infers the same structure.',
+                            spellCheck: false,
+                            'aria-label': 'JSON Schema or sample JSON',
+                            style: {
+                                width: '100%', height: 132, boxSizing: 'border-box', background: 'var(--bg3)',
+                                border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px',
+                                fontSize: 11.5, fontFamily: MONO, color: 'var(--text)', resize: 'vertical', outline: 'none'
+                            }
+                        }),
+                        h('span', { style: EC_MUTED },
+                            'Supports nested objects and arrays, enums, formats (email, uuid, date-time, phone…), numeric bounds, string lengths, patterns and internal $refs. JSON export keeps the exact structure; CSV flattens it with dot paths.')
+                    )
+                    : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+                        h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+                            h('span', { style: EC_TITLE }, 'Fields'),
+                            h(Btn, { Icon: Icon, icon: 'Check', onClick: function () { setAllFields(true); }, title: 'Select every field', style: { padding: '3px 8px' } }, 'All'),
+                            h(Btn, { Icon: Icon, icon: 'RotateCcw', onClick: function () { setFields(defaultFakeFields()); }, title: 'Restore the default fields', style: { padding: '3px 8px' } }, 'Default'),
+                            h(Btn, { Icon: Icon, icon: 'X', onClick: function () { setAllFields(false); }, title: 'Select no fields', style: { padding: '3px 8px' } }, 'None'),
+                            h('span', { style: { marginLeft: 'auto', fontSize: 11, color: 'var(--text3)' } },
+                                currentOptions.fields.length + ' of ' + FAKE_FIELD_DEFS.length + ' fields')
+                        ),
+                        FAKE_FIELD_GROUPS.map(function (group) {
+                            return h('div', {
+                                key: group,
+                                style: { display: 'flex', alignItems: 'center', gap: '4px 12px', flexWrap: 'wrap' }
+                            },
+                                h('span', {
+                                    style: {
+                                        fontSize: 10, color: 'var(--text3)', minWidth: 132,
+                                        textTransform: 'uppercase', letterSpacing: '.05em'
+                                    }
+                                }, group),
+                                FAKE_FIELD_DEFS.filter(function (def) { return def.group === group; }).map(function (def) {
+                                    return h(Check, {
+                                        key: def.key, checked: !!fields[def.key],
+                                        onChange: function (value) { toggleField(def.key, value); }
+                                    }, def.label);
+                                })
+                            );
+                        })
+                    ),
+                h('div', { style: { display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' } },
+                    h(Check, { checked: uniqueValues, onChange: setUniqueValues }, 'Unique emails & usernames'),
+                    h(Check, { checked: prettyJson, onChange: setPrettyJson }, 'Pretty-print JSON'),
+                    stale
+                        ? h('span', { style: { color: 'var(--amber)', fontSize: 11 } }, 'Settings changed — press Generate to refresh.')
+                        : h('span', { style: EC_MUTED }, 'Same seed + settings = same rows. Clear the seed for random data.')
+                )
+            ),
+            h(Pane, {
+                title: 'Preview',
+                meta: 'Showing ' + previewRows.length + ' of ' + dataset.rows.length + ' rows · export includes all',
+                border: false
+            },
+                h('div', { style: Object.assign({}, PANE_HDR, { minHeight: 32 }) },
+                    h('span', { style: { color: 'var(--text3)' } }, 'Format'),
+                    h(Btn, { Icon: Icon, icon: 'Table', primary: view === 'table', onClick: function () { setView('table'); }, title: 'Table preview', style: { padding: '3px 8px' } }, 'Table'),
+                    h(Btn, { Icon: Icon, icon: 'Braces', primary: view === 'json', onClick: function () { setView('json'); }, title: 'JSON preview', style: { padding: '3px 8px' } }, 'JSON'),
+                    h(Btn, { Icon: Icon, icon: 'FileText', primary: view === 'csv', onClick: function () { setView('csv'); }, title: 'CSV preview', style: { padding: '3px 8px' } }, 'CSV')
+                ),
+                view === 'table'
+                    ? h('div', { style: { flex: 1, minHeight: 0, overflow: 'auto' }, tabIndex: 0, 'aria-label': 'Generated data preview table' },
+                        h('table', { style: FAKE_TABLE },
+                            h('thead', null,
+                                h('tr', null, displayFields.map(function (key) {
+                                    return h('th', { key: key, style: FAKE_TH }, isSchemaDataset ? key : fakeFieldLabel(key));
+                                }))
+                            ),
+                            h('tbody', null, displayRows.map(function (row, rowIndex) {
+                                return h('tr', { key: rowIndex },
+                                    displayFields.map(function (key) {
+                                        return h('td', { key: key, style: FAKE_TD }, String(row[key] === null || row[key] === undefined ? '' : row[key]));
+                                    }));
+                            }))
+                        )
+                    )
+                    : h('pre', { style: PRE, tabIndex: 0 }, rawPreview)
+            ),
+            h(Stats, null,
+                h('span', null, 'Rows: ', h('b', { style: { color: 'var(--text2)' } }, dataset.rows.length)),
+                isSchemaDataset
+                    ? h('span', null, 'Schema fields: ', h('b', { style: { color: 'var(--text2)' } }, dataset.schemaFields || schemaFieldCount))
+                    : h('span', null, 'Columns: ', h('b', { style: { color: 'var(--text2)' } }, dataset.fields.length)),
+                h('span', null, 'Locale: ', h('b', { style: { color: 'var(--text2)' } }, localeLabel)),
+                h('span', null, 'Seed: ', h('b', { style: { color: 'var(--text2)', fontFamily: MONO } }, String(dataset.seed || '').trim() ? dataset.seed : 'random')),
+                h('span', { style: { marginLeft: 'auto' } }, 'Generated locally · fake test data only')
+            )
+        );
+    }
+
+    /* ══════════════════════════════════════════════════════════
        PUBLIC API
        ══════════════════════════════════════════════════════════ */
 
@@ -4110,6 +5934,7 @@
         SqlFormatter: SqlFormatter,
         ApiTester: ApiTester,
         EncodingSecurity: EncodingSecurity,
+        FakeTestDataGenerator: FakeTestDataGenerator,
         XmlTree: XmlTree,
         JsonTree: JsonTree,
         /* Pure helpers are exported for reuse and testing. */
@@ -4159,7 +5984,25 @@
             tokenizeYamlLine: tokenizeYamlLine,
             tokenizeSql: tokenizeSql,
             prettyPayload: prettyPayload,
-            formatBytes: formatBytes
+            formatBytes: formatBytes,
+            createSeededRandom: createSeededRandom,
+            generateFakeData: generateFakeData,
+            normalizeFakeOptions: normalizeFakeOptions,
+            rowsToCsv: rowsToCsv,
+            rowsToJson: rowsToJson,
+            generateTestCreditCard: generateTestCreditCard,
+            luhnCheckDigit: luhnCheckDigit,
+            isLuhnValid: isLuhnValid,
+            fakeFieldDefs: FAKE_FIELD_DEFS,
+            fakeDefaultFields: FAKE_DEFAULT_FIELDS,
+            prepareFakeSchema: prepareFakeSchema,
+            generateFakeDataFromSchema: generateFakeDataFromSchema,
+            inferFakeSchema: inferFakeSchema,
+            flattenFakeRows: flattenFakeRows,
+            schemaLeafPaths: schemaLeafPaths,
+            fakeStringFromPattern: fakeStringFromPattern,
+            fakeHintForName: fakeHintForName,
+            resolveFakeRef: resolveFakeRef
         }
     };
 })();

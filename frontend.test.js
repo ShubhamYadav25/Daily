@@ -265,7 +265,7 @@ function harness(overrides = {}) {
         showPdf: false, showImage: false,
         showJson: false, showCalendar: false, showOcr: false, showDiff: false,
         showXml: false, showYaml: false, showRegex: false, showSql: false, showApi: false,
-        showCase: false, showFileSharing: false, showEncoding: false, showColor: false, showTypography: false, showLayout: false, showEffects: false, showAssets: false,
+        showCase: false, showFileSharing: false, showEncoding: false, showFakeData: false, showColor: false, showTypography: false, showLayout: false, showEffects: false, showAssets: false,
         openFeatureCategory: null, mobileFeatureMenuOpen: false,
         showSyncModal: false, showConflicts: false,
         commitRef: { current: null },
@@ -326,7 +326,7 @@ test('letter shortcuts are case-insensitive and cover every registered feature',
 test('typing, modal editing, tour, composition, repeats and browser shortcuts do not launch features', () => {
     for (const overrides of [{ showTour: true }, { openCard: {} }, { quickMove: {} }, { showEditor: true },
         { showCalendar: true }, { showDraw: true }, { showSyncModal: true }, { showShortcuts: true },
-        { showPdf: true }, { showImage: true }, { showColor: true }, { showTypography: true }, { showLayout: true }, { showEffects: true }, { showAssets: true }]) {
+        { showPdf: true }, { showImage: true }, { showFakeData: true }, { showColor: true }, { showTypography: true }, { showLayout: true }, { showEffects: true }, { showAssets: true }]) {
         const h = harness(overrides);
         h.press('n');
         assert.deepEqual(h.calls, []);
@@ -919,10 +919,12 @@ test('feature launcher categorizes every registered feature in a scrollable drop
     const categorized = context.categories.flatMap(group => group.ids);
     assert.equal(new Set(categorized).size, categorized.length);
     assert.deepEqual([...categorized].sort(), [...context.featureIds].sort());
-    assert.equal(JSON.stringify(context.categories.map(group => group.label)), JSON.stringify(['Developer', 'Team', 'Design', 'Tool']));
-    assert.equal(JSON.stringify(context.categories[0].ids), JSON.stringify(['diff', 'base64', 'ocr', 'diagrams', 'files', 'json', 'xml', 'yaml', 'regex', 'case', 'sql', 'api', 'encoding']));
-    assert.equal(JSON.stringify(context.categories[1].ids), JSON.stringify(['collaborate', 'drawing', 'ai', 'calendar', 'sync']));
-    assert.equal(JSON.stringify(context.categories[2].ids), JSON.stringify(['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets']));
+    assert.equal(JSON.stringify(context.categories.map(group => group.label)), JSON.stringify(['Project Management', 'Developer', 'Team', 'Design', 'Tool']));
+    assert.equal(JSON.stringify(context.categories[0].ids), JSON.stringify(['card', 'column', 'search']));
+    assert.equal(JSON.stringify(context.categories[1].ids), JSON.stringify(['diff', 'base64', 'ocr', 'diagrams', 'files', 'json', 'xml', 'yaml', 'regex', 'case', 'sql', 'api', 'encoding', 'fakedata']));
+    assert.equal(JSON.stringify(context.categories[2].ids), JSON.stringify(['collaborate', 'drawing', 'ai', 'calendar', 'sync']));
+    assert.equal(JSON.stringify(context.categories[3].ids), JSON.stringify(['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets']));
+    assert.equal(JSON.stringify(context.categories[4].ids), JSON.stringify(['scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts']));
     assert.ok(source.includes('className="feature-launcher"'));
     assert.ok(source.includes('className="feature-launcher-scroll"'));
     assert.ok(source.includes('overflow-y: auto'));
@@ -934,6 +936,21 @@ test('feature launcher categorizes every registered feature in a scrollable drop
     assert.ok(source.includes('renderMobileFeatureCategoryMenu'));
     assert.ok(source.includes('@media(max-width:640px)'));
     assert.ok(source.includes('flex-wrap: wrap;'));
+});
+
+test('home is the initial view, the board lives under Project Management, and one feature fills the main area', () => {
+    assert.ok(source.includes("const [baseView, setBaseView] = useState('home')"));
+    assert.ok(source.includes('className="app-main"'));
+    assert.ok(source.includes("activeView === 'board' ? '' : ' is-hidden'"));
+    assert.ok(source.includes("(showImage || mountedViews.has('image'))"));
+    assert.ok(source.includes("board: () => setBaseView('board')"));
+    assert.ok(source.includes("label: 'Project Management'"));
+    assert.ok(source.includes('fp fp-inline'));
+    assert.ok(source.includes('function goHome()'));
+    assert.ok(source.includes('function goBoard()'));
+    assert.ok(source.includes('data-tour="home"'));
+    assert.ok(source.includes('className="brand-home"'));
+    assert.ok(source.includes('aria-label="Daily home"'));
 });
 
 function scratchBackupHarness() {
@@ -1003,4 +1020,23 @@ test('failed final commit rolls back original data and never silently acknowledg
     }
     const invalid = finalBoardHarness();
     assert.throws(() => invalid.save({ broken: {} }), /Invalid final board/);
+});
+
+test('calm home asks location once, shows no quote-source credit, and rotates a daily moment', () => {
+    assert.ok(source.includes('daily_home_geo_decided'));
+    assert.ok(source.includes("localStorage.setItem('daily_home_geo_decided', 'denied')"));
+    assert.ok(source.includes("navigator.permissions.query({ name: 'geolocation' })"));
+    assert.ok(source.includes('daily_home_coords'));
+    assert.ok(!source.includes('Quote via'));
+    assert.ok(source.includes('homeVisitStreak'));
+    assert.ok(source.includes('daily_home_tool_counts'));
+    assert.ok(source.includes('What should we call you?'));
+    assert.ok(source.includes('wxg-rain-heavy'));
+    assert.ok(source.includes('wxg-thunder'));
+    assert.ok(source.includes('homeBreath'));
+    assert.ok(source.includes('HOME_CUSTOM_QUOTES'));
+    assert.ok(source.includes('homeWeatherSlot'));
+    assert.ok(source.includes('daily_home_weather_cache'));
+    assert.ok(source.includes('daily_home_weather_attempt'));
+    assert.ok(source.includes("[[22, 'night'], [19, 'evening'], [14, 'afternoon'], [9, 'morning']]"));
 });

@@ -292,4 +292,296 @@ test('timestamp parsing accepts seconds, milliseconds and ISO dates', () => {
     assert.match(h.formatDateTime(1765000000000, 'Asia/Tokyo'), /2025|2026/);
 });
 
+test('fake data generation is reproducible per seed and projects fields in canonical order', () => {
+    const h = helpers();
+    const options = {
+        seed: 'daily-demo', rowCount: 12, locale: 'en-US',
+        fields: ['email', 'firstName', 'creditCardNumber', 'city'],
+        now: Date.parse('2026-12-08T00:00:00Z')
+    };
+    const first = h.generateFakeData(options);
+    const second = h.generateFakeData(options);
+    assert.deepEqual(first, second);
+    assert.equal(first.length, 12);
+    assert.deepEqual(Object.keys(first[0]), ['firstName', 'email', 'city', 'creditCardNumber']);
+    for (const row of first) {
+        assert.ok(row.firstName.length > 0);
+        assert.match(row.email, /^[a-z0-9._]+@example\.(com|net|org)$|^[a-z0-9._]+@mail\.example\.com$|^[a-z0-9._]+@inbox\.example\.net$/);
+        assert.ok(row.city.length > 0);
+        assert.equal(h.isLuhnValid(row.creditCardNumber), true);
+    }
+    const otherSeed = h.generateFakeData({ ...options, seed: 'different-seed' });
+    assert.notDeepEqual(otherSeed, first);
+});
+
+test('fake data defaults include names, addresses and test cards with unique emails', () => {
+    const h = helpers();
+    const rows = h.generateFakeData({
+        seed: 'bulk', rowCount: 200, now: Date.parse('2026-12-08T00:00:00Z'),
+        fields: [...h.fakeDefaultFields, 'website', 'creditCardCvv']
+    });
+    assert.equal(rows.length, 200);
+    assert.equal(new Set(rows.map(row => row.email)).size, 200);
+    assert.equal(new Set(rows.map(row => row.username)).size, 200);
+    for (const row of rows) {
+        assert.match(row.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+        assert.equal(row.country, 'United States');
+        assert.match(row.postalCode, /^\d{5}$/);
+        assert.match(row.phone, /^\+1 \(\d{3}\) \d{3}-\d{4}$/);
+        assert.match(row.dateOfBirth, /^\d{4}-\d{2}-\d{2}$/);
+        assert.ok(row.age >= 18 && row.age <= 80, `age ${row.age}`);
+        assert.match(row.website, /^https:\/\/www\.[a-z0-9]+\.example$/);
+        assert.equal(h.isLuhnValid(row.creditCardNumber), true);
+        assert.match(row.creditCardExpiry, /^(0[1-9]|1[0-2])\/\d{2}$/);
+        assert.equal(row.creditCardCvv.length, row.creditCardType === 'American Express' ? 4 : 3);
+    }
+});
+
+test('fake credit cards honour brand prefixes and lengths and pass Luhn', () => {
+    const h = helpers();
+    const byBrand = {
+        visa: row => row.creditCardNumber.startsWith('4') && row.creditCardNumber.length === 16,
+        mastercard: row => /^5[1-5]\d{14}$/.test(row.creditCardNumber),
+        amex: row => /^3[47]\d{13}$/.test(row.creditCardNumber) && row.creditCardCvv.length === 4,
+        discover: row => row.creditCardNumber.startsWith('6011') && row.creditCardNumber.length === 16
+    };
+    for (const [brand, check] of Object.entries(byBrand)) {
+        const rows = h.generateFakeData({
+            seed: `brand-${brand}`, rowCount: 25, cardBrand: brand,
+            fields: ['creditCardNumber', 'creditCardType', 'creditCardExpiry', 'creditCardCvv'],
+            now: Date.parse('2026-12-08T00:00:00Z')
+        });
+        for (const row of rows) {
+            assert.ok(check(row), `${brand}: ${row.creditCardNumber}`);
+            assert.equal(h.isLuhnValid(row.creditCardNumber), true);
+        }
+    }
+    const card = h.generateTestCreditCard(h.createSeededRandom('card-seed'), 'visa', 2026);
+    assert.equal(card.number.length, 16);
+    assert.equal(h.isLuhnValid(card.number), true);
+    assert.equal(h.isLuhnValid('4111111111111111'), true);
+    assert.equal(h.isLuhnValid('4111111111111112'), false);
+    assert.equal(h.luhnCheckDigit('411111111111111'), '1');
+});
+
+test('fake data locales keep country, postal code and phone formats coherent', () => {
+    const h = helpers();
+    const now = Date.parse('2026-12-08T00:00:00Z');
+    const gb = h.generateFakeData({ seed: 'gb', rowCount: 30, locale: 'en-GB', fields: ['country', 'postalCode', 'phone', 'city'], now });
+    for (const row of gb) {
+        assert.equal(row.country, 'United Kingdom');
+        assert.match(row.postalCode, /^[A-Z]{1,2}\d[A-Z0-9]? \d[A-Z]{2}$/);
+        assert.match(row.phone, /^\+44 7\d{3} \d{3} \d{3}$/);
+    }
+    const india = h.generateFakeData({ seed: 'in', rowCount: 30, locale: 'en-IN', fields: ['country', 'postalCode', 'phone'], now });
+    for (const row of india) {
+        assert.equal(row.country, 'India');
+        assert.match(row.postalCode, /^\d{6}$/);
+        assert.match(row.phone, /^\+91 [6-9]\d{4} \d{5}$/);
+    }
+});
+
+test('fake data CSV and JSON serializers escape cells and round-trip rows', () => {
+    const h = helpers();
+    const rows = [
+        { firstName: 'Ada, "A"', email: 'ada@example.com', age: 36 },
+        { firstName: 'Grace', email: 'grace@example.com', age: null }
+    ];
+    assert.equal(
+        h.rowsToCsv(rows, ['firstName', 'email', 'age']),
+        'firstName,email,age\n"Ada, ""A""",ada@example.com,36\nGrace,grace@example.com,'
+    );
+    assert.deepEqual(JSON.parse(h.rowsToJson(rows, true)), [
+        { firstName: 'Ada, "A"', email: 'ada@example.com', age: 36 },
+        { firstName: 'Grace', email: 'grace@example.com', age: null }
+    ]);
+    assert.equal(h.rowsToJson(rows, false), JSON.stringify(rows));
+
+    const generated = h.generateFakeData({ seed: 'serial', rowCount: 3, fields: ['firstName', 'email'] });
+    assert.equal(h.rowsToCsv(generated).split('\n').length, 4);
+    assert.equal(JSON.parse(h.rowsToJson(generated)).length, 3);
+});
+
+test('fake data clamps row counts and supports sequential ids', () => {
+    const h = helpers();
+    assert.equal(h.generateFakeData({ seed: 'x', rowCount: 0, fields: ['id'] }).length, 1);
+    assert.equal(h.generateFakeData({ seed: 'x', rowCount: -4, fields: ['id'] }).length, 1);
+    const sequential = h.generateFakeData({ seed: 'x', rowCount: 3, fields: ['id'], idType: 'sequential' });
+    assert.equal(JSON.stringify(sequential.map(row => row.id)), JSON.stringify(['1', '2', '3']));
+    const normalized = h.normalizeFakeOptions({ rowCount: 999999, fields: ['nope'] });
+    assert.equal(normalized.rowCount, 10000);
+    assert.ok(normalized.fields.length > 0);
+});
+
+test('schema-driven fake data preserves nested structure, bounds, enums and patterns', () => {
+    const h = helpers();
+    const schema = {
+        type: 'object',
+        required: ['id', 'firstName', 'lastName', 'email', 'age', 'address', 'tags', 'code'],
+        properties: {
+            id: { type: 'integer', minimum: 1 },
+            firstName: { type: 'string', minLength: 2, maxLength: 20 },
+            lastName: { type: 'string' },
+            email: { type: 'string', format: 'email' },
+            age: { type: 'integer', minimum: 18, maximum: 80 },
+            address: {
+                type: 'object',
+                properties: {
+                    street: { type: 'string' },
+                    city: { type: 'string' },
+                    postalCode: { type: 'string' },
+                    country: { type: 'string', enum: ['United States', 'United Kingdom', 'India'] }
+                }
+            },
+            tags: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', enum: ['alpha', 'beta', 'urgent'] } },
+            code: { type: 'string', pattern: '^[A-Z]{2}[0-9]{4}$' },
+            active: { type: 'boolean' }
+        }
+    };
+    const prepared = h.prepareFakeSchema(JSON.stringify(schema));
+    assert.equal(prepared.ok, true, prepared.error);
+    assert.equal(prepared.source, 'schema');
+    const options = { seed: 'schema-demo', rowCount: 25, now: Date.parse('2026-12-08T00:00:00Z'), root: prepared.schema };
+    const rows = h.generateFakeDataFromSchema(prepared.schema, options);
+    const again = h.generateFakeDataFromSchema(prepared.schema, options);
+    assert.equal(JSON.stringify(rows), JSON.stringify(again));
+    assert.equal(rows.length, 25);
+    for (const row of rows) {
+        assert.equal(JSON.stringify(Object.keys(row)), JSON.stringify(['id', 'firstName', 'lastName', 'email', 'age', 'address', 'tags', 'code', 'active']));
+        assert.equal(JSON.stringify(Object.keys(row.address)), JSON.stringify(['street', 'city', 'postalCode', 'country']));
+        assert.ok(['United States', 'United Kingdom', 'India'].includes(row.address.country));
+        assert.match(row.address.street, /^\d+ .+ (Street|Avenue|Road|Lane|Drive|Boulevard|Court|Place|Way|Trail)$/);
+        assert.ok(Number.isInteger(row.age) && row.age >= 18 && row.age <= 80);
+        assert.match(row.email, /^[^\s@]+@[^\s@]+\.[^\s@]+$/);
+        assert.ok(row.email.toLowerCase().includes(row.lastName.toLowerCase()), `${row.email} should match ${row.lastName}`);
+        assert.ok(Array.isArray(row.tags) && row.tags.length >= 1 && row.tags.length <= 3);
+        assert.ok(row.tags.every(tag => ['alpha', 'beta', 'urgent'].includes(tag)));
+        assert.match(row.code, /^[A-Z]{2}[0-9]{4}$/);
+        assert.equal(typeof row.active, 'boolean');
+    }
+    assert.equal(JSON.stringify(rows.map(row => row.id)), JSON.stringify(Array.from({ length: 25 }, (_, i) => i + 1)));
+    assert.equal(h.schemaLeafPaths(prepared.schema, prepared.schema).length, 12);
+});
+
+test('sample JSON is inferred into a schema generating the same structure', () => {
+    const h = helpers();
+    const sample = {
+        id: 7,
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        email: 'ada@example.com',
+        age: 36,
+        address: { city: 'London', country: 'United Kingdom' },
+        tags: ['math', 'code'],
+        active: true,
+        score: 9.5
+    };
+    const prepared = h.prepareFakeSchema(JSON.stringify(sample));
+    assert.equal(prepared.ok, true, prepared.error);
+    assert.equal(prepared.source, 'sample');
+    const rows = h.generateFakeDataFromSchema(prepared.schema, {
+        seed: 'from-sample', rowCount: 3, now: Date.parse('2026-12-08T00:00:00Z'), root: prepared.schema
+    });
+    assert.equal(JSON.stringify(rows.map(row => row.id)), JSON.stringify([1, 2, 3]));
+    for (const row of rows) {
+        assert.equal(JSON.stringify(Object.keys(row)), JSON.stringify(Object.keys(sample)));
+        assert.equal(typeof row.address, 'object');
+        assert.equal(JSON.stringify(Object.keys(row.address)), JSON.stringify(['city', 'country']));
+        assert.ok(Array.isArray(row.tags) && row.tags.length >= 1 && row.tags.length <= 5);
+        assert.ok(row.tags.every(tag => typeof tag === 'string'));
+        assert.equal(typeof row.active, 'boolean');
+        assert.equal(typeof row.score, 'number');
+        assert.match(row.email, /^[^\s@]+@[^\s@]+\.[^\s@]+$/);
+        assert.ok(row.age >= 18 && row.age <= 80);
+    }
+});
+
+test('schema $refs, oneOf branches and defaults generate coherently', () => {
+    const h = helpers();
+    const schema = {
+        type: 'object',
+        definitions: {
+            address: {
+                type: 'object',
+                properties: {
+                    city: { type: 'string' },
+                    country: { type: 'string', enum: ['United States', 'India'] }
+                }
+            }
+        },
+        properties: {
+            address: { $ref: '#/definitions/address' },
+            profile: { oneOf: [{ type: 'string', format: 'uuid' }, { type: 'integer', minimum: 5, maximum: 9 }] },
+            tier: { enum: ['free', 'pro'] },
+            note: { default: 'sample-note' }
+        }
+    };
+    const prepared = h.prepareFakeSchema(JSON.stringify(schema));
+    assert.equal(prepared.ok, true, prepared.error);
+    const rows = h.generateFakeDataFromSchema(prepared.schema, {
+        seed: 'refs', rowCount: 20, now: Date.parse('2026-12-08T00:00:00Z'), root: prepared.schema
+    });
+    for (const row of rows) {
+        assert.equal(typeof row.address.city, 'string');
+        assert.ok(['United States', 'India'].includes(row.address.country));
+        assert.ok(['free', 'pro'].includes(row.tier));
+        assert.ok(
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.profile)
+            || (Number.isInteger(row.profile) && row.profile >= 5 && row.profile <= 9),
+            `profile ${row.profile}`
+        );
+    }
+});
+
+test('schema preparation reports invalid JSON, bad refs and contradictory bounds', () => {
+    const h = helpers();
+    const badJson = h.prepareFakeSchema('{not json');
+    assert.equal(badJson.ok, false);
+    assert.match(badJson.error, /Invalid JSON/);
+
+    const badRef = h.prepareFakeSchema(JSON.stringify({ type: 'object', properties: { x: { $ref: '#/definitions/missing' } } }));
+    assert.equal(badRef.ok, false);
+    assert.match(badRef.error, /Unresolved \$ref/);
+
+    const badBounds = h.prepareFakeSchema(JSON.stringify({ type: 'integer', minimum: 10, maximum: 2 }));
+    assert.equal(badBounds.ok, false);
+    assert.match(badBounds.error, /minimum is greater than maximum/);
+
+    const empty = h.prepareFakeSchema('   ');
+    assert.equal(empty.ok, false);
+    assert.match(empty.error, /Paste a JSON Schema/);
+});
+
+test('pattern generator builds matching strings for common schema patterns', () => {
+    const h = helpers();
+    const cases = [
+        ['^[A-Z]{2}[0-9]{4}$', /^[A-Z]{2}[0-9]{4}$/],
+        ['^(AB|CD)-\\d{3}$', /^(AB|CD)-\d{3}$/],
+        ['^\\+1 \\(\\d{3}\\) \\d{3}-\\d{4}$', /^\+1 \(\d{3}\) \d{3}-\d{4}$/],
+        ['^[a-z]+@[a-z]+\\.[a-z]{2,4}$', /^[a-z]+@[a-z]+\.[a-z]{2,4}$/],
+        ['^SKU-[0-9]{6}$', /^SKU-[0-9]{6}$/]
+    ];
+    for (const [pattern, expected] of cases) {
+        const rng = h.createSeededRandom('pattern-' + pattern);
+        for (let attempt = 0; attempt < 15; attempt++) {
+            assert.match(h.fakeStringFromPattern(pattern, rng), expected, pattern);
+        }
+    }
+});
+
+test('flattenFakeRows expands nested schema rows into stable CSV columns', () => {
+    const h = helpers();
+    const rows = [
+        { id: 1, address: { city: 'Leeds', country: 'United Kingdom' }, tags: ['a', 'b'], orders: [{ total: 10 }, { total: 20 }] },
+        { id: 2, address: { city: 'York', country: 'United Kingdom' }, tags: [], orders: [{ total: 5 }] }
+    ];
+    const flat = h.flattenFakeRows(rows);
+    assert.equal(JSON.stringify(flat.fields), JSON.stringify(['id', 'address.city', 'address.country', 'tags', 'orders.0.total', 'orders.1.total']));
+    assert.equal(flat.rows[0].tags, '["a","b"]');
+    assert.equal(flat.rows[1]['orders.1.total'], undefined);
+    const csv = h.rowsToCsv(flat.rows, flat.fields);
+    assert.match(csv.split('\n')[0], /^id,address\.city,address\.country,tags,orders\.0\.total,orders\.1\.total$/);
+    assert.equal(csv.split('\n').length, 3);
+});
+
 

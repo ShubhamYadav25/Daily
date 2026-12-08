@@ -180,15 +180,17 @@ test('image tool is wired to menu, header, shortcut, tour and close handling', (
     for (const expected of ['src="./image-editor.js?v=', 'href="./image-editor.css?v=', "id: 'image', key: 'z'",
         'const [showImage, setShowImage]', '|| showImage ||', 'setShowImage(false);',
         'image: () => setShowImage(true)', 'label: \'Image Editor\'', 'label: \'Image Editor\', action:',
-        '{showImage && <window.DailyImageEditor']) assert.ok(source.includes(expected), expected);
+        "(showImage || mountedViews.has('image'))", '<window.DailyImageEditor']) assert.ok(source.includes(expected), expected);
 });
 
-test('floating panel keeps canvas children mounted across responsive layouts', () => {
+test('inline panel keeps canvas children mounted across responsive layouts', () => {
     const source = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
     const start = source.indexOf('function FloatingPanel(');
     const panel = source.slice(start, source.indexOf('\n        function ', start + 1));
-    assert.equal((panel.match(/key="content" className="fp-content"/g) || []).length, 2);
-    assert.equal((panel.match(/key="header" className="fp-hdr"/g) || []).length, 2);
+    assert.equal((panel.match(/key="content" className="fp-content"/g) || []).length, 1);
+    assert.equal((panel.match(/key="header" className="fp-hdr/g) || []).length, 1);
+    assert.ok(!panel.includes('fp-title'), 'feature panels render without a name header');
+    assert.ok(panel.includes('fp fp-inline'));
 });
 
 test('numeric controls step by exactly one and respect their bounds', () => {

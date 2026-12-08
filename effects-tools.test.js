@@ -301,7 +301,7 @@ test('visual effects are wired into the Design header section', () => {
         "ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets']",
         'const [showEffects, setShowEffects]', 'effects: () => setShowEffects(true)',
         'showLayout || showEffects', 'setShowEffects(false);',
-        '{showEffects && <window.DailyEffectsTools.VisualEffects',
+        "(showEffects || mountedViews.has('effects'))", '<window.DailyEffectsTools.VisualEffects',
         "label: 'Visual Effects', action: () => setShowEffects(true)"
     ]) assert.ok(index.includes(expected), expected);
 

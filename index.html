@@ -37,7 +37,7 @@
 
             var STYLES = [
                 { id: 'katex-css', url: 'https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css' },
-                { id: 'gfonts-css', url: 'https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;1,400&family=DM+Mono:wght@400;500&display=swap' }
+                { id: 'gfonts-css', url: 'https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;1,400&family=DM+Mono:wght@400;500&family=Inter:ital,wght@0,400;0,500;0,600;1,400&display=swap' }
             ];
 
             var SCRIPTS = [
@@ -4346,6 +4346,379 @@
                 padding: 8px;
             }
         }
+
+        /* ══════════════════════════════════════════════════════
+           APP SHELL — one feature fills the main area at a time.
+           Home (empty) and the Kanban board are views like any
+           feature; small tasks (card edit, sync setup, confirms,
+           toasts, alerts) stay overlays on top of the main area.
+           ══════════════════════════════════════════════════════ */
+        .app-main {
+            flex: 1;
+            min-height: 0;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+        }
+
+        .feature-view-host {
+            flex: 1;
+            min-height: 0;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .feature-view-host.is-hidden {
+            display: none !important;
+        }
+
+        /* FloatingPanel, inline: fills the main area instead of
+           floating over it — same width on desktop, tablet, phone. */
+        .fp.fp-inline {
+            position: relative;
+            left: auto !important;
+            top: auto !important;
+            width: 100% !important;
+            flex: 1 1 auto;
+            height: auto;
+            min-width: 0;
+            min-height: 0;
+            border: none;
+            border-radius: 0;
+            box-shadow: none;
+            /* Inline panels must not paint over the app header: the old
+               floating .fp z-index (300) sat above the header (z 20) and
+               its dropdowns. z-auto keeps the panel below the header
+               while modal overlays (z 200+) still layer above both. */
+            z-index: auto;
+        }
+
+        .fp.fp-inline .fp-hdr {
+            cursor: default;
+        }
+
+        /* Slim action strip only: no component name/icon header. Extra
+           header icons (e.g. Scratch Pad controls) sit at the left,
+           the close × at the right. */
+        .fp-actionbar {
+            padding: 5px 8px;
+            min-height: 34px;
+            border-bottom: 1px solid var(--border);
+            background: var(--bg2);
+        }
+
+        .fp-actionbar button {
+            min-width: 28px;
+            min-height: 28px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .feature-view-host #scratch-fp {
+            flex: 1;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .feature-view-host .ai-panel {
+            position: relative;
+            top: auto;
+            right: auto;
+            bottom: auto;
+            width: 100%;
+            max-width: none;
+            border-left: none;
+            flex: 1;
+            min-height: 0;
+            animation: none;
+            z-index: auto;
+        }
+
+        .feature-view-host .draw-panel-overlay {
+            position: relative;
+            inset: auto;
+            flex: 1;
+            min-height: 0;
+            z-index: auto;
+        }
+
+        /* ── Empty home ── */
+        .home-screen {
+            flex: 1;
+            min-height: 0;
+        }
+
+        /* ── Calm home (greeting · quote · weather sky · today · top tools) ── */
+        .home-calm {
+            position: relative;
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'Inter', 'DM Sans', system-ui, sans-serif;
+        }
+        .home-sky { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+        .home-sky-gradient { position: absolute; inset: 0; transition: background 1.2s ease; }
+        .wxg-clear-day { background: linear-gradient(180deg, rgba(59,130,246,.17), rgba(59,130,246,.05) 42%, transparent 70%); }
+        .wxg-mostly-day, .wxg-partly-day { background: linear-gradient(180deg, rgba(96,165,250,.13), transparent 62%); }
+        .wxg-sunset { background: radial-gradient(720px 330px at 80% -40px, rgba(251,146,60,.28), transparent 62%), linear-gradient(180deg, rgba(167,139,250,.17), transparent 58%); }
+        .wxg-clear-night, .wxg-mostly-night, .wxg-partly-night { background: linear-gradient(180deg, rgba(67,56,202,.22), rgba(56,189,248,.05) 45%, transparent 68%); }
+        .wxg-cloudy { background: linear-gradient(180deg, rgba(100,116,139,.17), transparent 62%); }
+        .wxg-fog { background: linear-gradient(180deg, rgba(148,163,184,.22), transparent 66%); }
+        .wxg-drizzle { background: linear-gradient(180deg, rgba(100,116,139,.21), transparent 64%); }
+        .wxg-rain-light, .wxg-rain { background: linear-gradient(180deg, rgba(100,116,139,.26), transparent 66%); }
+        .wxg-rain-heavy, .wxg-thunder, .wxg-hail { background: linear-gradient(180deg, rgba(71,85,105,.33), transparent 68%); }
+        .wxg-freezing-rain { background: linear-gradient(180deg, rgba(96,150,205,.24), transparent 64%); }
+        .wxg-snow { background: linear-gradient(180deg, rgba(147,197,253,.16), transparent 64%); }
+        body.light .wxg-rain-heavy, body.light .wxg-thunder, body.light .wxg-hail { background: linear-gradient(180deg, rgba(71,85,105,.20), transparent 68%); }
+        body.light .wxg-clear-night, body.light .wxg-mostly-night, body.light .wxg-partly-night { background: linear-gradient(180deg, rgba(99,102,241,.15), transparent 62%); }
+
+        .home-layer { position: absolute; inset: 0; overflow: hidden; }
+        .home-layer i { position: absolute; display: block; }
+        .wx-rain i { top: -90px; width: 1px; border-radius: 2px; background: linear-gradient(180deg, transparent, rgba(165,190,225,.55)); animation: homeRainFall linear infinite; }
+        .wx-hail i { top: -14px; border-radius: 50%; background: rgba(230,240,255,.85); animation: homeHailFall linear infinite; }
+        .wx-snow i { top: -14px; border-radius: 50%; background: rgba(255,255,255,.8); animation: homeSnowFall linear infinite; }
+        body.light .wx-snow i { background: rgba(120,150,190,.55); }
+        .wx-stars i { border-radius: 50%; background: #fff; animation: homeTwinkle ease-in-out infinite alternate; }
+        body.light .wx-stars i { background: rgba(99,102,241,.5); }
+        .wx-flash { background: rgba(199,214,255,.12); opacity: 0; animation: homeFlash 9s linear infinite; }
+        .home-sun { position: absolute; top: -130px; right: 7%; width: 400px; height: 400px; border-radius: 50%; pointer-events: none;
+            background: radial-gradient(circle, rgba(255,214,120,.22) 0%, rgba(255,190,90,.07) 45%, transparent 70%); filter: blur(6px); animation: homeSunPulse 9s ease-in-out infinite; }
+        .home-cloud { position: absolute; border-radius: 999px; background: rgba(170,180,200,.08); filter: blur(26px); animation: homeDrift 70s ease-in-out infinite alternate; }
+        body.light .home-cloud { background: rgba(120,135,160,.14); }
+        .home-fogband { position: absolute; left: -20%; width: 140%; height: 84px; border-radius: 999px; background: rgba(200,210,225,.10); filter: blur(22px); animation: homeFogMove 26s ease-in-out infinite alternate; }
+        body.light .home-fogband { background: rgba(160,175,200,.16); }
+        @keyframes homeRainFall { to { transform: translateY(115vh); } }
+        @keyframes homeHailFall { 0% { transform: translateY(-10px); } 88% { transform: translateY(96vh); } 94% { transform: translateY(93vh); } 100% { transform: translateY(96vh); } }
+        @keyframes homeSnowFall { 0% { transform: translate(0,-10px); } 50% { transform: translate(14px,52vh); } 100% { transform: translate(-8px,108vh); } }
+        @keyframes homeTwinkle { from { opacity: .25; } to { opacity: .95; } }
+        @keyframes homeSunPulse { 0%,100% { transform: scale(1); opacity: .85; } 50% { transform: scale(1.08); opacity: 1; } }
+        @keyframes homeDrift { from { transform: translateX(-44px); } to { transform: translateX(94px); } }
+        @keyframes homeFogMove { from { transform: translateX(-3%); } to { transform: translateX(3%); } }
+        @keyframes homeFlash { 0%,93%,95.6%,100% { opacity: 0; } 94%,95% { opacity: 1; } }
+
+        .home-calm-inner { position: relative; z-index: 2; max-width: 640px; margin: 0 auto; padding: 54px 22px 64px; }
+        .home-eyebrow { font-size: 11.5px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--text3); }
+        .home-h1 { font-size: 35px; font-weight: 600; letter-spacing: -.025em; line-height: 1.2; margin-top: 12px; }
+        .home-weather { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13.5px; color: var(--text2); min-height: 20px; flex-wrap: wrap; }
+        .home-weather .w-temp { font-family: 'DM Mono', monospace; color: var(--text); }
+        .home-name-form { display: flex; align-items: center; gap: 9px; margin-top: 14px; font-size: 13.5px; color: var(--text2); flex-wrap: wrap; }
+        .home-name-form input { background: var(--bg2); border: 1px solid var(--border2); border-radius: 9px; color: var(--text); font-family: inherit; font-size: 14px; padding: 8px 12px; width: 190px; max-width: 100%; outline: none; }
+        .home-name-form input:focus { border-color: var(--blue); }
+        .home-name-form button { background: var(--bg3); border: 1px solid var(--border2); border-radius: 9px; padding: 8px 14px; font-size: 13px; font-weight: 600; color: var(--text); }
+        .home-change-name { font-size: 12px; color: var(--text3); margin-top: 8px; padding: 2px 0; }
+        .home-change-name:hover { color: var(--blue); }
+        .home-quote { margin-top: 26px; padding-left: 16px; border-left: 2px solid var(--border2); }
+        .home-quote p { font-size: 15.5px; font-style: italic; line-height: 1.65; color: var(--text2); }
+        .home-quote footer { margin-top: 8px; font-size: 12px; color: var(--text3); }
+
+        .home-capture { margin-top: 38px; display: flex; align-items: center; gap: 10px; background: var(--bg2); border: 1px solid var(--border2); border-radius: 14px; padding: 6px 6px 6px 18px; transition: border-color .15s, box-shadow .15s; }
+        .home-capture:focus-within { border-color: var(--blue); box-shadow: 0 0 0 4px color-mix(in srgb, var(--blue) 14%, transparent); }
+        .home-capture input { flex: 1; min-width: 0; background: none; border: none; outline: none; color: var(--text); font-size: 15px; font-family: inherit; padding: 9px 0; }
+        .home-capture input::placeholder { color: var(--text3); }
+        .home-capture button { font-size: 13px; font-weight: 600; color: var(--text2); background: var(--bg3); border: 1px solid var(--border2); border-radius: 9px; padding: 8px 14px; flex-shrink: 0; }
+        .home-capture button:hover { color: var(--text); background: var(--bg4); }
+        .home-added { height: 18px; margin-top: 9px; font-size: 12.5px; color: var(--green); opacity: 0; transition: opacity .3s; }
+        .home-added.show { opacity: 1; }
+
+        .home-section { margin-top: 42px; }
+        .home-sec-head { display: flex; align-items: baseline; margin-bottom: 4px; }
+        .home-sec-head h2 { font-size: 11.5px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--text3); }
+        .home-sec-head button { margin-left: auto; font-size: 12.5px; color: var(--text3); }
+        .home-sec-head button:hover { color: var(--blue); }
+        .home-item { display: flex; align-items: baseline; gap: 12px; width: 100%; text-align: left; padding: 13px 6px; border-bottom: 1px solid var(--border); border-radius: 6px; color: var(--text); font-family: inherit; }
+        .home-item:hover { background: var(--bg2); }
+        .home-item .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); flex-shrink: 0; transform: translateY(-2px); }
+        .home-item .dot.amber { background: var(--amber); }
+        .home-item .dot.grey { background: var(--text3); }
+        .home-item .t { font-size: 15px; font-weight: 500; letter-spacing: -.01em; }
+        .home-item .m { display: block; font-size: 12.5px; color: var(--text3); margin-top: 3px; font-weight: 400; }
+        .home-item .when { margin-left: auto; font-family: 'DM Mono', monospace; font-size: 12px; color: var(--text3); flex-shrink: 0; }
+        .home-item .rank { font-family: 'DM Mono', monospace; font-size: 12px; color: var(--text3); width: 16px; flex-shrink: 0; }
+        .home-item .opens { margin-left: auto; font-family: 'DM Mono', monospace; font-size: 12px; color: var(--text3); flex-shrink: 0; }
+        .home-item .arrow { color: var(--text3); opacity: 0; transition: opacity .15s; flex-shrink: 0; }
+        .home-item:hover .arrow { opacity: 1; }
+        .home-tool-ic { color: var(--text3); display: inline-flex; margin-right: 8px; transform: translateY(2px); }
+        .home-empty { padding: 18px 6px; font-size: 14.5px; color: var(--text2); border-bottom: 1px solid var(--border); }
+        .home-empty small { display: block; color: var(--text3); font-size: 12.5px; margin-top: 4px; }
+
+        .home-continue { margin-top: 32px; display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; background: var(--bg2); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; color: var(--text); font-family: inherit; }
+        .home-continue:hover { border-color: var(--border2); }
+        .home-continue:hover .resume { color: var(--blue); }
+        .home-continue .tile { width: 36px; height: 36px; border-radius: 10px; background: var(--bg3); display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--text2); }
+        .home-continue b { font-size: 14.5px; font-weight: 600; display: block; letter-spacing: -.01em; }
+        .home-continue small { color: var(--text3); font-size: 12.5px; display: block; margin-top: 2px; }
+        .home-continue .resume { margin-left: auto; font-size: 13px; color: var(--text2); flex-shrink: 0; }
+
+        .home-credits { margin-top: 50px; padding-top: 18px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--text3); line-height: 1.7; }
+        .home-credits a { color: var(--text3); }
+        .home-credits a:hover { color: var(--text2); }
+        .home-geo-btn { font-size: 13px; color: var(--text3); padding: 2px 0; }
+        .home-geo-btn:hover { color: var(--blue); }
+
+        .home-moment { margin-top: 32px; display: flex; align-items: center; gap: 14px; background: var(--bg2); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; }
+        .home-moment .tile { width: 36px; height: 36px; border-radius: 10px; background: var(--bg3); display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--text2); }
+        .home-moment b { font-size: 14.5px; font-weight: 600; display: block; letter-spacing: -.01em; }
+        .home-moment small { color: var(--text3); font-size: 12.5px; display: block; margin-top: 2px; line-height: 1.5; }
+        .home-breathe-circle { width: 42px; height: 42px; border-radius: 50%; flex-shrink: 0; background: radial-gradient(circle at 35% 35%, color-mix(in srgb, var(--blue) 45%, transparent), color-mix(in srgb, var(--blue) 12%, transparent)); border: 1px solid var(--border2); }
+        .home-breathe-circle.on { animation: homeBreath 8s ease-in-out infinite; }
+        @keyframes homeBreath { 0%,100% { transform: scale(1); } 50% { transform: scale(1.28); } }
+        .home-moment-btn { margin-left: auto; font-size: 13px; font-weight: 600; color: var(--text2); background: var(--bg3); border: 1px solid var(--border2); border-radius: 9px; padding: 8px 14px; flex-shrink: 0; }
+        .home-moment-btn:hover { color: var(--text); background: var(--bg4); }
+        .home-grat-form { margin-left: auto; display: flex; gap: 8px; flex-shrink: 0; }
+        .home-grat-form input { background: var(--bg3); border: 1px solid var(--border2); border-radius: 9px; color: var(--text); font-family: inherit; font-size: 13px; padding: 8px 11px; width: 180px; max-width: 44vw; outline: none; }
+        .home-grat-form input:focus { border-color: var(--blue); }
+        .home-grat-form button { background: var(--bg3); border: 1px solid var(--border2); border-radius: 9px; padding: 8px 12px; font-size: 13px; font-weight: 600; color: var(--text2); }
+        .home-grat-form button:hover { color: var(--text); background: var(--bg4); }
+        .home-moment.is-button { width: 100%; text-align: left; color: var(--text); font-family: inherit; cursor: pointer; }
+        .home-moment.is-button:hover { border-color: var(--border2); }
+        .home-moment.is-button:hover .resume { color: var(--blue); }
+        .home-moment .resume { margin-left: auto; font-size: 13px; color: var(--text2); flex-shrink: 0; }
+
+        @media (max-width: 900px) {
+            .home-calm-inner { padding: 44px 20px 56px; }
+        }
+        @media (max-width: 640px) {
+            .home-calm-inner { padding: 34px 16px 52px; }
+            .home-h1 { font-size: 27px; }
+            .home-capture { padding-left: 14px; }
+            .home-capture button { padding: 8px 11px; }
+            .home-item .when { font-size: 11.5px; }
+            .home-weather { font-size: 13px; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .home-calm *, .home-calm *::before, .home-calm *::after { animation: none !important; transition: none !important; }
+        }
+
+        /* Logo + name act as a second Home button. */
+        .brand-home {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+            margin-right: 4px;
+            padding: 2px 4px 2px 0;
+            border-radius: 8px;
+            background: none;
+            border: none;
+            cursor: pointer;
+            color: inherit;
+            font: inherit;
+        }
+
+        .brand-home:hover {
+            opacity: .85;
+        }
+
+        .brand-home .logo {
+            cursor: pointer;
+        }
+
+        /* One uniform box for every header icon button (Home, sections,
+           Scratch, search…) so icons and the brand align on one baseline
+           at desktop, tablet and phone widths. */
+        .header .ibtn {
+            width: 34px;
+            height: 34px;
+            flex-shrink: 0;
+        }
+
+        .header .header-tool {
+            height: 34px;
+        }
+
+        .brand-home {
+            height: 34px;
+        }
+
+        @media (max-width: 640px) {
+            .header .ibtn,
+            .header .header-tool {
+                width: 36px;
+                height: 36px;
+            }
+
+            .brand-home {
+                height: 36px;
+            }
+        }
+
+        @media (pointer: coarse) {
+            .header .ibtn {
+                min-width: 36px;
+                min-height: 36px;
+            }
+        }
+
+        /* Panel typography on tablet/phone follows the project scale
+           (labels 11–13px, headings 15–18px) instead of each tool's
+           widest-screen heading sizes stretching full-width. */
+        @media (max-width: 900px) {
+            .feature-view-host .fp-content {
+                font-size: 13px;
+            }
+
+            .feature-view-host h1 {
+                font-size: 19px !important;
+                line-height: 1.25;
+            }
+
+            .feature-view-host h2 {
+                font-size: 16px !important;
+                line-height: 1.3;
+            }
+
+            .feature-view-host h3 {
+                font-size: 15px !important;
+                line-height: 1.35;
+            }
+        }
+
+        @media (max-width: 640px) {
+            .feature-view-host h1 {
+                font-size: 18px !important;
+            }
+
+            .feature-view-host h2 {
+                font-size: 15px !important;
+            }
+
+            .feature-view-host h3 {
+                font-size: 14px !important;
+            }
+
+            /* Match the project's 12–14px form scale in feature panels
+               instead of the older blanket 16px phone rule. */
+            .feature-view-host textarea,
+            .feature-view-host input,
+            .feature-view-host select {
+                font-size: 14px !important;
+            }
+        }
+
+        /* Home is intentionally empty for now — its contents will be
+           decided later. The container only reserves the main area. */
+
+        .feature-launcher-item.board-item {
+            grid-column: 1 / -1;
+            border-color: var(--blue);
+            background: var(--blue-dim);
+            color: var(--text);
+            font-weight: 600;
+        }
+
+        .feature-launcher-item.board-item:hover,
+        .feature-launcher-item.board-item:focus-visible {
+            background: var(--blue-dim);
+            color: var(--text);
+        }
+
+
     </style>
 </head>
 
@@ -4381,7 +4754,7 @@
     <script src="./invite-qr.js"></script>
     <script src="./file-sharing.js"></script>
     <script type="text/babel" data-presets="react">
-        const { useState, useEffect, useRef, useCallback, useMemo } = React;
+        const { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } = React;
 
         const ICON_SYMBOLS = {
             '🔍': 'Search', '🔎': 'ScanText', '📝': 'NotebookPen', '✏️': 'Pencil', '✏': 'Pencil',
@@ -4420,7 +4793,9 @@
         };
 
         function Icon({ name, size = 16, className = '', style }) {
-            const nodes = window.lucide.icons[ICON_SYMBOLS[name] || name][2];
+            const entry = window.lucide?.icons?.[ICON_SYMBOLS[name] || name]
+                || window.lucide?.icons?.LayoutGrid;
+            const nodes = entry ? entry[2] : [];
             return <svg className={'ui-icon ' + className} width={size} height={size}
                 viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
                 strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" style={style}>
@@ -6988,143 +7363,23 @@
         }
 
         /* ── FLOATING PANEL ── */
-        function FloatingPanel({ title, icon, onClose, children, initW = 560, initH = 420, initX = null, initY = null,
-            storageKey, extraHeaderContent, panelRef, className = '', dragSurface = false, minHeight = 180 }) {
-            const mobile = useIsMobile();
-            const defX = initX !== null ? initX : Math.max(20, window.innerWidth - initW - 20);
-            const defY = initY !== null ? initY : Math.max(60, window.innerHeight - initH - 80);
-            const { sz, preferredSize, setSz, startResize } = useResize(initW, initH, defX, defY, minHeight);
-            const drag = useRef(null);
+        /* Inline panel: every feature fills the main area (one at a time)
+           instead of floating over the board. There is no header at all —
+           no name, no close × (leaving a feature is done from the app
+           header: Home, another feature, or Escape). The strip renders
+           only when a panel supplies useful action icons via
+           extraHeaderContent (Scratch Pad). The title/icon/onClose props
+           are accepted for API compatibility with existing callers.
+           Never remounted by breakpoint changes, so canvas/content state
+           survives phone<->desktop resizes. */
+        function FloatingPanel({ title, icon, onClose, children, extraHeaderContent, panelRef, className = '' }) {
             const ownRef = useRef();
             const ref = panelRef || ownRef;
-            const [maximized, setMaximized] = useState(false);
-            const prevSzRef = useRef(null);
-
-            // Clamp loaded position to viewport on mount
-            useEffect(() => {
-                if (!storageKey) return;
-                try {
-                    const saved = JSON.parse(localStorage.getItem(storageKey + '_pos') || 'null');
-                    if (saved) {
-                        setSz(saved);
-                    }
-                } catch { }
-                // eslint-disable-next-line
-            }, []);
-
-            useEffect(() => {
-                if (!storageKey) return;
-                try { localStorage.setItem(storageKey + '_pos', JSON.stringify(preferredSize)); } catch { }
-            }, [preferredSize, storageKey]);
-
-            useEffect(() => () => drag.current?.cleanup(), []);
-
-            function startPanelDrag(e) {
-                if (mobile || e.button !== 0 || e.isPrimary === false || maximized) return;
-                if (e.target.closest('button,input,textarea,select,a,.md-render,.fp-resize')) return;
-                const el = ref.current;
-                if (!el) return;
-                const r = el.getBoundingClientRect();
-                const start = { ox: e.clientX - r.left, oy: e.clientY - r.top, pointerId: e.pointerId };
-                const onMove = ev => {
-                    if (ev.pointerId !== start.pointerId) return;
-                    const next = fitPanel({ w: r.width, h: r.height, x: ev.clientX - start.ox, y: ev.clientY - start.oy });
-                    setSz(s => ({ ...s, x: next.x, y: next.y }));
-                };
-                const onUp = () => {
-                    drag.current = null;
-                    window.removeEventListener('pointermove', onMove);
-                    window.removeEventListener('pointerup', onUp);
-                    window.removeEventListener('pointercancel', onUp);
-                    window.removeEventListener('blur', onUp);
-                };
-                drag.current = { cleanup: onUp };
-                window.addEventListener('pointermove', onMove);
-                window.addEventListener('pointerup', onUp);
-                window.addEventListener('pointercancel', onUp);
-                window.addEventListener('blur', onUp);
-                e.preventDefault();
-            }
-
-            function toggleMaximize() {
-                if (maximized) {
-                    if (prevSzRef.current) setSz(prevSzRef.current);
-                    setMaximized(false);
-                } else {
-                    prevSzRef.current = { ...sz };
-                    setSz({ x: 10, y: 60, w: window.innerWidth - 20, h: window.innerHeight - 80 });
-                    setMaximized(true);
-                }
-            }
-
-            function minimizeToHalf() {
-                if (maximized) {
-                    if (prevSzRef.current) setSz(prevSzRef.current);
-                    setMaximized(false);
-                    return;
-                }
-                const w = Math.round(window.innerWidth * 0.5);
-                const h = Math.round(window.innerHeight * 0.5);
-                const x = Math.round((window.innerWidth - w) / 2);
-                const y = Math.round((window.innerHeight - h) / 2);
-                setSz({ x, y, w, h });
-            }
-
-            if (mobile) return (
-                <div ref={ref} className={'fp ' + className}>
-                    <div key="header" className="fp-hdr">
-                        <Icon name={FEATURE_ICONS[title] || icon} /><span className="fp-title">{title}</span>
-                        {extraHeaderContent}
-                        <button onClick={onClose} aria-label="Close panel" style={{
-                            fontSize: 14, color: 'var(--text3)', background: 'none',
-                            border: 'none', cursor: 'pointer', padding: '2px 6px',
-                            marginLeft: extraHeaderContent ? 0 : 'auto'
-                        }}><Icon name="X" size="1em" /></button>
-                    </div>
-                    <div key="content" className="fp-content" style={{ flex: 1, overflow: 'auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-                        {children}</div>
-                </div>
-            );
-
             return (
-                <div ref={ref} className={'fp ' + className} onPointerDown={dragSurface ? startPanelDrag : undefined} style={{
-                    left: sz.x, top: sz.y, width: sz.w, height: sz.h,
-                    position: 'fixed'
-                }}>
-                    {!maximized && ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'].map(d => (
-                        <div key={d} className={`fp-resize ${d}`} style={{ touchAction: 'none' }}
-                            onPointerDown={e => startResize(d, e)} />
-                    ))}
-                    <div key="header" className="fp-hdr" onPointerDown={dragSurface ? undefined : startPanelDrag}
-                        style={{ cursor: maximized ? 'default' : 'move', touchAction: 'none' }}>
-                        <Icon name={FEATURE_ICONS[title] || icon} /><span className="fp-title">{title}</span>
+                <div ref={ref} className={'fp fp-inline ' + className}>
+                    {extraHeaderContent && <div key="header" className="fp-hdr fp-actionbar">
                         {extraHeaderContent}
-                        <button onClick={minimizeToHalf} title="Minimize to 50 %" style={{
-                            fontSize: 13, color: 'var(--text3)', background: 'none',
-                            border: 'none', cursor: 'pointer', padding: '2px 8px',
-                            display: 'flex', alignItems: 'center'
-                        }} aria-label="Minimize to 50 %">
-                            <Icon name="PanelBottom" size={11} />
-                        </button>
-                        <button onClick={toggleMaximize} title={maximized ? 'Restore' : 'Maximize'}
-                            style={{
-                                fontSize: 13, color: 'var(--text3)', background: 'none',
-                                border: 'none', cursor: 'pointer', padding: '2px 8px',
-                                marginLeft: extraHeaderContent ? 0 : 'auto',
-                                display: 'flex', alignItems: 'center'
-                            }} aria-label={maximized ? 'Restore' : 'Maximize'}>
-                            {maximized ? (
-                                <Icon name="Minimize2" size={11} />
-                            ) : (
-                                <Icon name="Maximize2" size={11} />
-                            )}
-                        </button>
-                        <button onClick={onClose} aria-label="Close panel" style={{
-                            fontSize: 14, color: 'var(--text3)', background: 'none',
-                            border: 'none', cursor: 'pointer', padding: '2px 6px'
-                        }}><Icon name="X" size="1em" /></button>
-
-                    </div>
+                    </div>}
                     <div key="content" className="fp-content" style={{ flex: 1, overflow: 'auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
                         {children}</div>
                 </div>
@@ -9127,31 +9382,17 @@
             const online = useOnline();
             return (
                 <div className="draw-panel-overlay">
-                    <div className="draw-panel-hdr">
-                        <div className="logo" style={{ fontSize: 15 }}>Daily<span style={{ color: 'var(--blue)' }}>.</span>
-                        </div>
-                        <div style={{ width: 1, height: 18, background: 'var(--border)', margin: '0 4px' }} />
-                        <Icon name="Paintbrush" size={14} />
-                        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>Drawing</span>
-                        {!mobile && <div className="draw-panel-badge"><Icon name="ExternalLink" size={10} />Powered by
-                            Excalidraw</div>}
+                    {!mobile && online && <div className="draw-panel-hdr">
                         <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center' }}>
-                            {!mobile && online && <a href={excalidrawUrl} target="_blank" rel="noopener" style={{
+                            <a href={excalidrawUrl} target="_blank" rel="noopener" style={{
                                 fontSize: 11,
                                 padding: '4px 10px', borderRadius: 6, border: '1px solid var(--border)',
                                 background: 'var(--bg3)', color: 'var(--text2)', cursor: 'pointer',
                                 textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 4
                             }}><Icon name="ExternalLink" size={10} />Open full
-                                page</a>}
-                            <button onClick={onClose} style={{
-                                padding: '5px 14px', borderRadius: 7,
-                                border: '1px solid var(--border)', background: 'var(--bg3)',
-                                color: 'var(--text2)', cursor: 'pointer', fontSize: 12, fontWeight: 500,
-                                display: 'flex', alignItems: 'center', gap: 5
-                            }}><Icon name="X" size={10} />Close
-                            </button>
+                                page</a>
                         </div>
-                    </div>
+                    </div>}
                     <div className="draw-panel-body">
                         {online ? (
                             <iframe ref={iframeRef} src={excalidrawUrl} title="Excalidraw Drawing Board"
@@ -9176,7 +9417,7 @@
                                     Excalidraw runs in an embedded web app, so it can't load while you're offline.
                                     Your board, notes and timers all keep working <Icon name="Minus" size="1em" /> reconnect to draw.
                                 </div>
-                                <button className="btn primary" onClick={onClose}>Back to board</button>
+                                <button className="btn primary" onClick={onClose}>Close</button>
                             </div>
                         )}
                     </div>
@@ -9189,14 +9430,7 @@
             const online = useOnline();
             return (
                 <div className="ai-panel">
-                    <div className="ai-panel-hdr">
-                        <Icon name="Bot" size={15} />
-                        <span style={{ fontWeight: 600, fontSize: 13 }}>AI Assistants</span>
-                        <button onClick={onClose} style={{
-                            marginLeft: 'auto', fontSize: 16, color: 'var(--text3)',
-                            background: 'none', border: 'none', cursor: 'pointer', padding: '4px 8px'
-                        }} aria-label="Close" title="Close"><Icon name="X" size="1em" /></button>
-                    </div>
+
                     <div style={{
                         display: 'flex', flexDirection: 'column', gap: 5, padding: 14, flex: 1,
                         overflowY: 'auto'
@@ -9233,7 +9467,7 @@
             { id: 'column', key: 'w', label: 'New column', icon: 'Columns3', target: 'add-column', body: 'Create your own workflow stages. Drag cards to move or reorder them, and drag a column grip to reorder columns. Column controls let you rename, lock, clear or delete a stage.' },
             { id: 'search', key: '/', label: 'Search', icon: 'Search', body: 'Find cards by their title or notes. Clear the search to see your entire board again.' },
             { id: 'scratch', key: 'e', label: 'Scratch Pad', icon: 'NotebookPen', body: 'Keep notes in multiple editor-style tabs. Use + for a new tab, double-click a tab name (or its pencil) to rename it, and × to close it. The sidebar button switches to vertical tabs; the numbered-list button shows line numbers. Markdown, checkboxes, images and math are supported.' },
-            { id: 'drawing', key: 'd', label: 'Drawing Board', icon: 'Paintbrush', body: 'Open the full-screen drawing workspace for sketches and visual thinking. Close it or press Escape to return to your board.' },
+            { id: 'drawing', key: 'd', label: 'Drawing Board', icon: 'Paintbrush', body: 'Open the full-screen drawing workspace for sketches and visual thinking. Close it or press Escape to return to the previous view.' },
             { id: 'ai', key: 'a', label: 'AI Assistants', icon: 'Bot', body: 'Open the assistant directory to visit external AI tools. These links leave Daily; check a provider before sharing any private information.' },
             { id: 'ocr', key: 'o', label: 'Image → Text', icon: 'ScanText', body: 'Extract text from an image and copy the result instead of typing it again.' },
             { id: 'diff', key: 'f', label: 'Diff Checker', icon: 'Files', body: 'Compare two texts or files and inspect additions and removals. Use F7 and Shift+F7 inside the checker to navigate changes.' },
@@ -9254,6 +9488,7 @@
             { id: 'sql', key: '4', label: 'SQL Formatter', icon: 'Database', body: 'Format SQL for multiple dialects with keyword casing and indentation. Useful for reading generated or pasted queries before review.' },
             { id: 'api', key: '5', label: 'API Request Tester', icon: 'Send', body: 'Build and send HTTP requests, then inspect status, headers, timing and response payloads. Recent requests are restored from local history.' },
             { id: 'encoding', key: '7', label: 'Encoding & Security', icon: 'ShieldCheck', body: 'Encode and decode Base64, URL and HTML, inspect a JWT header, payload and expiry, generate MD5, SHA-1 and SHA-256 hashes, create UUIDs, ULIDs, passwords and secrets, and convert Unix timestamps to readable dates in any time zone. Every operation runs locally and nothing is uploaded.' },
+            { id: 'fakedata', key: '.', label: 'Fake Test Data Generator', icon: 'Dices', body: 'Generate realistic fake names, emails, phone numbers, street addresses, cities, companies and job titles in bulk, plus Luhn-valid test credit card numbers with type, expiry and CVV. Choose a US, UK or Indian locale, card brand, fields, row count up to 10,000 and an optional seed that makes the dataset reproducible, then preview the rows in a table or as JSON/CSV and copy or download the full set. In Custom schema mode you can instead paste a JSON Schema or sample JSON and generate rows in exactly that structure — nested objects and arrays, enums, formats, numeric bounds, string patterns and $refs — with JSON export preserving the shape and CSV flattening nested fields. Everything is generated locally and the card numbers are test numbers, never real cards.' },
             { id: 'case', key: '6', label: 'Case & String Utilities', icon: 'CaseSensitive', body: 'Convert case, slugify, clean whitespace, remove duplicate lines, sort lines and chain operations in a pipeline. Live statistics cover words, lines, sentences, reading time and frequent words; input and the selected tool are remembered on this device.' },
             { id: 'calendar', key: 'c', label: 'Calendar & Time Machine', icon: 'CalendarDays', body: 'Schedule events and reminders in Events. Switch to Time Machine to browse automatic board snapshots and manage history backups. Events and history stay on this device.' },
             { id: 'history', key: 'm', label: 'Time Machine', icon: 'History', body: 'Go directly to board history. Pick a date and snapshot to inspect earlier work, and use the history import/export controls to back up snapshots separately from your board.' },
@@ -9268,14 +9503,15 @@
             { id: 'install', key: 'u', label: 'Install App', icon: 'Smartphone', body: 'Install Daily as a standalone app when your browser supports it, or use Add to Home Screen. Board work is saved locally; online tools and collaboration still need a connection.' },
             { id: 'tools', key: 'k', label: 'Tools menu', icon: 'Wrench', body: 'All tools are also available from this menu on desktop, tablet and mobile. You do not need a keyboard to access any feature.' },
             { id: 'tour', key: 'h', label: 'Replay Tour', icon: 'CircleHelp', body: 'Replay this walkthrough whenever you need a refresher. It explains features without creating cards, changing your board or opening external services.' },
-            { id: 'shortcuts', key: '?', label: 'Shortcuts', icon: 'Keyboard', body: 'Open the complete shortcut guide or tap a feature there to launch it. Letter shortcuts work from the board, not while typing or editing a dialog. Escape closes tools; arrow keys navigate this tour.' },
+            { id: 'shortcuts', key: '?', label: 'Shortcuts', icon: 'Keyboard', body: 'Open the complete shortcut guide or tap a feature there to launch it. Letter shortcuts work from Home or the board, not while typing, editing a dialog, or while a feature is open. Escape closes the current view or dialog; arrow keys navigate this tour.' },
         ];
 
         const FEATURE_CATEGORIES = [
-            { label: 'Developer', icon: 'Code2', ids: ['diff', 'base64', 'ocr', 'diagrams', 'files', 'json', 'xml', 'yaml', 'regex', 'case', 'sql', 'api', 'encoding'] },
+            { label: 'Project Management', icon: 'Columns3', ids: ['card', 'column', 'search'] },
+            { label: 'Developer', icon: 'Code2', ids: ['diff', 'base64', 'ocr', 'diagrams', 'files', 'json', 'xml', 'yaml', 'regex', 'case', 'sql', 'api', 'encoding', 'fakedata'] },
             { label: 'Team', icon: 'Users', ids: ['collaborate', 'drawing', 'ai', 'calendar', 'sync'] },
             { label: 'Design', icon: 'Image', ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets'] },
-            { label: 'Tool', icon: 'Wrench', ids: ['card', 'column', 'search', 'scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts'] },
+            { label: 'Tool', icon: 'Wrench', ids: ['scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts'] },
         ];
 
         function useGuideFocus(ref) {
@@ -9924,6 +10160,12 @@
                         <button onClick={onClose} aria-label={'Close ' + group.label} title="Close"><Icon name="X" size={14} /></button>
                     </div>
                     <div className="feature-launcher-scroll">
+                        {group.label === 'Project Management' && <button className="feature-launcher-item board-item"
+                            data-tour="board-nav" title="Kanban Board"
+                            onClick={() => { onClose(); onAction('board'); }}>
+                            <Icon name="Columns3" size={14} />
+                            <span>Kanban Board</span>
+                        </button>}
                         <div className="feature-launcher-grid">
                             {group.ids.map(id => {
                                 const feature = featuresById[id];
@@ -9966,6 +10208,12 @@
                     </div>
                     <div className="feature-launcher-scroll">
                         {selectedCategory ? <div className="feature-launcher-grid">
+                            {selectedCategory === 'Project Management' && <button className="feature-launcher-item board-item"
+                                data-tour="board-nav" title="Kanban Board"
+                                onClick={() => { onClose(); onAction('board'); }}>
+                                <Icon name="Columns3" size={14} />
+                                <span>Kanban Board</span>
+                            </button>}
                             {groups[0].ids.map(id => {
                                 const feature = featuresById[id];
                                 if (!feature) return null;
@@ -10581,25 +10829,25 @@
             return (
                 <FloatingPanel title="Diagrams" onClose={onClose} initW={900} initH={580} storageKey="kroki" panelRef={panelRef}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', background: 'var(--bg4)', borderBottom: '1px solid var(--border)', flexWrap: 'wrap', flexShrink: 0 }}>
-                        <select value={type} onChange={e => { setType(e.target.value); }} className="fselect" style={{ width: 'auto', padding: '3px 8px', fontSize: 12 }}>
+                        <select value={type} onChange={e => { setType(e.target.value); }} className="fselect" style={{ width: 'auto', height: 36, padding: '0 8px', fontSize: 12, lineHeight: '36px' }}>
                             {KROKI_TYPES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
                         </select>
-                        <select value={outputFmt} onChange={e => setOutputFmt(e.target.value)} className="fselect" style={{ width: 70, padding: '3px 8px', fontSize: 12 }}>
+                        <select value={outputFmt} onChange={e => setOutputFmt(e.target.value)} className="fselect" style={{ width: 70, height: 36, padding: '0 8px', fontSize: 12, lineHeight: '36px' }}>
                             <option value="svg">SVG</option>
                             <option value="png">PNG</option>
                         </select>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--text2)', cursor: 'pointer', userSelect: 'none' }}>
-                            <input type="checkbox" checked={autoRender} onChange={e => setAutoRender(e.target.checked)} style={{ accentColor: 'var(--blue)' }} />
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 36, fontSize: 12, color: 'var(--text2)', cursor: 'pointer', userSelect: 'none', lineHeight: 1 }}>
+                            <input type="checkbox" checked={autoRender} onChange={e => setAutoRender(e.target.checked)} style={{ accentColor: 'var(--blue)', width: 16, height: 16, margin: 0, flexShrink: 0 }} />
                             Auto
                         </label>
-                        <button className="btn primary" style={{ padding: '4px 14px', fontSize: 12 }} onClick={render} disabled={loading || !online}>
+                        <button className="btn primary" style={{ height: 36, padding: '0 14px', fontSize: 12 }} onClick={render} disabled={loading || !online}>
                             {loading ? <IconLabel text={"⏳ Rendering…"} /> : <IconLabel text={"▶ Render"} />}
                         </button>
-                        <div style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
+                        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 4 }}>
                             {imgUrl && <>
-                                <button className="btn" style={{ padding: '3px 10px', fontSize: 11 }} onClick={copyUrl} title="Copy URL" aria-label="Copy URL"><Icon name="Link" size="1em" /> URL</button>
-                                <button className="btn" style={{ padding: '3px 10px', fontSize: 11 }} onClick={downloadImg} title="Download" aria-label="Download"><Icon name="Download" size="1em" /></button>
-                                <button className="btn" style={{ padding: '3px 10px', fontSize: 11 }} onClick={insertToScratch} title="Insert into Scratch Pad" aria-label="Insert into Scratch Pad"><Icon name="NotebookPen" size="1em" /> Insert</button>
+                                <button className="btn" style={{ height: 36, padding: '0 12px', fontSize: 12 }} onClick={copyUrl} title="Copy URL" aria-label="Copy URL"><Icon name="Link" size="1em" /> URL</button>
+                                <button className="btn" style={{ height: 36, padding: '0 12px', fontSize: 12 }} onClick={downloadImg} title="Download" aria-label="Download"><Icon name="Download" size="1em" /></button>
+                                <button className="btn" style={{ height: 36, padding: '0 12px', fontSize: 12 }} onClick={insertToScratch} title="Insert into Scratch Pad" aria-label="Insert into Scratch Pad"><Icon name="NotebookPen" size="1em" /> Insert</button>
                             </>}
                         </div>
                     </div>
@@ -10619,11 +10867,11 @@
                             borderBottom: mobile ? '1px solid var(--border)' : 'none',
                             minHeight: 0
                         }}>
-                            <div style={{ padding: '4px 10px', background: 'var(--bg3)', borderBottom: '1px solid var(--border)', fontSize: 10, color: 'var(--text3)', display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                            <div style={{ padding: '4px 10px', minHeight: 32, background: 'var(--bg3)', borderBottom: '1px solid var(--border)', fontSize: 11, color: 'var(--text3)', display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, lineHeight: 1 }}>
                                 <span style={{ color: 'var(--text2)', fontWeight: 600 }}>Source</span>
                                 <span style={{ marginLeft: 'auto' }}>{src.length}ch · {src.split('\n').length}ln</span>
                                 <button onClick={() => setSrc(curType?.example || '')}
-                                    style={{ fontSize: 10, padding: '1px 7px', borderRadius: 4, border: '1px solid var(--border)', background: 'var(--bg4)', color: 'var(--text3)', cursor: 'pointer' }}>
+                                    style={{ fontSize: 11, height: 24, padding: '0 8px', borderRadius: 4, border: '1px solid var(--border)', background: 'var(--bg4)', color: 'var(--text3)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', lineHeight: 1 }}>
                                     Reset
                                 </button>
                             </div>
@@ -10646,7 +10894,7 @@
                                 }} />
                         </div>
                         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, background: 'var(--bg3)' }}>
-                            <div style={{ padding: '4px 10px', background: 'var(--bg3)', borderBottom: '1px solid var(--border)', fontSize: 10, color: 'var(--text3)', display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                            <div style={{ padding: '4px 10px', minHeight: 32, background: 'var(--bg3)', borderBottom: '1px solid var(--border)', fontSize: 11, color: 'var(--text3)', display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, lineHeight: 1 }}>
                                 <span style={{ color: 'var(--text2)', fontWeight: 600 }}>Preview</span>
                                 {imgUrl && <a href={imgUrl} target="_blank" rel="noopener" style={{ color: 'var(--blue)', fontSize: 10, marginLeft: 'auto' }}>open <Icon name="ExternalLink" size="1em" /></a>}
                             </div>
@@ -13438,6 +13686,718 @@
         }
 
         /* ── APP ── */
+        /* ── Calm home screen ── */
+        const HOME_TOOL_IDS = ['fakedata', 'json', 'api', 'xml', 'yaml', 'regex', 'sql', 'encoding', 'case', 'diff', 'base64', 'ocr', 'diagrams', 'files', 'pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'calendar', 'ai', 'drawing', 'scratch'];
+        const HOME_CUSTOM_QUOTES = [
+            'Small steps, taken daily, quietly change everything.',
+            'Calm is not doing less. It is doing the right things, one at a time.',
+            'What you attend to, you become.',
+            'Make it easy to start, and starting becomes a habit.',
+            'A clear desk, a clear mind — begin where you stand.',
+            'Progress does not need noise. It needs return visits.',
+            'The next right thing is usually the smallest one.',
+            'Attention is the rarest form of generosity — spend it well.',
+            'Done is a place. Visit it often, stay briefly, move gently.',
+            'Good days are built from ordinary minutes, used on purpose.',
+            'When everything feels urgent, nothing is. Choose one thing.',
+            'Quiet consistency beats loud effort, most days.'
+        ];
+        const HOME_WEATHER_INFO = [
+            [[0], '☀️', 'Clear'],
+            [[1], '🌤️', 'Mostly clear'],
+            [[2], '⛅', 'Partly cloudy'],
+            [[3], '☁️', 'Cloudy'],
+            [[45, 48], '🌫️', 'Foggy'],
+            [[51, 53, 55], '🌦️', 'Light drizzle'],
+            [[56, 57], '🌧️', 'Freezing drizzle'],
+            [[61], '🌧️', 'Light rain'],
+            [[63], '🌧️', 'Rain'],
+            [[65], '🌧️', 'Heavy rain'],
+            [[66, 67], '🌧️', 'Freezing rain'],
+            [[71, 73, 75, 77], '❄️', 'Snow'],
+            [[80, 81, 82], '🌦️', 'Rain showers'],
+            [[85, 86], '🌨️', 'Snow showers'],
+            [[95], '⛈️', 'Thunderstorm'],
+            [[96, 99], '⛈️', 'Thunderstorm with hail']
+        ];
+
+        function homeFirstName(value) {
+            const token = String(value || '').trim().split(/\s+/)[0] || '';
+            return token ? token.charAt(0).toUpperCase() + token.slice(1) : '';
+        }
+        function homeStatementOfDay() {
+            const d = new Date();
+            const seed = d.getFullYear() * 372 + (d.getMonth() + 1) * 31 + d.getDate();
+            return HOME_CUSTOM_QUOTES[seed % HOME_CUSTOM_QUOTES.length];
+        }
+        function homeDateKey(d) {
+            return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        }
+        function homeTodayKey() { return homeDateKey(new Date()); }
+        function homeRecordVisit() {
+            try {
+                const key = 'daily_home_days';
+                const days = JSON.parse(localStorage.getItem(key) || '[]');
+                const list = Array.isArray(days) ? days : [];
+                const today = homeTodayKey();
+                if (!list.includes(today)) {
+                    list.push(today);
+                    list.sort();
+                    localStorage.setItem(key, JSON.stringify(list.slice(-60)));
+                }
+            } catch (e) { }
+        }
+        function homeVisitStreak() {
+            try {
+                const set = new Set(JSON.parse(localStorage.getItem('daily_home_days') || '[]'));
+                const cursor = new Date();
+                if (!set.has(homeDateKey(cursor))) cursor.setDate(cursor.getDate() - 1);
+                let streak = 0;
+                while (set.has(homeDateKey(cursor))) { streak += 1; cursor.setDate(cursor.getDate() - 1); }
+                return streak;
+            } catch (e) { return 0; }
+        }
+        async function homeFetchJson(url, ms) {
+            const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
+            try {
+                const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+                if (timer) clearTimeout(timer);
+                if (!res || !res.ok) throw new Error('HTTP ' + (res && res.status));
+                return await res.json();
+            } catch (e) {
+                if (timer) clearTimeout(timer);
+                throw e;
+            }
+        }
+        function homeWeatherInfo(code) {
+            for (const entry of HOME_WEATHER_INFO) {
+                if (entry[0].indexOf(code) !== -1) return { icon: entry[1], label: entry[2] };
+            }
+            return { icon: '☁️', label: 'Cloudy' };
+        }
+        function homeWeatherKind(code, isDay) {
+            const hour = new Date().getHours();
+            if (code === 96 || code === 99) return 'hail';
+            if (code === 95) return 'thunder';
+            if ([51, 53, 55, 56, 57].indexOf(code) !== -1) return 'drizzle';
+            if (code === 66 || code === 67) return 'freezing-rain';
+            if (code === 61) return 'rain-light';
+            if (code === 63 || code === 80 || code === 81) return 'rain';
+            if (code === 65 || code === 82) return 'rain-heavy';
+            if ([71, 73, 75, 77, 85, 86].indexOf(code) !== -1) return 'snow';
+            if (code === 45 || code === 48) return 'fog';
+            if (code === 3) return 'cloudy';
+            if (code === 2) return isDay ? 'partly-day' : 'partly-night';
+            if (code === 1) return isDay ? 'mostly-day' : 'mostly-night';
+            if (!isDay) return 'clear-night';
+            return hour >= 17 ? 'sunset' : 'clear-day';
+        }
+        function homeDefaultKind() {
+            const hour = new Date().getHours();
+            if (hour >= 18 || hour < 6) return 'clear-night';
+            if (hour >= 17) return 'sunset';
+            return 'clear-day';
+        }
+        function homeFmtClock(t) {
+            const match = /^(\d{1,2}):(\d{2})/.exec(String(t || ''));
+            if (!match) return String(t || '');
+            let hour = parseInt(match[1], 10);
+            const suffix = hour >= 12 ? 'PM' : 'AM';
+            hour = hour % 12 || 12;
+            return hour + ':' + match[2] + ' ' + suffix;
+        }
+        function homeNextEvent() {
+            try {
+                const events = loadEvents();
+                const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);
+                const candidates = [];
+                for (let offset = 0; offset < 7; offset++) {
+                    const d = new Date(startOfToday.getTime() + offset * 864e5);
+                    const ds = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+                    events.forEach(evt => {
+                        if (!isEventOnDate(evt, ds)) return;
+                        const ts = new Date(ds + 'T' + (evt.time || '00:00')).getTime();
+                        if (ts >= startOfToday.getTime()) candidates.push({ ...evt, eventAt: ts, onDate: ds });
+                    });
+                }
+                candidates.sort((a, b) => a.eventAt - b.eventAt);
+                return candidates[0] || null;
+            } catch (e) { return null; }
+        }
+        function homeSeededRandom(seedStart) {
+            let seed = seedStart >>> 0;
+            return () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+        }
+
+        /* Weather is fetched at most 4×/day: one call in the 09:00, 14:00, 19:00 and 22:00 slots,
+           and only when Daily is actually opened during that slot. */
+        function homeWeatherSlot(date) {
+            const d = date || new Date();
+            const starts = [[22, 'night'], [19, 'evening'], [14, 'afternoon'], [9, 'morning']];
+            for (const [hour, label] of starts) {
+                if (d.getHours() >= hour) return { key: homeDateKey(d) + '-' + label, label };
+            }
+            const prev = new Date(d); prev.setDate(prev.getDate() - 1);
+            return { key: homeDateKey(prev) + '-night', label: 'night' };
+        }
+        function homeReadWeatherCache() {
+            try {
+                const parsed = JSON.parse(localStorage.getItem('daily_home_weather_cache') || 'null');
+                return parsed && parsed.weather ? parsed : null;
+            } catch (e) { return null; }
+        }
+
+        function HomeScreen(props) {
+            const [homeName, setHomeName] = useState(() => { try { return localStorage.getItem('daily_home_name') || ''; } catch { return ''; } });
+            const [nameDraft, setNameDraft] = useState('');
+            const [editingName, setEditingName] = useState(() => { try { return !localStorage.getItem('daily_home_name'); } catch { return true; } });
+            const [capture, setCapture] = useState('');
+            const [added, setAdded] = useState(false);
+            const [weather, setWeather] = useState(() => {
+                const cached = homeReadWeatherCache();
+                return cached && cached.slotKey === homeWeatherSlot().key ? cached.weather : null;
+            });
+            const [geoBlocked, setGeoBlocked] = useState(false);
+            const [visitStreak, setVisitStreak] = useState(0);
+            const [breathOn, setBreathOn] = useState(false);
+            const [breathText, setBreathText] = useState('');
+            const [breathCycles, setBreathCycles] = useState(0);
+            const [gratitude, setGratitude] = useState(() => { try { return localStorage.getItem('daily_home_grat_' + homeTodayKey()) || ''; } catch { return ''; } });
+            const [gratDraft, setGratDraft] = useState('');
+            const [quote, setQuote] = useState(() => {
+                try {
+                    const raw = localStorage.getItem('daily_quote_cache');
+                    if (raw) {
+                        const parsed = JSON.parse(raw);
+                        if (parsed && parsed.date === homeTodayKey() && parsed.text) {
+                            return { text: parsed.text, author: parsed.author || '', source: parsed.source || 'cached' };
+                        }
+                    }
+                } catch (e) { }
+                return { text: homeStatementOfDay(), author: '', source: 'Daily' };
+            });
+
+            /* Quote of the day: ZenQuotes → DummyJSON (cached per day) → offline statement */
+            useEffect(() => {
+                let cancelled = false;
+                const todayKey = homeTodayKey();
+                try {
+                    const raw = localStorage.getItem('daily_quote_cache');
+                    if (raw) {
+                        const parsed = JSON.parse(raw);
+                        if (parsed && parsed.date === todayKey && parsed.text) return;
+                    }
+                } catch (e) { }
+                (async () => {
+                    try {
+                        const data = await homeFetchJson('https://zenquotes.io/api/today', 5000);
+                        if (data && Array.isArray(data) && data[0] && data[0].q) {
+                            const next = { text: data[0].q.trim(), author: (data[0].a || '').trim(), source: 'ZenQuotes' };
+                            if (!cancelled) {
+                                setQuote(next);
+                                try { localStorage.setItem('daily_quote_cache', JSON.stringify({ date: todayKey, text: next.text, author: next.author, source: next.source })); } catch (e) { }
+                            }
+                            return;
+                        }
+                        throw new Error('No quote');
+                    } catch (e) { }
+                    try {
+                        const data = await homeFetchJson('https://dummyjson.com/quotes/random', 5000);
+                        if (data && data.quote && !cancelled) {
+                            const next = { text: data.quote.trim(), author: (data.author || '').trim(), source: 'DummyJSON' };
+                            setQuote(next);
+                            try { localStorage.setItem('daily_quote_cache', JSON.stringify({ date: todayKey, text: next.text, author: next.author, source: next.source })); } catch (e) { }
+                        }
+                    } catch (e) { /* keep offline statement */ }
+                })();
+                return () => { cancelled = true; };
+            }, []);
+
+            /*
+             * Weather via Open-Meteo (free, no key). Location is asked at most once:
+             * coordinates are cached for 30 days, a denial is remembered, and a
+             * recent failed attempt is not retried for 24h — the browser prompt
+             * only appears again when the user taps "Enable location".
+             * Weather itself is fetched at most once per slot (09:00, 14:00,
+             * 19:00, 22:00): the result is cached for the rest of the slot, and
+             * a failed attempt is not repeated until the next slot.
+             */
+            async function loadHomeWeather(force) {
+                try {
+                    const slot = homeWeatherSlot();
+                    if (!force) {
+                        const cached = homeReadWeatherCache();
+                        if (cached && cached.slotKey === slot.key) {
+                            setWeather(cached.weather);
+                            setGeoBlocked(false);
+                            return;
+                        }
+                        let attemptedSlot = '';
+                        try { attemptedSlot = localStorage.getItem('daily_home_weather_attempt') || ''; } catch (e) { }
+                        if (attemptedSlot === slot.key) return; /* already tried this slot (e.g. offline) — no repeat call */
+                    }
+                    let coords = null;
+                    try {
+                        const raw = localStorage.getItem('daily_home_coords');
+                        if (raw) {
+                            const parsed = JSON.parse(raw);
+                            if (parsed && isFinite(parsed.lat) && isFinite(parsed.lon) && Date.now() - parsed.ts < 30 * 864e5) coords = parsed;
+                        }
+                    } catch (e) { }
+                    if (!coords) {
+                        if (!force) {
+                            let decided = '';
+                            try { decided = localStorage.getItem('daily_home_geo_decided') || ''; } catch (e) { }
+                            let lastTry = 0;
+                            try { lastTry = parseInt(localStorage.getItem('daily_home_geo_at') || '0', 10) || 0; } catch (e) { }
+                            let permState = null;
+                            try {
+                                if (navigator.permissions && navigator.permissions.query) {
+                                    const status = await navigator.permissions.query({ name: 'geolocation' });
+                                    permState = status && status.state;
+                                }
+                            } catch (e) { }
+                            if (decided === 'denied' || permState === 'denied') { setGeoBlocked(true); return; }
+                            if (lastTry && Date.now() - lastTry < 24 * 36e5) { setGeoBlocked(true); return; }
+                        }
+                        if (!navigator.geolocation) { setGeoBlocked(true); return; }
+                        const result = await new Promise(resolve => {
+                            let settled = false;
+                            const done = value => { if (!settled) { settled = true; resolve(value); } };
+                            try {
+                                navigator.geolocation.getCurrentPosition(
+                                    pos => done({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
+                                    err => done({ errorCode: err && err.code }),
+                                    { timeout: 8000, maximumAge: 3600000 });
+                            } catch (e) { done({ errorCode: 0 }); }
+                            setTimeout(() => done({ errorCode: 3 }), 9000);
+                        });
+                        try { localStorage.setItem('daily_home_geo_at', String(Date.now())); } catch (e) { }
+                        if (!result || !isFinite(result.lat)) {
+                            setGeoBlocked(true);
+                            if (result && result.errorCode === 1) {
+                                try { localStorage.setItem('daily_home_geo_decided', 'denied'); } catch (e) { }
+                            }
+                            return;
+                        }
+                        coords = result;
+                        setGeoBlocked(false);
+                        try {
+                            localStorage.setItem('daily_home_coords', JSON.stringify({ lat: coords.lat, lon: coords.lon, ts: Date.now() }));
+                            localStorage.setItem('daily_home_geo_decided', 'granted');
+                        } catch (e) { }
+                    }
+                    if (!force) {
+                        try { localStorage.setItem('daily_home_weather_attempt', slot.key); } catch (e) { }
+                    }
+                    const data = await homeFetchJson('https://api.open-meteo.com/v1/forecast?latitude=' + coords.lat + '&longitude=' + coords.lon + '&current_weather=true', 6000);
+                    const current = data && data.current_weather;
+                    if (!current) return;
+                    let place = coords.place || '';
+                    if (!place) {
+                        try {
+                            const geo = await homeFetchJson('https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' + coords.lat + '&longitude=' + coords.lon + '&localityLanguage=en', 3500);
+                            place = (geo && (geo.city || geo.locality || geo.principalSubdivision)) || '';
+                            if (place) {
+                                try {
+                                    const rawCoords = JSON.parse(localStorage.getItem('daily_home_coords') || 'null');
+                                    if (rawCoords) localStorage.setItem('daily_home_coords', JSON.stringify({ ...rawCoords, place }));
+                                } catch (e) { }
+                            }
+                        } catch (e) { }
+                    }
+                    const nextWeather = { temp: current.temperature, code: current.weathercode, isDay: current.is_day === 1, place };
+                    setWeather(nextWeather);
+                    setGeoBlocked(false);
+                    try { localStorage.setItem('daily_home_weather_cache', JSON.stringify({ slotKey: slot.key, ts: Date.now(), weather: nextWeather })); } catch (e) { }
+                } catch (e) { /* offline: weather line stays hidden, coords stay cached */ }
+            }
+            useEffect(() => { loadHomeWeather(false); }, []);
+            function enableLocation() {
+                try { localStorage.removeItem('daily_home_geo_decided'); localStorage.removeItem('daily_home_geo_at'); } catch (e) { }
+                setGeoBlocked(false);
+                loadHomeWeather(true);
+            }
+
+            /* Gentle habit loop: remember today's visit for the streak line */
+            useEffect(() => {
+                homeRecordVisit();
+                setVisitStreak(homeVisitStreak());
+            }, []);
+
+            /* Breathing exercise pacing (one cycle in, one cycle out, every 4s) */
+            useEffect(() => {
+                if (!breathOn) return;
+                let inn = true;
+                setBreathText('Breathe in…');
+                const timer = setInterval(() => {
+                    inn = !inn;
+                    setBreathText(inn ? 'Breathe in…' : 'Breathe out…');
+                    if (inn) setBreathCycles(c => c + 1);
+                }, 4000);
+                return () => clearInterval(timer);
+            }, [breathOn]);
+            useEffect(() => {
+                if (breathCycles >= 3) setBreathOn(false);
+            }, [breathCycles]);
+
+            const todayItems = useMemo(() => {
+                const items = [];
+                const used = new Set();
+                const visibleCols = (props.cols || []).filter(c => !c.hidden);
+                const open = [];
+                visibleCols.forEach(col => {
+                    (props.cards[col.id] || []).forEach(card => {
+                        if (!card.hidden && !card.doneAt) open.push({ card, col });
+                    });
+                });
+                const byTime = (a, b) => new Date(a.card.updatedAt || a.card.createdAt || 0) - new Date(b.card.updatedAt || b.card.createdAt || 0);
+                const timerEntry = open.find(({ card }) => {
+                    const t = (props.timers || {})[card.id];
+                    return t && t.running && t.remaining > 0;
+                });
+                if (timerEntry) {
+                    const t = props.timers[timerEntry.card.id];
+                    items.push({
+                        key: 'timer-' + timerEntry.card.id, dot: '',
+                        title: timerEntry.card.task,
+                        meta: 'Focus timer running · ' + timerEntry.col.label,
+                        when: fmtSecs(Math.max(0, t.remaining)),
+                        onClick: () => props.onOpenCard(timerEntry.card, timerEntry.col.id)
+                    });
+                    used.add(timerEntry.card.id);
+                }
+                const nextEvent = homeNextEvent();
+                if (nextEvent) {
+                    const sameDay = nextEvent.onDate === homeTodayKey();
+                    const dayLabel = sameDay ? 'Today' : new Date(nextEvent.eventAt).toLocaleDateString(undefined, { weekday: 'short' });
+                    items.push({
+                        key: 'event-' + nextEvent.id + '-' + nextEvent.eventAt, dot: 'grey',
+                        title: nextEvent.title,
+                        meta: dayLabel + ' · Appointment',
+                        when: nextEvent.time ? homeFmtClock(nextEvent.time) : dayLabel,
+                        onClick: () => props.onFeature('calendar')
+                    });
+                }
+                if (items.length < 3) {
+                    const blocked = open.filter(({ card }) => !used.has(card.id) && parseBlocker(card.content)).sort(byTime)[0];
+                    if (blocked) {
+                        items.push({
+                            key: 'blocked-' + blocked.card.id, dot: 'amber',
+                            title: blocked.card.task,
+                            meta: 'Blocked · ' + String(parseBlocker(blocked.card.content) || '').slice(0, 48),
+                            when: fmtAge(blocked.card.updatedAt || blocked.card.createdAt),
+                            onClick: () => props.onOpenCard(blocked.card, blocked.col.id)
+                        });
+                        used.add(blocked.card.id);
+                    }
+                }
+                if (items.length < 3) {
+                    const stale = open.filter(({ card }) => !used.has(card.id) && daysDiff(card.updatedAt || card.createdAt) >= 7).sort(byTime)[0];
+                    if (stale) {
+                        items.push({
+                            key: 'stale-' + stale.card.id, dot: 'amber',
+                            title: stale.card.task,
+                            meta: 'Untouched for a while · ' + stale.col.label,
+                            when: fmtAge(stale.card.updatedAt || stale.card.createdAt),
+                            onClick: () => props.onOpenCard(stale.card, stale.col.id)
+                        });
+                    }
+                }
+                return items.slice(0, 3);
+            }, [props.cols, props.cards, props.timers]);
+
+            const continueItem = (() => {
+                try {
+                    const raw = localStorage.getItem('daily_home_last_card');
+                    if (raw) {
+                        const last = JSON.parse(raw);
+                        for (const col of (props.cols || [])) {
+                            if (col.hidden) continue;
+                            const card = (props.cards[col.id] || []).find(c => c.id === last.id && !c.hidden);
+                            if (card) {
+                                return {
+                                    icon: 'SquareKanban', title: card.task,
+                                    meta: fmtAge(last.time || card.updatedAt || card.createdAt) + ' · ' + col.label,
+                                    onClick: () => props.onOpenCard(card, col.id)
+                                };
+                            }
+                        }
+                    }
+                } catch (e) { }
+                const tabs = props.scratchTabs || [];
+                const tab = tabs.find(t => t.id === props.activeScratchTab && t.content && t.content.trim())
+                    || tabs.find(t => t.content && t.content.trim());
+                if (tab) {
+                    return {
+                        icon: 'NotebookPen', title: tab.label || 'Scratch Pad', meta: 'Scratch Pad',
+                        onClick: () => props.onFeature('scratch')
+                    };
+                }
+                return null;
+            })();
+
+            const topTools = useMemo(() => {
+                let counts = {};
+                try { counts = JSON.parse(localStorage.getItem('daily_home_tool_counts') || '{}') || {}; } catch (e) { counts = {}; }
+                const ranked = HOME_TOOL_IDS.map((id, order) => ({
+                    id, order, count: counts[id] || 0,
+                    feature: APP_FEATURES.find(f => f.id === id)
+                })).filter(entry => entry.feature);
+                const sorted = [...ranked].sort((a, b) => (b.count - a.count) || (a.order - b.order));
+                const chosen = [];
+                sorted.forEach(entry => { if (entry.count > 0 && chosen.length < 5) chosen.push(entry); });
+                ranked.forEach(entry => {
+                    if (chosen.length < 5 && !chosen.some(c => c.id === entry.id)) chosen.push(entry);
+                });
+                return chosen.slice(0, 5);
+            }, []);
+
+            const doneThisWeek = useMemo(() => {
+                const since = Date.now() - 7 * 864e5;
+                let count = 0;
+                (props.cols || []).forEach(col => {
+                    if (col.hidden) return;
+                    (props.cards[col.id] || []).forEach(card => {
+                        if (!card.hidden && card.doneAt && new Date(card.doneAt).getTime() >= since) count += 1;
+                    });
+                });
+                return count;
+            }, [props.cols, props.cards]);
+
+            const momentKind = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0)) / 864e5) % 3;
+            const memoryCard = useMemo(() => {
+                const done = [];
+                (props.cols || []).forEach(col => {
+                    if (col.hidden) return;
+                    (props.cards[col.id] || []).forEach(card => {
+                        if (!card.hidden && card.doneAt) done.push({ card, col, at: new Date(card.doneAt).getTime() });
+                    });
+                });
+                done.sort((a, b) => b.at - a.at);
+                const past = done.find(entry => homeDateKey(new Date(entry.at)) !== homeTodayKey());
+                return past || done[0] || null;
+            }, [props.cols, props.cards]);
+            const momentTip = useMemo(() => {
+                const seed = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0)) / 864e5);
+                const id = HOME_TOOL_IDS[seed % HOME_TOOL_IDS.length];
+                return APP_FEATURES.find(f => f.id === id) || null;
+            }, []);
+
+            function saveGratitude(event) {
+                event.preventDefault();
+                const text = gratDraft.trim();
+                if (!text) return;
+                setGratitude(text);
+                setGratDraft('');
+                try { localStorage.setItem('daily_home_grat_' + homeTodayKey(), text); } catch (e) { }
+            }
+
+            const kind = weather ? homeWeatherKind(weather.code, weather.isDay) : homeDefaultKind();
+            const layers = useMemo(() => {
+                const rand = homeSeededRandom(987654321);
+                const makeDrops = (n, minH, maxH, minD, maxD) => Array.from({ length: n }, (_, i) => ({
+                    key: i,
+                    left: (rand() * 100).toFixed(2) + '%',
+                    height: Math.round(minH + rand() * (maxH - minH)) + 'px',
+                    duration: (minD + rand() * (maxD - minD)).toFixed(2) + 's',
+                    delay: (-rand() * 2).toFixed(2) + 's',
+                    opacity: (0.3 + rand() * 0.4).toFixed(2)
+                }));
+                const makeDots = (n, minS, maxS, minD, maxD) => Array.from({ length: n }, (_, i) => ({
+                    key: i,
+                    left: (rand() * 100).toFixed(2) + '%',
+                    top: (rand() * 46).toFixed(2) + '%',
+                    width: Math.round(minS + rand() * (maxS - minS)) + 'px',
+                    height: Math.round(minS + rand() * (maxS - minS)) + 'px',
+                    duration: (minD + rand() * (maxD - minD)).toFixed(2) + 's',
+                    delay: (-rand() * 4).toFixed(2) + 's',
+                    opacity: (0.35 + rand() * 0.5).toFixed(2)
+                }));
+                const rainCounts = { drizzle: 18, 'rain-light': 30, rain: 52, 'rain-heavy': 72, 'freezing-rain': 50, thunder: 52, hail: 40 };
+                return {
+                    rain: rainCounts[kind] ? makeDrops(rainCounts[kind], 40, 82, 0.75, 1.25) : [],
+                    hail: kind === 'hail' ? makeDots(16, 3, 6, 0.7, 1.3) : [],
+                    snow: kind === 'snow' ? makeDots(40, 2, 6, 9, 17) : [],
+                    stars: ['clear-night', 'mostly-night', 'partly-night'].includes(kind) ? makeDots(44, 1, 3, 1.6, 3.4) : []
+                };
+            }, [kind]);
+
+            const hourNow = new Date().getHours();
+            const greetingPart = hourNow < 12 ? 'Good morning' : (hourNow < 18 ? 'Good afternoon' : 'Good evening');
+            const weatherInfo = weather ? homeWeatherInfo(weather.code) : null;
+            const showSun = ['clear-day', 'mostly-day', 'partly-day', 'sunset'].includes(kind);
+            const showClouds = ['partly-day', 'mostly-day', 'partly-night', 'mostly-night', 'cloudy', 'drizzle', 'rain-light', 'rain', 'rain-heavy', 'freezing-rain', 'thunder', 'hail'].includes(kind);
+            const showFlash = kind === 'thunder' || kind === 'hail';
+
+            function saveName(event) {
+                event.preventDefault();
+                const name = homeFirstName(nameDraft);
+                if (!name) return;
+                setHomeName(name);
+                try { localStorage.setItem('daily_home_name', name); } catch (e) { }
+                setEditingName(false);
+            }
+            function submitCapture(event) {
+                event.preventDefault();
+                const title = capture.trim();
+                if (!title) return;
+                if (!(props.cols || []).length) { props.onFeature('column'); return; }
+                if (props.onQuickAddCard && props.onQuickAddCard(title)) {
+                    setCapture('');
+                    setAdded(true);
+                    setTimeout(() => setAdded(false), 2200);
+                }
+            }
+
+            return (
+                <div className="home-calm">
+                    <div className="home-sky" aria-hidden="true">
+                        <div className={'home-sky-gradient wxg-' + kind}></div>
+                        {showSun && <div className="home-sun"></div>}
+                        {showClouds && <React.Fragment>
+                            <div className="home-cloud" style={{ top: 64, left: '5%', width: 340, height: 88 }}></div>
+                            <div className="home-cloud" style={{ top: 150, right: '3%', width: 280, height: 72, animationDuration: '92s' }}></div>
+                        </React.Fragment>}
+                        {kind === 'fog' && <React.Fragment>
+                            <div className="home-fogband" style={{ top: '16%' }}></div>
+                            <div className="home-fogband" style={{ top: '30%', animationDuration: '34s' }}></div>
+                        </React.Fragment>}
+                        {layers.rain.length > 0 && <div className="home-layer wx-rain">{layers.rain.map(d => <i key={d.key} style={{ left: d.left, height: d.height, opacity: d.opacity, animationDuration: d.duration, animationDelay: d.delay }}></i>)}</div>}
+                        {layers.hail.length > 0 && <div className="home-layer wx-hail">{layers.hail.map(d => <i key={d.key} style={{ left: d.left, width: d.width, height: d.height, opacity: d.opacity, animationDuration: d.duration, animationDelay: d.delay }}></i>)}</div>}
+                        {layers.snow.length > 0 && <div className="home-layer wx-snow">{layers.snow.map(d => <i key={d.key} style={{ left: d.left, width: d.width, height: d.height, opacity: d.opacity, animationDuration: d.duration, animationDelay: d.delay }}></i>)}</div>}
+                        {layers.stars.length > 0 && <div className="home-layer wx-stars">{layers.stars.map(d => <i key={d.key} style={{ left: d.left, top: d.top, width: d.width, height: d.height, opacity: d.opacity, animationDuration: d.duration, animationDelay: d.delay }}></i>)}</div>}
+                        {showFlash && <div className="home-layer wx-flash"></div>}
+                    </div>
+                    <div className="home-calm-inner">
+                        <p className="home-eyebrow">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+                        <h1 className="home-h1">{greetingPart}{homeName ? ', ' + homeName : ''}.</h1>
+                        {weather && (
+                            <p className="home-weather">
+                                <span aria-hidden="true">{weatherInfo.icon}</span>
+                                <span className="w-temp">{Math.round(weather.temp)}°</span>
+                                <span>{weatherInfo.label}{weather.place ? ' in ' + weather.place : ''}</span>
+                            </p>
+                        )}
+                        {!weather && geoBlocked && (
+                            <p className="home-weather">
+                                <button type="button" className="home-geo-btn" onClick={enableLocation}>📍 Enable location for weather</button>
+                            </p>
+                        )}
+                        {editingName ? (
+                            <form className="home-name-form" onSubmit={saveName}>
+                                <span>What should we call you?</span>
+                                <input value={nameDraft} onChange={e => setNameDraft(e.target.value)} placeholder="Your first name" maxLength={24} aria-label="Your first name" />
+                                <button type="submit">Save</button>
+                            </form>
+                        ) : homeName ? (
+                            <button type="button" className="home-change-name" onClick={() => { setNameDraft(homeName); setEditingName(true); }}>✎ Change name</button>
+                        ) : null}
+                        <blockquote className="home-quote">
+                            <p>“{quote.text}”</p>
+                            {quote.author ? <footer>— {quote.author}</footer> : null}
+                        </blockquote>
+                        <form className="home-capture" onSubmit={submitCapture}>
+                            <input value={capture} onChange={e => setCapture(e.target.value)} placeholder="Add a card when you're ready…" aria-label="Add a card" />
+                            <button type="submit">Add ↵</button>
+                        </form>
+                        <p className={'home-added' + (added ? ' show' : '')}>Added to your board.</p>
+
+                        <section className="home-section" aria-label="Today">
+                            <div className="home-sec-head"><h2>Today</h2><button type="button" onClick={() => props.onOpenBoard()}>Open board →</button></div>
+                            {todayItems.length ? todayItems.map(item => (
+                                <button type="button" className="home-item" key={item.key} onClick={item.onClick}>
+                                    <span className={'dot' + (item.dot ? ' ' + item.dot : '')}></span>
+                                    <span><span className="t">{item.title}</span><span className="m">{item.meta}</span></span>
+                                    <span className="when">{item.when}</span><span className="arrow">→</span>
+                                </button>
+                            )) : (
+                                <div className="home-empty">All caught up.<small>Nothing needs you today — add a card whenever you're ready.</small></div>
+                            )}
+                        </section>
+
+                        {continueItem && (
+                            <button type="button" className="home-continue" onClick={continueItem.onClick}>
+                                <span className="tile"><Icon name={continueItem.icon} size={17} /></span>
+                                <span><b>{continueItem.title}</b><small>{continueItem.meta}</small></span>
+                                <span className="resume">Continue →</span>
+                            </button>
+                        )}
+
+                        {momentKind === 0 ? (
+                            <div className="home-moment">
+                                <span className={'home-breathe-circle' + (breathOn ? ' on' : '')} aria-hidden="true"></span>
+                                <span>
+                                    <b>{breathCycles >= 3 ? 'Done — notice how that feels.' : (breathOn ? breathText : 'A moment to breathe')}</b>
+                                    <small>{breathOn ? 'Cycle ' + Math.min(3, breathCycles + 1) + ' of 3 · follow the circle' : 'Three slow breaths. That is all.'}</small>
+                                </span>
+                                <button type="button" className="home-moment-btn" onClick={() => { if (breathCycles >= 3) setBreathCycles(0); setBreathOn(v => !v); }}>
+                                    {breathOn ? 'Pause' : (breathCycles >= 3 ? 'Again' : 'Begin')}
+                                </button>
+                            </div>
+                        ) : momentKind === 1 ? (
+                            <div className="home-moment">
+                                <span className="tile"><Icon name="Heart" size={17} /></span>
+                                <span>
+                                    <b>{gratitude ? 'Today, grateful for' : 'Three good things today'}</b>
+                                    <small>{gratitude ? gratitude : 'One line is enough — saved just for today.'}</small>
+                                </span>
+                                {!gratitude && (
+                                    <form className="home-grat-form" onSubmit={saveGratitude}>
+                                        <input value={gratDraft} onChange={e => setGratDraft(e.target.value)} placeholder="Morning light, a good call…" aria-label="Today's gratitude" />
+                                        <button type="submit">Save</button>
+                                    </form>
+                                )}
+                            </div>
+                        ) : memoryCard ? (
+                            <button type="button" className="home-moment is-button" onClick={() => props.onOpenCard(memoryCard.card, memoryCard.col.id)}>
+                                <span className="tile"><Icon name="History" size={17} /></span>
+                                <span>
+                                    <b>You finished “{memoryCard.card.task}”</b>
+                                    <small>{fmtAge(memoryCard.card.doneAt)} · {memoryCard.col.label}</small>
+                                </span>
+                                <span className="resume">Remember →</span>
+                            </button>
+                        ) : momentTip ? (
+                            <button type="button" className="home-moment is-button" onClick={() => props.onFeature(momentTip.id)}>
+                                <span className="tile"><Icon name="Sparkles" size={17} /></span>
+                                <span>
+                                    <b>Try {momentTip.label} today</b>
+                                    <small>A small thing you haven't opened in a while.</small>
+                                </span>
+                                <span className="resume">Open →</span>
+                            </button>
+                        ) : null}
+
+                        <section className="home-section" aria-label="Most used tools">
+                            <div className="home-sec-head"><h2>Most used tools</h2><button type="button" onClick={() => props.onFeature('tools')}>All tools →</button></div>
+                            <div>
+                                {topTools.map((entry, index) => (
+                                    <button type="button" className="home-item" key={entry.id} onClick={() => props.onFeature(entry.id)}>
+                                        <span className="rank">{index + 1}</span>
+                                        <span className="t"><span className="home-tool-ic"><Icon name={entry.feature.icon} size={14} /></span>{entry.feature.label}</span>
+                                        {entry.count > 0 && <span className="opens">{entry.count} open{entry.count === 1 ? '' : 's'}</span>}
+                                        <span className="arrow">→</span>
+                                    </button>
+                                ))}
+                            </div>
+                        </section>
+
+                        {(visitStreak >= 2 || doneThisWeek > 0 || weather) && (
+                            <p className="home-credits">
+                                {visitStreak >= 2 ? '🔥 ' + visitStreak + '-day streak' : ''}
+                                {visitStreak >= 2 && doneThisWeek > 0 ? ' · ' : ''}
+                                {doneThisWeek > 0 ? doneThisWeek + ' done this week' : ''}
+                                {(visitStreak >= 2 || doneThisWeek > 0) && weather ? ' · ' : ''}
+                                {weather ? <span>Weather via <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer">Open-Meteo</a></span> : null}
+                            </p>
+                        )}
+                    </div>
+                </div>
+            );
+        }
+
         function App() {
             const [serverUrl, setServerUrl] = useState(() => new URLSearchParams(location.search).get('syncServer')
                 || window.DAILY_RELAY
@@ -13582,12 +14542,20 @@
             const [showSql, setShowSql] = useState(false);
             const [showApi, setShowApi] = useState(false);
             const [showEncoding, setShowEncoding] = useState(false);
+            const [showFakeData, setShowFakeData] = useState(false);
             const [showCase, setShowCase] = useState(false);
             const [showColor, setShowColor] = useState(false);
             const [showTypography, setShowTypography] = useState(false);
             const [showLayout, setShowLayout] = useState(false);
             const [showEffects, setShowEffects] = useState(false);
             const [showAssets, setShowAssets] = useState(false);
+            /* Main-area view when no feature is open: empty home or the
+               Kanban board (Project Management). Feature panels are
+               mounted once and kept mounted (hidden) after first use
+               so switching views never loses in-progress work; a
+               panel's own Close unmounts it via unmountFeatureView. */
+            const [baseView, setBaseView] = useState('home');
+            const [mountedViews, setMountedViews] = useState(() => new Set());
 
             /* ── Guided tour ── */
             const [showTour, setShowTour] = useState(false);
@@ -13600,10 +14568,10 @@
                     placement: 'auto',
                 },
                 {
-                    target: '[data-tour="board"] .col-hdr, [data-tour="board"]',
+                    target: '[data-tour="board"] .col-hdr, [data-tour="board-nav"], [data-tour="board"]',
                     icon: '📋',
                     title: 'Your board',
-                    body: 'Columns are your workflow stages. Drag cards or column grips to reorder them, or use the arrow button on a card or column to choose its exact destination and position.',
+                    body: 'Your Kanban board lives under Project Management in the header. Columns are your workflow stages. Drag cards or column grips to reorder them, or use the arrow button on a card or column to choose its exact destination and position.',
                     placement: 'auto',
                 },
                 ...APP_FEATURES.map(feature => ({
@@ -14636,7 +15604,7 @@
                     if (e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
                     if (quickMove || openCard || addCardCol || showAddCol || showShortcuts || showEditor || showDraw
                         || showAi || showKroki || showBase64 || showPdf || showImage || showFileSharing || showJson || showCalendar
-                        || showOcr || showDiff || showXml || showYaml || showRegex || showSql || showApi || showCase || showEncoding || showColor || showTypography || showLayout || showEffects || showAssets
+                        || showOcr || showDiff || showXml || showYaml || showRegex || showSql || showApi || showCase || showEncoding || showFakeData || showColor || showTypography || showLayout || showEffects || showAssets
                         || showSyncModal || (activeRoom && conflicts.length && showConflicts) || openFeatureCategory || mobileFeatureMenuOpen) return;
                     const feature = APP_FEATURES.find(item => item.key === e.key.toLowerCase());
                     if (!feature) return;
@@ -14673,6 +15641,7 @@
                 setShowApi(false);
                 setShowCase(false);
                 setShowEncoding(false);
+                setShowFakeData(false);
                 setShowColor(false);
                 setShowTypography(false);
                 setShowLayout(false);
@@ -14686,6 +15655,33 @@
                 setShowNotifPrompt(false);
             }
 
+            /* Home shows the (currently empty) home screen; Project
+               Management shows the Kanban board. Both close any open
+               feature view — its panel stays mounted (hidden) with its
+               work intact, ready to reopen from the header. */
+            function goHome() {
+                closeFeaturePanels();
+                setBaseView('home');
+            }
+
+            function goBoard() {
+                closeFeaturePanels();
+                setBaseView('board');
+            }
+
+            /* A panel's own Close: hide it and unmount it, so panels
+               that confirm before discarding (PDF/Image editors, File
+               Sharing) truly discard once the user has confirmed. */
+            function unmountFeatureView(id, setter) {
+                setter(false);
+                setMountedViews(current => {
+                    if (!current.has(id)) return current;
+                    const next = new Set(current);
+                    next.delete(id);
+                    return next;
+                });
+            }
+
             function enableNotifications() {
                 const perm = getNotificationPermission();
                 if (perm === 'unsupported') { addToast('Notifications not supported', 'error'); return; }
@@ -14697,12 +15693,14 @@
 
             function runFeature(id) {
                 const actions = {
+                    board: () => setBaseView('board'),
                     card: () => {
+                        setBaseView('board');
                         if (!cols.length) { addToast('Create a column before adding a card.', 'error'); setShowAddCol(true); }
                         else setAddCardCol(cols[0].id);
                     },
-                    column: () => setShowAddCol(true),
-                    search: () => { setSearchOpen(true); setTimeout(() => searchRef.current?.focus(), 80); },
+                    column: () => { setBaseView('board'); setShowAddCol(true); },
+                    search: () => { setBaseView('board'); setSearchOpen(true); setTimeout(() => searchRef.current?.focus(), 80); },
                     scratch: () => setShowEditor(true),
                     drawing: () => setShowDraw(true),
                     ai: () => setShowAi(true),
@@ -14725,6 +15723,7 @@
                     sql: () => setShowSql(true),
                     api: () => setShowApi(true),
                     encoding: () => setShowEncoding(true),
+                    fakedata: () => setShowFakeData(true),
                     case: () => setShowCase(true),
                     calendar: () => { setCalendarInitialTab('events'); setShowCalendar(true); },
                     history: () => { setCalendarInitialTab('timemachine'); setShowCalendar(true); },
@@ -15144,6 +16143,10 @@
                 }
             }
 
+            function rememberLastCard(card, colId) {
+                try { localStorage.setItem('daily_home_last_card', JSON.stringify({ id: card.id, colId, task: card.task, time: Date.now() })); } catch (e) { }
+            }
+
             function onAddCard(col, card) {
                 setCards(c => ({ ...c, [col]: [...(c[col] || []), card] }));
                 addToast('Card added', 'success');
@@ -15224,15 +16227,72 @@
             const hiddenCount = hiddenCols.length + hiddenCards.length;
             const activeTimers = Object.values(timers).filter(t => t.running && t.remaining > 0).length;
 
+            /* ── Main-area views: exactly one feature at a time ──
+               The show* flags stay the source of truth (every existing
+               opener keeps working); this derives the visible view and
+               closes any other feature when a new one opens, whichever
+               path opened it (header, Tools, shortcut, or tour). */
+            const featureViewFlags = {
+                scratch: showEditor, drawing: showDraw, ai: showAi, ocr: showOcr,
+                diff: showDiff, base64: showBase64, pdf: showPdf, image: showImage,
+                color: showColor, typo: showTypography, layout: showLayout,
+                effects: showEffects, assets: showAssets, files: showFileSharing,
+                diagrams: showKroki, json: showJson, xml: showXml, yaml: showYaml,
+                regex: showRegex, sql: showSql, api: showApi, encoding: showEncoding, fakedata: showFakeData,
+                case: showCase, calendar: showCalendar,
+            };
+            const featureViewSetters = {
+                scratch: setShowEditor, drawing: setShowDraw, ai: setShowAi, ocr: setShowOcr,
+                diff: setShowDiff, base64: setShowBase64, pdf: setShowPdf, image: setShowImage,
+                color: setShowColor, typo: setShowTypography, layout: setShowLayout,
+                effects: setShowEffects, assets: setShowAssets, files: setShowFileSharing,
+                diagrams: setShowKroki, json: setShowJson, xml: setShowXml, yaml: setShowYaml,
+                regex: setShowRegex, sql: setShowSql, api: setShowApi, encoding: setShowEncoding, fakedata: setShowFakeData,
+                case: setShowCase, calendar: setShowCalendar,
+            };
+            const activeFeatureView = Object.keys(featureViewFlags).find(id => featureViewFlags[id]) || null;
+            const activeView = activeFeatureView || baseView;
+            const prevFeatureFlagsRef = useRef({});
+            useLayoutEffect(() => {
+                const prev = prevFeatureFlagsRef.current;
+                const newlyOpened = Object.keys(featureViewFlags)
+                    .filter(id => featureViewFlags[id] && !prev[id]);
+                prevFeatureFlagsRef.current = featureViewFlags;
+                if (!newlyOpened.length) return;
+                const keep = newlyOpened[newlyOpened.length - 1];
+                /* Count tool opens for the calm home's "Most used tools" */
+                try {
+                    if (HOME_TOOL_IDS.indexOf(keep) !== -1) {
+                        const counts = JSON.parse(localStorage.getItem('daily_home_tool_counts') || '{}') || {};
+                        counts[keep] = (counts[keep] || 0) + 1;
+                        localStorage.setItem('daily_home_tool_counts', JSON.stringify(counts));
+                    }
+                } catch (e) { }
+                Object.keys(featureViewFlags).forEach(id => {
+                    if (id !== keep && featureViewFlags[id]) featureViewSetters[id](false);
+                });
+                /* OCR is excluded from keep-alive so its camera stream
+                   always stops when the view is left or closed. */
+                if (keep !== 'ocr') {
+                    setMountedViews(current => {
+                        if (current.has(keep)) return current;
+                        const next = new Set(current);
+                        next.add(keep);
+                        return next;
+                    });
+                }
+            });
+            /* Device Sync preview and Collaborate are board views. */
+            useEffect(() => {
+                if (deviceSync || collaborative) setBaseView('board');
+            }, [deviceSync, collaborative]);
+
             const overflowItems = [
+                { icon: 'Columns3', label: 'Kanban Board', action: () => goBoard() },
+                { icon: 'Plus', label: 'New card', action: () => runFeature('card') },
                 { icon: 'RefreshCw', label: 'Device Sync', action: () => runFeature('sync') },
                 { icon: 'Users', label: 'Collaborate', action: () => runFeature('collaborate') },
-                {
-                    icon: '🔍', label: 'Search', action: () => {
-                        setSearchOpen(o => !o); if (!searchOpen)
-                            setTimeout(() => searchRef.current?.focus(), 80);
-                    }
-                },
+                { icon: '🔍', label: 'Search', action: () => runFeature('search') },
                 { icon: '📝', label: 'Scratch Pad', action: () => setShowEditor(o => !o) },
                 { icon: '✏️', label: 'Drawing Board', action: () => setShowDraw(true) },
                 { icon: '🤖', label: 'AI Assistants', action: () => setShowAi(o => !o) },
@@ -15256,6 +16316,7 @@
                 { icon: 'CaseSensitive', label: 'Case & String Utilities', action: () => setShowCase(true) },
                 { icon: 'Database', label: 'SQL Formatter', action: () => setShowSql(true) },
                 { icon: 'Send', label: 'API Request Tester', action: () => setShowApi(true) },
+                { icon: 'Dices', label: 'Fake Test Data Generator', action: () => setShowFakeData(true) },
 
                 null,
                 { icon: '📅', label: 'Calendar', action: () => runFeature('calendar') },
@@ -15308,7 +16369,9 @@
                     {FEATURE_CATEGORIES.map(group => {
                         const isOpen = openFeatureCategory === group.label;
                         return <div key={group.label} style={{ position: 'relative' }}>
-                            <HeaderTool icon={group.icon} label={group.label} active={isOpen}
+                            <HeaderTool icon={group.icon} label={group.label} active={isOpen
+                                || (group.label === 'Project Management' && activeView === 'board')}
+                                tour={group.label === 'Project Management' ? 'board-nav' : undefined}
                                 onClick={() => setOpenFeatureCategory(isOpen ? null : group.label)} />
                             {isOpen && <FeatureLauncher group={group}
                                 onClose={() => setOpenFeatureCategory(null)}
@@ -15361,7 +16424,7 @@
 
             const renderDesktopHeader = () => (
                 <>
-                    <div className="stats-desktop" style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                    {activeView === 'board' && <div className="stats-desktop" style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
                         <div className="stat-pill">{totalAll} tasks</div>
                         {totalBlockers > 0 && <div className="stat-pill red"><Icon name="CircleAlert" size="1em" /> {totalBlockers}</div>}
                         {totalDone > 0 && <div className="stat-pill green"><Icon name="Check" size="1em" /> {totalDone}</div>}
@@ -15369,9 +16432,9 @@
                             color: 'var(--blue)',
                             borderColor: 'var(--blue-dim)', background: 'var(--blue-dim)'
                         }}><Icon name="Timer" size="1em" /> {activeTimers}</div>}
-                    </div>
+                    </div>}
                     <div style={{ marginLeft: 'auto', display: 'flex', gap: 3, alignItems: 'center' }}>
-                        <div className="search-wrap">
+                        {activeView === 'board' && <div className="search-wrap">
                             {searchOpen && (<div style={{
                                 position: 'relative', display: 'flex',
                                 alignItems: 'center'
@@ -15392,8 +16455,8 @@
                                 setSearchOpen(o => !o); if (!searchOpen) setTimeout(() => searchRef
                                     .current?.focus(), 80);
                             }} aria-label="Search" title="Search (/)" data-tour="search"><Icon name="Search" /></button>
-                        </div>
-                        {renderHiddenControl()}
+                        </div>}
+                        {activeView === 'board' && renderHiddenControl()}
                         <HeaderTool icon="NotebookPen" label="Scratch Pad" tour="scratch" active={showEditor}
                             onClick={() => setShowEditor(o => !o)} />
                         {renderFeatureCategories()}
@@ -15403,7 +16466,7 @@
 
             const renderMobileTabletHeader = () => (
                 <>
-                    <div className="header-stats" style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                    {activeView === 'board' && <div className="header-stats" style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
                         <div className="stat-pill" style={{ fontSize: 10, padding: '2px 6px' }}>{totalAll}</div>
                         {totalBlockers > 0 && <div className="stat-pill red" style={{ fontSize: 10, padding: '2px 6px' }}>
                             <Icon name="CircleAlert" size="1em" />{totalBlockers}</div>}
@@ -15412,9 +16475,9 @@
                             color: 'var(--blue)', borderColor: 'var(--blue-dim)',
                             background: 'var(--blue-dim)'
                         }}><Icon name="Timer" size="1em" />{activeTimers}</div>}
-                    </div>
+                    </div>}
                     <div className="compact-header-actions" style={{ marginLeft: 'auto', display: 'flex', gap: 3, alignItems: 'center' }}>
-                        {searchOpen && (<div className="header-search" style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                        {activeView === 'board' && searchOpen && (<div className="header-search" style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                             <span style={{
                                 position: 'absolute', left: 8, top: '50%', transform: 'translateY(-50%)',
                                 color: 'var(--text3)', pointerEvents: 'none'
@@ -15427,11 +16490,13 @@
                                         setSearchOpen(false);
                                     }
                                 }} style={{ paddingLeft: 28 }} /></div>)}
-                        <button className={`ibtn${searchOpen ? ' active' : ''}`} aria-label="Search" title="Search cards (/)" data-tour="search" onClick={() => {
+                        {activeView === 'board' && <button className={`ibtn${searchOpen ? ' active' : ''}`} aria-label="Search" title="Search cards (/)" data-tour="search" onClick={() => {
                             setSearchOpen(o =>
                                 !o); if (!searchOpen) setTimeout(() => searchRef.current?.focus(), 80);
-                        }}><Icon name="Search" /></button>
-                        {renderHiddenControl()}
+                        }}><Icon name="Search" /></button>}
+                        {activeView === 'board' && renderHiddenControl()}
+                        <HeaderTool icon="Columns3" label="Project Management" tour="board-nav" active={activeView === 'board'}
+                            onClick={() => goBoard()} />
                         <HeaderTool icon="NotebookPen" label="Scratch Pad" tour="scratch" active={showEditor}
                             onClick={() => setShowEditor(o => !o)} />
                         {renderMobileFeatureCategoryMenu()}
@@ -15439,28 +16504,23 @@
                 </>
             );
 
-            if (showDraw) {
-                return (
-                    <>
-                        <DrawPanel onClose={() => setShowDraw(false)} light={light} />
-                        <Toast toasts={toasts} />
-                        <AlarmOverlay alarms={alarms} onDismiss={dismissAlarms} />
-                    </>
-                );
-            }
-
             return (
                 <div className="app">
                     <div className="header">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, marginRight: 4 }}>
+                        <button type="button" className="brand-home" onClick={() => goHome()}
+                            aria-label="Daily home" title="Home">
                             <img
                                 src="./daily-icon.png"
-                                alt="Daily"
+                                alt=""
                                 style={{ width: 26, height: 26, borderRadius: 6, display: 'block', flexShrink: 0 }}
                                 onError={e => { e.currentTarget.style.display = 'none'; }}
                             />
-                            <div className="logo" style={{ marginRight: 0 }}>Daily<span>.</span></div>
-                        </div>
+                            <span className="logo" style={{ marginRight: 0 }}>Daily<span>.</span></span>
+                        </button>
+                        <button className={`ibtn header-home${activeView === 'home' ? ' active' : ''}`}
+                            onClick={() => goHome()} aria-label="Home" title="Home" data-tour="home">
+                            <Icon name="House" />
+                        </button>
                         {!online && (
                             <div className="offline-pill"
                                 title="No internet connection — all data stays on this device">
@@ -15496,6 +16556,23 @@
                             || ['preparing', 'applying'].includes(commitStatus?.phase)} onClick={commitFinalBoard}>Commit final board</button>
                         <button className="btn" onClick={() => runFeature('sync')}>Device Sync details</button>
                     </div>}
+                    <main className="app-main">
+                    {!activeFeatureView && baseView === 'home' && (
+                        <HomeScreen
+                            cols={cols} cards={cards} timers={timers} now={now}
+                            scratchTabs={scratchTabs} activeScratchTab={activeScratchTab}
+                            onFeature={runFeature}
+                            onOpenBoard={goBoard}
+                            onOpenCard={(card, colId) => { rememberLastCard(card, colId); setBaseView('board'); setOpenCard(card); setOpenCardCol(colId); }}
+                            onQuickAddCard={(title) => {
+                                const col = cols.find(c => !c.hidden) || cols[0];
+                                if (!col) return false;
+                                onAddCard(col.id, { id: uid(), task: title, priority: 'None', content: '', color: '', createdAt: new Date().toISOString(), expiryDays: null });
+                                return true;
+                            }}
+                        />
+                    )}
+                    <div className={'feature-view-host' + (activeView === 'board' ? '' : ' is-hidden')}>
                     <div className="board-wrap">
                         <div className="board" ref={boardRef} data-tour="board"
                             inert={deviceSync && ['preparing', 'applying'].includes(commitStatus?.phase) ? '' : undefined} onDragEnd={() => {
@@ -15517,6 +16594,7 @@
                                     holdPreview={holdMove?.active === col.id ? holdMove.card : null}
                                     onOpen={card => {
                                         if (consumeHoldClick()) return;
+                                        rememberLastCard(card, col.id);
                                         setFollowHost(false);
                                         setOpenCard(card);
                                         setOpenCardCol(col.id);
@@ -15537,9 +16615,36 @@
                         {collaborative && peerStatus === 'connected' && <CollaborationCursors boardRef={boardRef}
                             cursors={remoteCursors} participants={participants} sessionId={SESSION_ID.current} />}
                     </div>
-                    <button className="fab" data-tour="fab" onClick={() => runFeature('card')} title="New card (N)" aria-label="New card (N)">
+                    </div>
+                    {(showDraw || mountedViews.has('drawing')) && <div className={'feature-view-host' + (activeFeatureView === 'drawing' ? '' : ' is-hidden')}><DrawPanel onClose={() => unmountFeatureView('drawing', setShowDraw)} light={light} /></div>}
+                    {(showEditor || mountedViews.has('scratch')) && <div className={'feature-view-host' + (activeFeatureView === 'scratch' ? '' : ' is-hidden')}><ScratchPad content={scratch} onChange={setScratch} tabs={scratchTabs} onTabsChange={setScratchTabs} activeTab={activeScratchTab} onActiveTabChange={setActiveScratchTab} addToast={addToast} onClose={() => unmountFeatureView('scratch', setShowEditor)} /></div>}
+                    {(showAi || mountedViews.has('ai')) && <div className={'feature-view-host' + (activeFeatureView === 'ai' ? '' : ' is-hidden')}><AiPanel onClose={() => unmountFeatureView('ai', setShowAi)} /></div>}
+                    {showOcr && <div className="feature-view-host"><OcrPanel onClose={() => setShowOcr(false)} addToast={addToast} /></div>}
+                    {(showDiff || mountedViews.has('diff')) && <div className={'feature-view-host' + (activeFeatureView === 'diff' ? '' : ' is-hidden')}><DiffPanel onClose={() => unmountFeatureView('diff', setShowDiff)} addToast={addToast} /></div>}
+                    {(showBase64 || mountedViews.has('base64')) && <div className={'feature-view-host' + (activeFeatureView === 'base64' ? '' : ' is-hidden')}><Converter onClose={() => unmountFeatureView('base64', setShowBase64)} /></div>}
+                    {(showKroki || mountedViews.has('diagrams')) && <div className={'feature-view-host' + (activeFeatureView === 'diagrams' ? '' : ' is-hidden')}><KrokiPanel onClose={() => unmountFeatureView('diagrams', setShowKroki)} /></div>}
+                    {(showJson || mountedViews.has('json')) && <div className={'feature-view-host' + (activeFeatureView === 'json' ? '' : ' is-hidden')}><JsonPanel onClose={() => unmountFeatureView('json', setShowJson)} /></div>}
+                    {(showXml || mountedViews.has('xml')) && <div className={'feature-view-host' + (activeFeatureView === 'xml' ? '' : ' is-hidden')}><window.DailyDeveloperTools.XmlFormatter Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('xml', setShowXml)} /></div>}
+                    {(showYaml || mountedViews.has('yaml')) && <div className={'feature-view-host' + (activeFeatureView === 'yaml' ? '' : ' is-hidden')}><window.DailyDeveloperTools.YamlJsonConverter Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('yaml', setShowYaml)} /></div>}
+                    {(showRegex || mountedViews.has('regex')) && <div className={'feature-view-host' + (activeFeatureView === 'regex' ? '' : ' is-hidden')}><window.DailyDeveloperTools.RegexTester Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('regex', setShowRegex)} /></div>}
+                    {(showSql || mountedViews.has('sql')) && <div className={'feature-view-host' + (activeFeatureView === 'sql' ? '' : ' is-hidden')}><window.DailyDeveloperTools.SqlFormatter Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('sql', setShowSql)} /></div>}
+                    {(showApi || mountedViews.has('api')) && <div className={'feature-view-host' + (activeFeatureView === 'api' ? '' : ' is-hidden')}><window.DailyDeveloperTools.ApiTester Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('api', setShowApi)} /></div>}
+                    {(showEncoding || mountedViews.has('encoding')) && <div className={'feature-view-host' + (activeFeatureView === 'encoding' ? '' : ' is-hidden')}><window.DailyDeveloperTools.EncodingSecurity Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('encoding', setShowEncoding)} /></div>}
+                    {(showFakeData || mountedViews.has('fakedata')) && <div className={'feature-view-host' + (activeFeatureView === 'fakedata' ? '' : ' is-hidden')}><window.DailyDeveloperTools.FakeTestDataGenerator Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('fakedata', setShowFakeData)} /></div>}
+                    {(showCase || mountedViews.has('case')) && <div className={'feature-view-host' + (activeFeatureView === 'case' ? '' : ' is-hidden')}><window.DailyCaseStringUtilities.CaseStringUtilities Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('case', setShowCase)} /></div>}
+                    {(showCalendar || mountedViews.has('calendar')) && <div className={'feature-view-host' + (activeFeatureView === 'calendar' ? '' : ' is-hidden')}><CalendarPanel key={calendarInitialTab} onClose={() => unmountFeatureView('calendar', setShowCalendar)} addToast={addToast} initialTab={calendarInitialTab} /></div>}
+                    {(showPdf || mountedViews.has('pdf')) && <div className={'feature-view-host' + (activeFeatureView === 'pdf' ? '' : ' is-hidden')}><window.DailyPdfEditor Panel={FloatingPanel} Icon={Icon} MdEditor={MdEditor} onClose={() => unmountFeatureView('pdf', setShowPdf)} /></div>}
+                    {(showImage || mountedViews.has('image')) && <div className={'feature-view-host' + (activeFeatureView === 'image' ? '' : ' is-hidden')}><window.DailyImageEditor Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('image', setShowImage)} /></div>}
+                    {(showColor || mountedViews.has('color')) && <div className={'feature-view-host' + (activeFeatureView === 'color' ? '' : ' is-hidden')}><window.DailyColorTools.ColorTools Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('color', setShowColor)} /></div>}
+                    {(showTypography || mountedViews.has('typo')) && <div className={'feature-view-host' + (activeFeatureView === 'typo' ? '' : ' is-hidden')}><window.DailyTypographyTools.TypographyTools Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('typo', setShowTypography)} /></div>}
+                    {(showLayout || mountedViews.has('layout')) && <div className={'feature-view-host' + (activeFeatureView === 'layout' ? '' : ' is-hidden')}><window.DailyLayoutTools.LayoutTools Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('layout', setShowLayout)} /></div>}
+                    {(showEffects || mountedViews.has('effects')) && <div className={'feature-view-host' + (activeFeatureView === 'effects' ? '' : ' is-hidden')}><window.DailyEffectsTools.VisualEffects Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('effects', setShowEffects)} /></div>}
+                    {(showAssets || mountedViews.has('assets')) && <div className={'feature-view-host' + (activeFeatureView === 'assets' ? '' : ' is-hidden')}><window.DailyAssetsTools.AssetsTools Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('assets', setShowAssets)} /></div>}
+                    {(showFileSharing || mountedViews.has('files')) && <div className={'feature-view-host' + (activeFeatureView === 'files' ? '' : ' is-hidden')}><window.DailyFileSharing Panel={FloatingPanel} serverUrl={serverUrl} onClose={() => unmountFeatureView('files', setShowFileSharing)} /></div>}
+                    </main>
+                    {!activeFeatureView && baseView === 'board' && <button className="fab" data-tour="fab" onClick={() => runFeature('card')} title="New card (N)" aria-label="New card (N)">
                         <Icon name="Plus" size={18} />
-                    </button>
+                    </button>}
 
                     {openCard && openCardCol && (<CardModal card={openCard} col={openCardCol} cols={cols} now={now}
                         timers={timers} setTimers={setTimers} addToast={addToast} onClose={() => {
@@ -15558,34 +16663,6 @@
                     {showShortcuts && <ShortcutsPanel onClose={() => setShowShortcuts(false)} onAction={id => {
                         closeFeaturePanels(); runFeature(id);
                     }} />}
-                    {showEditor && <ScratchPad content={scratch} onChange={setScratch} tabs={scratchTabs} onTabsChange={setScratchTabs}
-                        activeTab={activeScratchTab} onActiveTabChange={setActiveScratchTab} addToast={addToast} onClose={() => setShowEditor(
-                        false)} />}
-                    {showAi && <AiPanel onClose={() => setShowAi(false)} />}
-                    {showKroki && <KrokiPanel onClose={() => setShowKroki(false)} />}
-                    {showJson && <JsonPanel onClose={() => setShowJson(false)} />}
-                    {showXml && <window.DailyDeveloperTools.XmlFormatter Panel={FloatingPanel} Icon={Icon} onClose={() => setShowXml(false)} />}
-                    {showYaml && <window.DailyDeveloperTools.YamlJsonConverter Panel={FloatingPanel} Icon={Icon} onClose={() => setShowYaml(false)} />}
-                    {showRegex && <window.DailyDeveloperTools.RegexTester Panel={FloatingPanel} Icon={Icon} onClose={() => setShowRegex(false)} />}
-                    {showSql && <window.DailyDeveloperTools.SqlFormatter Panel={FloatingPanel} Icon={Icon} onClose={() => setShowSql(false)} />}
-                    {showApi && <window.DailyDeveloperTools.ApiTester Panel={FloatingPanel} Icon={Icon} onClose={() => setShowApi(false)} />}
-                    {showEncoding && <window.DailyDeveloperTools.EncodingSecurity Panel={FloatingPanel} Icon={Icon} onClose={() => setShowEncoding(false)} />}
-                    {showCase && <window.DailyCaseStringUtilities.CaseStringUtilities Panel={FloatingPanel} Icon={Icon} onClose={() => setShowCase(false)} />}
-                    {showCalendar && <CalendarPanel onClose={() => setShowCalendar(false)} addToast={addToast}
-                        initialTab={calendarInitialTab} />}
-                    {showOcr && <OcrPanel onClose={() => setShowOcr(false)} addToast={addToast} />}
-                    {showDiff && <DiffPanel onClose={() => setShowDiff(false)} addToast={addToast} />}
-
-                    {showBase64 && <Converter onClose={() => setShowBase64(false)} />}
-                    {showPdf && <window.DailyPdfEditor Panel={FloatingPanel} Icon={Icon} MdEditor={MdEditor} onClose={() => setShowPdf(false)} />}
-                    {showImage && <window.DailyImageEditor Panel={FloatingPanel} Icon={Icon} onClose={() => setShowImage(false)} />}
-                    {showColor && <window.DailyColorTools.ColorTools Panel={FloatingPanel} Icon={Icon} onClose={() => setShowColor(false)} />}
-                    {showTypography && <window.DailyTypographyTools.TypographyTools Panel={FloatingPanel} Icon={Icon} onClose={() => setShowTypography(false)} />}
-                    {showLayout && <window.DailyLayoutTools.LayoutTools Panel={FloatingPanel} Icon={Icon} onClose={() => setShowLayout(false)} />}
-                    {showEffects && <window.DailyEffectsTools.VisualEffects Panel={FloatingPanel} Icon={Icon} onClose={() => setShowEffects(false)} />}
-                    {showAssets && <window.DailyAssetsTools.AssetsTools Panel={FloatingPanel} Icon={Icon} onClose={() => setShowAssets(false)} />}
-                    {showFileSharing && <window.DailyFileSharing Panel={FloatingPanel} serverUrl={serverUrl}
-                        onClose={() => setShowFileSharing(false)} />}
                     {showSyncModal && syncDialog === 'device' && <DeviceSyncModal
                         onClose={() => setShowSyncModal(false)} roomId={roomId} setRoomId={setRoomId}
                         serverUrl={serverUrl} setServerUrl={setServerUrl} createRoom={createRoom} joinRoom={joinRoom}

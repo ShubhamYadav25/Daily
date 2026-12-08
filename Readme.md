@@ -19,6 +19,17 @@ Daily. is a lightweight yet feature-rich productivity and daily tracking applica
 
 Whether you're a **solo entrepreneur**, **student**, **freelancer**, or **team lead** — Daily. keeps you organized without the clutter.
 
+### 🧭 Navigation: Home, Project Management & full-screen features
+
+The app opens on an **empty Home screen** (more home widgets may come later). Use the header to move around:
+
+- **Home** (house button, top-left) — returns to the empty home screen from anywhere.
+- **Project Management** (first header section) — **Kanban Board**, New card, New column and Search. Clicking **Kanban Board** is how you reach your board; the board is no longer the start screen.
+- **Every other feature fills the main area** instead of opening a floating pop-up. Opening another feature replaces the current one in the same area; the previous feature is closed from view (its work stays put in this tab if you reopen it — closing a panel with its **×** button discards it, after confirmation in the editors/File Sharing).
+- **Pop-ups are only for small jobs now**: new/edit card, new column, quick-move, Device Sync / Collaborate setup, conflict review, shortcuts, confirmations, alerts, toasts and the tour.
+- **Escape** closes the current feature/dialog and returns to Home or the board, whichever you came from. Keyboard shortcuts work from Home and the board (not while a feature or dialog is open).
+- **Responsive shell**: the header is icon-only at every size (hover/focus shows each section's name, as before); tablet and phone use a compact header (Home · Project Management · Scratch Pad · Features). Features use a bottom-sheet menu on phones, and every feature view stretches to the full main area at any width.
+
 ---
 
 ## 🚀 Core Features
@@ -50,6 +61,7 @@ Whether you're a **solo entrepreneur**, **student**, **freelancer**, or **team l
 - **API Request Tester** – Send HTTP requests and inspect status, headers, timing and response payloads; generate a cURL command from the current request or import one to fill URL, method, headers, auth, body and timeout
 - **Case & String Utilities** — Convert between 11 naming styles, slugify, trim/clean whitespace, dedupe and sort lines, and chain operations in a pipeline with live text statistics
 - **Encoding & Security** — Encode/decode Base64, URL and HTML, decode JWT header/payload/expiry locally, generate MD5, SHA-1 and SHA-256 hashes, create UUID/ULID identifiers, passwords and secrets, and convert Unix timestamps to readable dates in any time zone
+- **Fake Test Data Generator** (Developer, shortcut `.`) — Generate realistic fake names, emails, phone numbers, addresses, companies and job titles in bulk (US, UK or Indian locales), plus Luhn-valid test credit card numbers with type, expiry and CVV. Pick fields and up to 10,000 rows, optionally set a seed for reproducible data, preview in a table or as JSON/CSV, then copy or download the full dataset. Or switch to **Custom schema** mode: paste a JSON Schema or sample JSON and generate rows in exactly that structure (nested objects/arrays, enums, formats, bounds, patterns, `$ref`s) — JSON export preserves the shape, CSV flattens it. Generated locally; card numbers are test numbers only
 - **Color Tools** (Design, shortcut `8`) — Palette generator from one base colour with complementary/analogous/triadic harmonies and a 50–900 design-system scale; WCAG AA/AAA contrast checker with a nearest passing colour suggestion; HEX/RGB/HSL/OKLCH/CMYK converter with copy-as-CSS-variables and Tailwind config; palette extraction from an uploaded image; protanopia/deuteranopia/tritanopia vision simulator for palettes, sample designs and images; and a linear/radial/mesh gradient builder with CSS output and presets. All colour work runs locally.
 - **Typography Tools** (Design, shortcut `9`) — Font pairing finder with curated Google Fonts heading/body combinations, mood filters, a shuffle generator, and live preview with your own text; type scale generator (base size × ratio presets from 1.125 to 1.618 or custom, in px/rem with per-step line-height recommendations and copyable CSS); fluid type calculator producing CSS `clamp()` values with a viewport simulator; and a font tester comparing up to six fonts side by side across weights and sizes. Google Fonts load on demand and previews fall back to system fonts offline.
 - **Layout & Spacing** (Design, shortcut `0`) — Grid and flexbox playground with visual controls (tracks including auto-fit minmax, alignment, direction, wrap, gap) that output clean copyable CSS; spacing/8-pt system generator from any base unit with px/rem scale, visual bars, CSS-variable and Tailwind exports; a searchable reference of device viewport sizes, social media image sizes and aspect ratios; and a responsive previewer rendering a sample design or any URL at phone, tablet and desktop widths at once (some sites block embedding and appear blank).
@@ -317,6 +329,7 @@ New browsers automatically show an **interactive guided tour** of every feature.
 | **3** | Regex Tester | Test patterns, flags, matches and replacements |
 | **4** | SQL Formatter | Format SQL for multiple dialects |
 | **5** | API Request Tester | Send HTTP requests and inspect responses |
+| **.** | Fake Test Data Generator | Generate bulk fake names, emails, addresses and test cards; export CSV/JSON |
 | **6** | Case & String Utilities | Convert case, slugify, clean, dedupe, sort and chain operations |
 | **Z** | ZPL Generator | Create printer labels |
 | **C** | Calendar Events | View and sync calendar |

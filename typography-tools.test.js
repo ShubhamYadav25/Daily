@@ -302,7 +302,7 @@ test('typography tools are wired into the Design header section', () => {
         "ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets']",
         'const [showTypography, setShowTypography]', 'typo: () => setShowTypography(true)',
         'showColor || showTypography', 'setShowTypography(false);',
-        '{showTypography && <window.DailyTypographyTools.TypographyTools',
+        "(showTypography || mountedViews.has('typo'))", '<window.DailyTypographyTools.TypographyTools',
         "label: 'Typography Tools', action: () => setShowTypography(true)"
     ]) assert.ok(index.includes(expected), expected);
 

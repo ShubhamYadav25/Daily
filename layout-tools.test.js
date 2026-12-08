@@ -283,7 +283,7 @@ test('layout tools are wired into the Design header section', () => {
         "ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets']",
         'const [showLayout, setShowLayout]', 'layout: () => setShowLayout(true)',
         'showTypography || showLayout', 'setShowLayout(false);',
-        '{showLayout && <window.DailyLayoutTools.LayoutTools',
+        "(showLayout || mountedViews.has('layout'))", '<window.DailyLayoutTools.LayoutTools',
         "label: 'Layout & Spacing', action: () => setShowLayout(true)"
     ]) assert.ok(index.includes(expected), expected);
 

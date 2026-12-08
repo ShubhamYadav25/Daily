@@ -348,7 +348,7 @@ test('assets tools are wired into the Design header section', () => {
         "ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets']",
         'const [showAssets, setShowAssets]', 'assets: () => setShowAssets(true)',
         'showEffects || showAssets', 'setShowAssets(false);',
-        '{showAssets && <window.DailyAssetsTools.AssetsTools',
+        "(showAssets || mountedViews.has('assets'))", '<window.DailyAssetsTools.AssetsTools',
         "label: 'Assets & Images', action: () => setShowAssets(true)"
     ]) assert.ok(index.includes(expected), expected);
 
