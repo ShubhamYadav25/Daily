@@ -821,6 +821,16 @@
         var useState = React.useState, useEffect = React.useEffect, useRef = React.useRef, useMemo = React.useMemo;
 
         var tabPair = useState('svg'); var tab = tabPair[0], setTab = tabPair[1];
+        useEffect(function () {
+            function applySubfeature(detail) {
+                if (!detail || detail.parent !== 'assets') return;
+                if (TABS.some(function (t) { return t.id === detail.tab; })) setTab(detail.tab);
+            }
+            function onSubfeature(event) { applySubfeature(event.detail || {}); }
+            window.addEventListener('daily:open-subfeature', onSubfeature);
+            try { applySubfeature(JSON.parse(sessionStorage.getItem('daily_subfeature_request') || 'null')); } catch (e) { }
+            return function () { window.removeEventListener('daily:open-subfeature', onSubfeature); };
+        }, []);
         var svgInPair = useState(SAMPLE_SVG); var svgInput = svgInPair[0], setSvgInput = svgInPair[1];
         var svgCommentsPair = useState(true); var optComments = svgCommentsPair[0], setOptComments = svgCommentsPair[1];
         var svgMetaPair = useState(true); var optMetadata = svgMetaPair[0], setOptMetadata = svgMetaPair[1];

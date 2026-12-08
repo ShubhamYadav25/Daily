@@ -1654,6 +1654,16 @@
         const [ready, setReady] = useState(false), [busy, setBusy] = useState('Loading editor...');
         const [error, setError] = useState(''), [note, setNote] = useState('');
         const [items, setItems] = useState([]), [active, setActive] = useState(null), [tab, setTab] = useState('geometry');
+        useEffect(() => {
+            function applySubfeature(detail) {
+                if (!detail || detail.parent !== 'image') return;
+                if (['geometry', 'adjust', 'background', 'annotate', 'effects', 'layout', 'design', 'layers', 'creator', 'collage', 'export'].includes(detail.tab)) setTab(detail.tab);
+            }
+            function onSubfeature(event) { applySubfeature(event.detail || {}); }
+            window.addEventListener('daily:open-subfeature', onSubfeature);
+            try { applySubfeature(JSON.parse(sessionStorage.getItem('daily_subfeature_request') || 'null')); } catch (e) { }
+            return () => window.removeEventListener('daily:open-subfeature', onSubfeature);
+        }, []);
         const [size, setSize] = useState({ width: 1, height: 1 }), [zoom, setZoom] = useState(1), [revision, setRevision] = useState(0);
         const [crop, setCrop] = useState(null), [ratio, setRatio] = useState('free');
         const [textTargets, setTextTargets] = useState([]), [editSource, setEditSource] = useState(false), [manualText, setManualText] = useState(null);

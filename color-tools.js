@@ -794,6 +794,16 @@
         }
 
         var tabPair = useState('palette'); var tab = tabPair[0], setTab = tabPair[1];
+        useEffect(function () {
+            function applySubfeature(detail) {
+                if (!detail || detail.parent !== 'color') return;
+                if (TABS.some(function (t) { return t.id === detail.tab; })) setTab(detail.tab);
+            }
+            function onSubfeature(event) { applySubfeature(event.detail || {}); }
+            window.addEventListener('daily:open-subfeature', onSubfeature);
+            try { applySubfeature(JSON.parse(sessionStorage.getItem('daily_subfeature_request') || 'null')); } catch (e) { }
+            return function () { window.removeEventListener('daily:open-subfeature', onSubfeature); };
+        }, []);
         var basePair = useState(readStoredBase); var baseHex = basePair[0], setBaseHex = basePair[1];
         var converterPair = useState(baseHex); var converterText = converterPair[0], setConverterText = converterPair[1];
         var namePair = useState('brand'); var exportName = namePair[0], setExportName = namePair[1];

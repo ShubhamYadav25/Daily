@@ -24,7 +24,7 @@ Whether you're a **solo entrepreneur**, **student**, **freelancer**, or **team l
 The app opens on an **empty Home screen** (more home widgets may come later). Use the header to move around:
 
 - **Home** (house button, top-left) — returns to the empty home screen from anywhere.
-- **Project Management** (first header section) — **Kanban Board**, New card, New column and Search. Clicking **Kanban Board** is how you reach your board; the board is no longer the start screen.
+- **Project Management** (first header section) — **Board**, New card, New column and Search. Clicking **Board** is how you reach your board; the board is no longer the start screen.
 - **Every other feature fills the main area** instead of opening a floating pop-up. Opening another feature replaces the current one in the same area; the previous feature is closed from view (its work stays put in this tab if you reopen it — closing a panel with its **×** button discards it, after confirmation in the editors/File Sharing).
 - **Pop-ups are only for small jobs now**: new/edit card, new column, quick-move, Device Sync / Collaborate setup, conflict review, shortcuts, confirmations, alerts, toasts and the tour.
 - **Escape** closes the current feature/dialog and returns to Home or the board, whichever you came from. Keyboard shortcuts work from Home and the board (not while a feature or dialog is open).

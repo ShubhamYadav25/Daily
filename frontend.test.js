@@ -265,7 +265,7 @@ function harness(overrides = {}) {
         showPdf: false, showImage: false,
         showJson: false, showCalendar: false, showOcr: false, showDiff: false,
         showXml: false, showYaml: false, showRegex: false, showSql: false, showApi: false,
-        showCase: false, showFileSharing: false, showEncoding: false, showFakeData: false, showColor: false, showTypography: false, showLayout: false, showEffects: false, showAssets: false,
+        showCase: false, showFileSharing: false, showEncoding: false, showFakeData: false, showCommandPalette: false, baseView: 'board', showColor: false, showTypography: false, showLayout: false, showEffects: false, showAssets: false,
         openFeatureCategory: null, mobileFeatureMenuOpen: false,
         showSyncModal: false, showConflicts: false,
         commitRef: { current: null },
@@ -1039,4 +1039,26 @@ test('calm home asks location once, shows no quote-source credit, and rotates a 
     assert.ok(source.includes('daily_home_weather_cache'));
     assert.ok(source.includes('daily_home_weather_attempt'));
     assert.ok(source.includes("[[22, 'night'], [19, 'evening'], [14, 'afternoon'], [9, 'morning']]"));
+    assert.ok(!source.includes('Weather via'));
+    assert.ok(source.includes('home-streak-pill'));
+    assert.ok(source.includes('home-logo-tile'));
+    assert.ok(source.includes('--home-accent'));
+});
+
+test('universal command palette is toggleable with ctrl-k and searches every kind of item', () => {
+    assert.ok(source.includes('function buildCommandResults'));
+    assert.ok(source.includes('function CommandPalette'));
+    assert.ok(source.includes("e.key.toLowerCase() !== 'k'"));
+    assert.ok(source.includes('data-cmd-index'));
+    assert.ok(source.includes('aria-label="Universal search"'));
+    assert.ok(source.includes('onOpenScratchTab'));
+    assert.ok(source.includes("homeFmtClock(evt.time)"));
+    assert.ok(source.includes("label: 'Scratch tabs'"));
+    assert.ok(source.includes("label: 'Events'"));
+    assert.ok(source.includes("label: 'Cards'"));
+    assert.ok(source.includes('COMMAND_SUBFEATURES'));
+    assert.ok(source.includes("label: 'Inside features'"));
+    assert.ok(source.includes('daily:open-subfeature'));
+    assert.ok(source.includes("label: 'Hash Generator'"));
+    assert.ok(source.includes("label: 'JWT Decoder'"));
 });

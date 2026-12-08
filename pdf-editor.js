@@ -1168,6 +1168,17 @@
         const [fontWeight, setFontWeight] = useState('normal');
         const [fontStyle, setFontStyle] = useState('normal');
         const [toolsTab, setToolsTab] = useState('edit');
+        useEffect(() => {
+            function applySubfeature(detail) {
+                if (!detail || detail.parent !== 'pdf') return;
+                if (['edit', 'annotate', 'pages', 'review'].includes(detail.tab)) setToolsTab(detail.tab);
+                if (['select', 'replace', 'draw', 'erase', 'highlight', 'blackout'].includes(detail.mode)) setMode(detail.mode);
+            }
+            function onSubfeature(event) { applySubfeature(event.detail || {}); }
+            window.addEventListener('daily:open-subfeature', onSubfeature);
+            try { applySubfeature(JSON.parse(sessionStorage.getItem('daily_subfeature_request') || 'null')); } catch (e) { }
+            return () => window.removeEventListener('daily:open-subfeature', onSubfeature);
+        }, []);
         const [inspectorTab, setInspectorTab] = useState('format');
         const [exportFormat, setExportFormat] = useState('pdf');
         const [exportLimit, setExportLimit] = useState('');

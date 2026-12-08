@@ -288,7 +288,7 @@ test('color tools are wired into the Design header section', () => {
         "id: 'color', key: '8'", "label: 'Color Tools'", "icon: 'Palette'",
         "ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets']",
         'const [showColor, setShowColor]', 'color: () => setShowColor(true)',
-        'showEncoding || showColor', 'setShowColor(false);',
+        'showEncoding', 'showColor', 'setShowColor(false);',
         "(showColor || mountedViews.has('color'))", '<window.DailyColorTools.ColorTools',
         "label: 'Color Tools', action: () => setShowColor(true)"
     ]) assert.ok(index.includes(expected), expected);

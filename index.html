@@ -32,7 +32,7 @@
         (function () {
             'use strict';
 
-            var CACHE_NAME = 'daily-offline-v2';
+            var CACHE_NAME = 'daily-offline-v3';
             var INLINE_MAX = 400 * 1024;   // skip inlining single files above this
 
             var STYLES = [
@@ -252,7 +252,7 @@
                         + "self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));"
                         + "self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).pathname==='/file-sharing-config')return;"
                         + "e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{"
-                        + "if(res&&res.ok){var c=res.clone();caches.open('daily-shell-v1').then(x=>x.put(e.request,c)).catch(()=>{});}"
+                        + "if(res&&res.ok){var c=res.clone();caches.open('daily-shell-v2').then(x=>x.put(e.request,c)).catch(()=>{});}"
                         + "return res;}).catch(()=>caches.match(e.request).then(x=>x||Response.error()))));});";
                     var url = URL.createObjectURL(new Blob([sw], { type: 'application/javascript' }));
                     navigator.serviceWorker.register(url).catch(function () { });
@@ -2175,7 +2175,7 @@
         }
 
         .feature-launcher-scroll {
-            padding: 10px 12px 12px;
+            padding: 12px;
             overflow-y: auto;
             overscroll-behavior: contain
         }
@@ -2183,16 +2183,16 @@
         .feature-launcher-grid {
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 6px
+            gap: 8px
         }
 
         .feature-launcher-item {
             display: flex;
             align-items: center;
-            gap: 7px;
+            gap: 8px;
             min-width: 0;
-            min-height: 38px;
-            padding: 7px 8px;
+            min-height: 40px;
+            padding: 8px 10px;
             border: 1px solid var(--border);
             border-radius: 8px;
             background: var(--bg3);
@@ -4461,7 +4461,10 @@
             background: var(--bg);
             color: var(--text);
             font-family: 'Inter', 'DM Sans', system-ui, sans-serif;
+            /* Brand accent follows the logo: ink on white + vivid blue dot (daily-icon.png) */
+            --home-accent: #4f8ef7;
         }
+        body.light .home-calm { --home-accent: #2563eb; }
         .home-sky { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
         .home-sky-gradient { position: absolute; inset: 0; transition: background 1.2s ease; }
         .wxg-clear-day { background: linear-gradient(180deg, rgba(59,130,246,.17), rgba(59,130,246,.05) 42%, transparent 70%); }
@@ -4507,6 +4510,21 @@
         .home-h1 { font-size: 35px; font-weight: 600; letter-spacing: -.025em; line-height: 1.2; margin-top: 12px; }
         .home-weather { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13.5px; color: var(--text2); min-height: 20px; flex-wrap: wrap; }
         .home-weather .w-temp { font-family: 'DM Mono', monospace; color: var(--text); }
+        .home-brand-row { display: flex; align-items: center; gap: 11px; }
+        .home-logo-tile { width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--border2); box-shadow: 0 3px 10px rgba(0,0,0,.22); flex-shrink: 0; }
+        .home-dot { color: var(--home-accent); font-weight: 700; }
+        .home-meta-row { display: flex; align-items: center; gap: 12px; margin-top: 10px; min-height: 30px; flex-wrap: wrap; }
+        .home-meta-row .home-weather { margin-top: 0; }
+        .home-streak-pill { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; background: var(--bg2); border: 1px solid var(--border2); border-radius: 999px; padding: 6px 14px 6px 10px; font-size: 13px; font-weight: 650; color: var(--text); box-shadow: 0 3px 12px rgba(0,0,0,.16); white-space: nowrap; }
+        .home-streak-pill .flame { font-size: 15px; }
+        .home-streak-pill small { color: var(--text3); font-weight: 500; }
+        /* Logo-blue accents for Home interactions (overrides earlier var(--blue) rules above) */
+        .home-name-form input:focus, .home-grat-form input:focus { border-color: var(--home-accent); }
+        .home-change-name:hover, .home-sec-head button:hover, .home-continue:hover .resume,
+        .home-moment.is-button:hover .resume, .home-geo-btn:hover { color: var(--home-accent); }
+        .home-capture:focus-within { border-color: var(--home-accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--home-accent) 14%, transparent); }
+        .home-item .dot { background: var(--home-accent); }
+        .home-breathe-circle { background: radial-gradient(circle at 35% 35%, color-mix(in srgb, var(--home-accent) 45%, transparent), color-mix(in srgb, var(--home-accent) 12%, transparent)); }
         .home-name-form { display: flex; align-items: center; gap: 9px; margin-top: 14px; font-size: 13.5px; color: var(--text2); flex-wrap: wrap; }
         .home-name-form input { background: var(--bg2); border: 1px solid var(--border2); border-radius: 9px; color: var(--text); font-family: inherit; font-size: 14px; padding: 8px 12px; width: 190px; max-width: 100%; outline: none; }
         .home-name-form input:focus { border-color: var(--blue); }
@@ -4706,10 +4724,52 @@
 
         .feature-launcher-item.board-item {
             grid-column: 1 / -1;
+            width: 100%;
             border-color: var(--blue);
             background: var(--blue-dim);
             color: var(--text);
             font-weight: 600;
+        }
+
+        .feature-launcher-item.span-all {
+            grid-column: 1 / -1;
+        }
+
+        /* ── Universal search command palette (Ctrl/⌘K) ── */
+        .command-overlay {
+            position: fixed; inset: 0; z-index: 1200;
+            background: rgba(5, 6, 8, .62); backdrop-filter: blur(3px);
+            display: flex; justify-content: center; align-items: flex-start;
+            padding: 12vh 16px 16px;
+        }
+        .command-panel {
+            width: min(640px, 100%); max-height: min(70vh, 560px);
+            display: flex; flex-direction: column;
+            background: var(--bg2); border: 1px solid var(--border2); border-radius: 14px;
+            box-shadow: 0 24px 64px rgba(0,0,0,.5); overflow: hidden;
+            animation: commandIn .16s ease;
+        }
+        @keyframes commandIn { from { opacity: 0; transform: translateY(-6px) scale(.99); } to { opacity: 1; transform: none; } }
+        .command-input-row { display: flex; align-items: center; gap: 10px; padding: 13px 16px; border-bottom: 1px solid var(--border); color: var(--text3); flex-shrink: 0; }
+        .command-input { flex: 1; min-width: 0; background: none; border: none; outline: none; color: var(--text); font-size: 15px; font-family: inherit; }
+        .command-input::placeholder { color: var(--text3); }
+        .command-kbd { font-size: 10px; font-family: 'DM Mono', monospace; color: var(--text3); background: var(--bg4); border: 1px solid var(--border2); border-radius: 5px; padding: 2px 6px; flex-shrink: 0; }
+        .command-results { overflow-y: auto; padding: 8px; overscroll-behavior: contain; }
+        .command-group-title { padding: 10px 10px 5px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text3); }
+        .command-item { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 42px; padding: 8px 10px; border-radius: 9px; text-align: left; background: none; border: none; color: var(--text2); font-family: inherit; cursor: pointer; }
+        .command-item.active, .command-item:hover { background: var(--bg3); }
+        .command-item.active { color: var(--text); }
+        .command-item .ic { color: var(--text3); display: inline-flex; flex-shrink: 0; }
+        .command-item.active .ic { color: var(--blue); }
+        .command-item .t { font-size: 14px; font-weight: 550; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .command-item .m { display: block; font-size: 12px; color: var(--text3); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
+        .command-item .hint { margin-left: auto; font-size: 11px; font-family: 'DM Mono', monospace; color: var(--text3); flex-shrink: 0; }
+        .command-empty { padding: 30px 16px; text-align: center; color: var(--text3); font-size: 13.5px; line-height: 1.6; }
+        .home-search-link { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 550; color: var(--text3); padding: 5px 8px; border-radius: 8px; flex-shrink: 0; }
+        .home-search-link:hover { color: var(--text); background: var(--bg2); }
+        @media (max-width: 640px) {
+            .command-overlay { padding: 7vh 10px 10px; }
+            .command-item { min-height: 46px; }
         }
 
         .feature-launcher-item.board-item:hover,
@@ -7781,6 +7841,16 @@
             const online = useOnline();
 
             const [mode, setMode] = useState('ocr'); // 'ocr', 'qr', 'barcode'
+            useEffect(() => {
+                function applySubfeature(detail) {
+                    if (!detail || detail.parent !== 'ocr') return;
+                    if (['ocr', 'qr', 'barcode'].includes(detail.tab)) setMode(detail.tab);
+                }
+                function onSubfeature(event) { applySubfeature(event.detail || {}); }
+                window.addEventListener('daily:open-subfeature', onSubfeature);
+                try { applySubfeature(JSON.parse(sessionStorage.getItem('daily_subfeature_request') || 'null')); } catch (e) { }
+                return () => window.removeEventListener('daily:open-subfeature', onSubfeature);
+            }, []);
             const [imgSrc, setImgSrc] = useState('');
             const [imgName, setImgName] = useState('');
             const [lang, setLang] = useState('eng');
@@ -9465,7 +9535,7 @@
         const APP_FEATURES = [
             { id: 'card', key: 'n', label: 'New card', icon: 'Plus', target: 'fab', body: 'Add a task to a workflow column. Open a card to edit its title, priority, color and notes, move it, or add comments. Cards support blockers, aging and optional auto-delete after completion.' },
             { id: 'column', key: 'w', label: 'New column', icon: 'Columns3', target: 'add-column', body: 'Create your own workflow stages. Drag cards to move or reorder them, and drag a column grip to reorder columns. Column controls let you rename, lock, clear or delete a stage.' },
-            { id: 'search', key: '/', label: 'Search', icon: 'Search', body: 'Find cards by their title or notes. Clear the search to see your entire board again.' },
+            { id: 'search', key: '/', label: 'Search', icon: 'Search', body: 'On the board, / filters cards by title or notes. Press Ctrl or Cmd + K anywhere for universal search across every feature, card, column, scratch tab and event.' },
             { id: 'scratch', key: 'e', label: 'Scratch Pad', icon: 'NotebookPen', body: 'Keep notes in multiple editor-style tabs. Use + for a new tab, double-click a tab name (or its pencil) to rename it, and × to close it. The sidebar button switches to vertical tabs; the numbered-list button shows line numbers. Markdown, checkboxes, images and math are supported.' },
             { id: 'drawing', key: 'd', label: 'Drawing Board', icon: 'Paintbrush', body: 'Open the full-screen drawing workspace for sketches and visual thinking. Close it or press Escape to return to the previous view.' },
             { id: 'ai', key: 'a', label: 'AI Assistants', icon: 'Bot', body: 'Open the assistant directory to visit external AI tools. These links leave Daily; check a provider before sharing any private information.' },
@@ -10160,17 +10230,17 @@
                         <button onClick={onClose} aria-label={'Close ' + group.label} title="Close"><Icon name="X" size={14} /></button>
                     </div>
                     <div className="feature-launcher-scroll">
-                        {group.label === 'Project Management' && <button className="feature-launcher-item board-item"
-                            data-tour="board-nav" title="Kanban Board"
-                            onClick={() => { onClose(); onAction('board'); }}>
-                            <Icon name="Columns3" size={14} />
-                            <span>Kanban Board</span>
-                        </button>}
                         <div className="feature-launcher-grid">
-                            {group.ids.map(id => {
+                            {group.label === 'Project Management' && <button className="feature-launcher-item board-item"
+                                data-tour="board-nav" title="Board"
+                                onClick={() => { onClose(); onAction('board'); }}>
+                                <Icon name="Columns3" size={14} />
+                                <span>Board</span>
+                            </button>}
+                            {group.ids.map((id, index) => {
                                 const feature = featuresById[id];
                                 if (!feature) return null;
-                                return <button key={id} className="feature-launcher-item"
+                                return <button key={id} className={'feature-launcher-item' + (index === group.ids.length - 1 && group.ids.length % 2 === 1 ? ' span-all' : '')}
                                     data-tour={'menu:' + id}
                                     title={`${feature.label} (${feature.key.toUpperCase()})`}
                                     onClick={() => { onClose(); onAction(id); }}>
@@ -10209,15 +10279,15 @@
                     <div className="feature-launcher-scroll">
                         {selectedCategory ? <div className="feature-launcher-grid">
                             {selectedCategory === 'Project Management' && <button className="feature-launcher-item board-item"
-                                data-tour="board-nav" title="Kanban Board"
+                                data-tour="board-nav" title="Board"
                                 onClick={() => { onClose(); onAction('board'); }}>
                                 <Icon name="Columns3" size={14} />
-                                <span>Kanban Board</span>
+                                <span>Board</span>
                             </button>}
-                            {groups[0].ids.map(id => {
+                            {groups[0].ids.map((id, index) => {
                                 const feature = featuresById[id];
                                 if (!feature) return null;
-                                return <button key={id} className="feature-launcher-item"
+                                return <button key={id} className={'feature-launcher-item' + (index === groups[0].ids.length - 1 && groups[0].ids.length % 2 === 1 ? ' span-all' : '')}
                                     data-tour={'menu:' + id}
                                     title={`${feature.label} (${feature.key.toUpperCase()})`}
                                     onClick={() => { onClose(); onAction(id); }}>
@@ -10334,6 +10404,16 @@
         /* ── BASE64 CONVERTER ── */
         function Converter({ onClose }) {
             const [tab, setTab] = useState('files');
+            useEffect(() => {
+                function applySubfeature(detail) {
+                    if (!detail || detail.parent !== 'base64') return;
+                    if (['files', 'decode', 'base64', 'zpl'].includes(detail.tab)) setTab(detail.tab);
+                }
+                function onSubfeature(event) { applySubfeature(event.detail || {}); }
+                window.addEventListener('daily:open-subfeature', onSubfeature);
+                try { applySubfeature(JSON.parse(sessionStorage.getItem('daily_subfeature_request') || 'null')); } catch (e) { }
+                return () => window.removeEventListener('daily:open-subfeature', onSubfeature);
+            }, []);
             return <FloatingPanel title="Converter" icon="Binary" onClose={onClose}
                 initW={960} initH={640} storageKey="converter">
                 <div role="tablist" aria-label="Conversion type" style={{ display: 'flex', flexShrink: 0,
@@ -10760,6 +10840,16 @@
             const online = useOnline();
 
             const [type, setType] = useState('plantuml');
+            useEffect(() => {
+                function applySubfeature(detail) {
+                    if (!detail || detail.parent !== 'diagrams') return;
+                    if (KROKI_TYPES.some(t => t.id === detail.tab)) setType(detail.tab);
+                }
+                function onSubfeature(event) { applySubfeature(event.detail || {}); }
+                window.addEventListener('daily:open-subfeature', onSubfeature);
+                try { applySubfeature(JSON.parse(sessionStorage.getItem('daily_subfeature_request') || 'null')); } catch (e) { }
+                return () => window.removeEventListener('daily:open-subfeature', onSubfeature);
+            }, []);
             const [src, setSrc] = useState(KROKI_TYPES[0].example);
             const [imgUrl, setImgUrl] = useState('');
             const [loading, setLoading] = useState(false);
@@ -11788,6 +11878,16 @@
             const [wrapLines, setWrapLines] = useState(true);
             const [showSteps, setShowSteps] = useState(false);
             const [jsonView, setJsonView] = useState('tree');
+            useEffect(() => {
+                function applySubfeature(detail) {
+                    if (!detail || detail.parent !== 'json') return;
+                    if (detail.tab === 'tree' || detail.tab === 'text') setJsonView(detail.tab);
+                }
+                function onSubfeature(event) { applySubfeature(event.detail || {}); }
+                window.addEventListener('daily:open-subfeature', onSubfeature);
+                try { applySubfeature(JSON.parse(sessionStorage.getItem('daily_subfeature_request') || 'null')); } catch (e) { }
+                return () => window.removeEventListener('daily:open-subfeature', onSubfeature);
+            }, []);
             const [treeCollapsed, setTreeCollapsed] = useState({});
             const debounceRef = useRef();
             const inputRef = useRef();
@@ -13686,6 +13786,306 @@
         }
 
         /* ── APP ── */
+        /* ── Universal search command palette ── */
+        /* Tools inside tools: each entry deep-links to a tab/mode inside its parent panel
+           via the 'daily:open-subfeature' event (or a special handler in App). */
+        const COMMAND_SUBFEATURES = [
+            /* Encoding & Security */
+            { parent: 'encoding', tab: 'encode', label: 'Encode / Decode', icon: 'ArrowLeftRight', keywords: 'base64 url html entities encode decode' },
+            { parent: 'encoding', tab: 'jwt', label: 'JWT Decoder', icon: 'ShieldCheck', keywords: 'jwt token header payload expiry signature' },
+            { parent: 'encoding', tab: 'hash', label: 'Hash Generator', icon: 'Hash', keywords: 'md5 sha1 sha256 hash digest checksum' },
+            { parent: 'encoding', tab: 'generate', label: 'Generators — UUID, ULID, Passwords & Secrets', icon: 'KeyRound', keywords: 'uuid ulid password secret random generator' },
+            { parent: 'encoding', tab: 'time', label: 'Timestamp Converter', icon: 'Clock', keywords: 'timestamp epoch unix time zone convert' },
+            /* Fake Test Data Generator */
+            { parent: 'fakedata', tab: 'fields', label: 'Fake Data — Field Picker', keywords: 'fake data names emails addresses phone bulk picker' },
+            { parent: 'fakedata', tab: 'schema', label: 'Fake Data — Custom Schema Generator', icon: 'Braces', keywords: 'json schema sample structure fake data generate' },
+            /* API Request Tester */
+            { parent: 'api', tab: 'params', label: 'API Query Parameters', keywords: 'api params query url' },
+            { parent: 'api', tab: 'headers', label: 'API Headers Editor', keywords: 'api headers request' },
+            { parent: 'api', tab: 'body', label: 'API Request Body', keywords: 'api body json form payload' },
+            { parent: 'api', tab: 'auth', label: 'API Authorization', keywords: 'api auth bearer basic token' },
+            { parent: 'api', tab: 'curl', label: 'API cURL Import / Export', keywords: 'curl import export command' },
+            /* OCR modes */
+            { parent: 'ocr', tab: 'ocr', label: 'OCR — Extract Text from Image', keywords: 'ocr text image extract recognize' },
+            { parent: 'ocr', tab: 'qr', label: 'QR Code Scanner', keywords: 'qr scan camera decode' },
+            { parent: 'ocr', tab: 'barcode', label: 'Barcode Scanner', keywords: 'barcode scan ean upc code128 camera' },
+            /* Base64 Converter */
+            { parent: 'base64', tab: 'files', label: 'Base64 to File Converter', keywords: 'base64 decode file image pdf download' },
+            { parent: 'base64', tab: 'decode', label: 'Base64 to ZPL', keywords: 'base64 zpl label decode printer' },
+            { parent: 'base64', tab: 'base64', label: 'Base64 Label Preview', keywords: 'base64 zpl label render preview' },
+            { parent: 'base64', tab: 'zpl', label: 'ZPL Label Preview', keywords: 'zpl label render preview printer' },
+            /* JSON Prettifier views */
+            { parent: 'json', tab: 'tree', label: 'JSON Tree View', keywords: 'json tree collapse expand view' },
+            { parent: 'json', tab: 'text', label: 'JSON Text View', keywords: 'json text raw view format' },
+            /* Diagram types */
+            { parent: 'diagrams', tab: 'mermaid', label: 'Mermaid Diagrams', keywords: 'mermaid flowchart diagram' },
+            { parent: 'diagrams', tab: 'plantuml', label: 'PlantUML Diagrams', keywords: 'plantuml uml diagram sequence class' },
+            { parent: 'diagrams', tab: 'graphviz', label: 'Graphviz Diagrams', keywords: 'graphviz dot diagram graph' },
+            { parent: 'diagrams', tab: 'blockdiag', label: 'BlockDiag Diagrams', keywords: 'blockdiag diagram' },
+            { parent: 'diagrams', tab: 'seqdiag', label: 'SeqDiag Diagrams', keywords: 'seqdiag sequence diagram' },
+            { parent: 'diagrams', tab: 'actdiag', label: 'ActDiag Diagrams', keywords: 'actdiag activity diagram' },
+            { parent: 'diagrams', tab: 'nwdiag', label: 'NwDiag Network Diagrams', keywords: 'nwdiag network diagram' },
+            { parent: 'diagrams', tab: 'c4plantuml', label: 'C4 Architecture Diagrams', keywords: 'c4 plantuml architecture system context' },
+            { parent: 'diagrams', tab: 'erd', label: 'ER Diagram', keywords: 'erd entity relationship database diagram' },
+            { parent: 'diagrams', tab: 'vega', label: 'Vega Charts', keywords: 'vega chart visualization diagram' },
+            /* Calendar */
+            { parent: 'calendar', tab: 'events', label: 'Calendar Events', keywords: 'calendar events schedule reminders', special: 'calendar-events' },
+            { parent: 'history', tab: 'timemachine', label: 'Time Machine Snapshots', keywords: 'time machine history snapshots restore board', special: 'calendar-timemachine' },
+            /* Color Tools */
+            { parent: 'color', tab: 'palette', label: 'Color Palette Generator', keywords: 'palette harmonies shades tint generate' },
+            { parent: 'color', tab: 'contrast', label: 'Contrast Checker', keywords: 'contrast wcag accessibility ratio' },
+            { parent: 'color', tab: 'converter', label: 'Color Converter', keywords: 'convert hex rgb hsl oklch cmyk' },
+            { parent: 'color', tab: 'image', label: 'Palette From Image', keywords: 'extract palette image photo colors' },
+            { parent: 'color', tab: 'simulator', label: 'Vision Simulator', keywords: 'color blindness simulate vision deuteranopia' },
+            { parent: 'color', tab: 'gradients', label: 'Gradient Builder', keywords: 'gradient linear radial mesh css' },
+            /* Typography */
+            { parent: 'typo', tab: 'pairings', label: 'Font Pairings', keywords: 'font pairings google fonts heading body' },
+            { parent: 'typo', tab: 'scale', label: 'Type Scale Generator', keywords: 'type scale modular ratio px rem' },
+            { parent: 'typo', tab: 'fluid', label: 'Fluid Type Calculator', keywords: 'fluid type clamp responsive viewport' },
+            { parent: 'typo', tab: 'tester', label: 'Font Tester', keywords: 'font tester compare preview' },
+            /* Layout & Spacing */
+            { parent: 'layout', tab: 'playground', mode: 'grid', label: 'CSS Grid Builder', keywords: 'grid layout builder css tracks' },
+            { parent: 'layout', tab: 'playground', mode: 'flex', label: 'Flexbox Builder', keywords: 'flexbox flex layout builder css' },
+            { parent: 'layout', tab: 'spacing', label: 'Spacing Scale', keywords: 'spacing scale 8pt padding margin design system' },
+            { parent: 'layout', tab: 'reference', label: 'Size Reference', keywords: 'viewport device sizes social image aspect ratio reference' },
+            { parent: 'layout', tab: 'previewer', label: 'Responsive Previewer', keywords: 'responsive preview website phone tablet desktop' },
+            /* Visual Effects */
+            { parent: 'effects', tab: 'shadows', label: 'Box Shadow Generator', keywords: 'shadow box-shadow layered elevation css' },
+            { parent: 'effects', tab: 'surfaces', mode: 'radius', label: 'Border Radius Generator', keywords: 'border radius corners shapes css' },
+            { parent: 'effects', tab: 'surfaces', mode: 'glass', label: 'Glassmorphism', keywords: 'glassmorphism glass blur backdrop css' },
+            { parent: 'effects', tab: 'surfaces', mode: 'neu', label: 'Neumorphism', keywords: 'neumorphism soft ui shadow surface' },
+            { parent: 'effects', tab: 'shapes', mode: 'blob', label: 'Blob Generator', keywords: 'blob organic shape svg' },
+            { parent: 'effects', tab: 'shapes', mode: 'wave', label: 'Wave Divider Generator', keywords: 'wave divider svg section shape' },
+            { parent: 'effects', tab: 'patterns', label: 'Pattern Generator', keywords: 'pattern dots grid stripes noise background css svg' },
+            /* Assets & Images */
+            { parent: 'assets', tab: 'svg', label: 'SVG Optimizer', keywords: 'svg optimize minify clean metadata' },
+            { parent: 'assets', tab: 'compress', label: 'Image Compressor', keywords: 'compress convert image png jpg webp avif' },
+            { parent: 'assets', tab: 'background', label: 'Background Remover', keywords: 'remove background transparent cutout image' },
+            { parent: 'assets', tab: 'icons', label: 'Icon Search', keywords: 'icons search lucide heroicons phosphor svg react' },
+            { parent: 'assets', tab: 'favicon', label: 'Favicon Generator', keywords: 'favicon app icon manifest sizes' },
+            { parent: 'assets', tab: 'mockups', label: 'Device Mockups', keywords: 'mockup phone laptop browser frame screenshot' },
+            /* Case & String Utilities */
+            { parent: 'case', tab: 'case', label: 'Case Converter', keywords: 'camelcase snakecase pascalcase kebabcase uppercase lowercase case styles' },
+            { parent: 'case', tab: 'slugify', label: 'Slugify', keywords: 'slug url slugify ascii' },
+            { parent: 'case', tab: 'clean', label: 'Trim & Clean Whitespace', keywords: 'trim clean whitespace collapse spaces normalize' },
+            { parent: 'case', tab: 'dedupe', label: 'Remove Duplicate Lines', keywords: 'dedupe duplicate lines unique remove' },
+            { parent: 'case', tab: 'sort', label: 'Sort Lines', keywords: 'sort lines reverse shuffle order' },
+            { parent: 'case', tab: 'pipeline', label: 'String Pipeline', keywords: 'pipeline chain operations string sequence' },
+            /* PDF Editor */
+            { parent: 'pdf', tab: 'edit', label: 'PDF Text Editor', icon: 'TextCursorInput', keywords: 'pdf edit text replace move' },
+            { parent: 'pdf', tab: 'annotate', mode: 'draw', label: 'PDF Draw / Annotate', icon: 'PenLine', keywords: 'pdf annotate draw sign pen' },
+            { parent: 'pdf', tab: 'annotate', mode: 'highlight', label: 'PDF Highlight', icon: 'Highlighter', keywords: 'pdf highlight mark annotate' },
+            { parent: 'pdf', tab: 'annotate', mode: 'blackout', label: 'PDF Blackout / Redact', icon: 'Square', keywords: 'pdf blackout redact cover erase' },
+            { parent: 'pdf', tab: 'annotate', mode: 'erase', label: 'PDF Erase Annotations', icon: 'Eraser', keywords: 'pdf erase annotations remove' },
+            { parent: 'pdf', tab: 'pages', label: 'PDF Page Manager', icon: 'Layers2', keywords: 'pdf pages merge split reorder delete insert extract' },
+            { parent: 'pdf', tab: 'review', label: 'PDF Review & Verify', icon: 'ClipboardCheck', keywords: 'pdf review verify forms fields document check' },
+            /* Image Editor */
+            { parent: 'image', tab: 'geometry', label: 'Image Crop & Resize', icon: 'Crop', keywords: 'crop resize aspect ratio geometry passport' },
+            { parent: 'image', tab: 'adjust', label: 'Image Adjustments', icon: 'SlidersHorizontal', keywords: 'adjust brightness contrast saturation filters' },
+            { parent: 'image', tab: 'background', label: 'Image Background Remover', icon: 'Eraser', keywords: 'background remove transparent cutout' },
+            { parent: 'image', tab: 'annotate', label: 'Image Annotate', icon: 'PenLine', keywords: 'annotate draw text blur region brush mask' },
+            { parent: 'image', tab: 'effects', label: 'Image Effects', icon: 'Sparkles', keywords: 'effects filters blur shadow' },
+            { parent: 'image', tab: 'layout', label: 'Image Layout', icon: 'LayoutGrid', keywords: 'layout canvas composition' },
+            { parent: 'image', tab: 'design', label: 'Image Design / Text', icon: 'Shapes', keywords: 'design text shapes stickers' },
+            { parent: 'image', tab: 'layers', label: 'Image Layers', icon: 'Layers', keywords: 'layers stack order' },
+            { parent: 'image', tab: 'creator', label: 'Image Creator', icon: 'Clapperboard', keywords: 'creator create design poster' },
+            { parent: 'image', tab: 'collage', label: 'Image Collage', icon: 'Grid2x2', keywords: 'collage grid photos combine' },
+            { parent: 'image', tab: 'export', label: 'Image Export & Convert', icon: 'Download', keywords: 'export convert png jpeg webp heic pdf file size' }
+        ];
+
+        function commandScore(text, q) {
+            const t = String(text || '').toLowerCase();
+            if (t.startsWith(q)) return 0;
+            const idx = t.indexOf(q);
+            return idx === -1 ? 9999 : idx;
+        }
+        function buildCommandResults(query, cols, cards, scratchTabs) {
+            const q = String(query || '').trim().toLowerCase();
+            const groups = [];
+            const byScore = (a, b) => (a.score - b.score) || a.title.localeCompare(b.title);
+
+            const features = APP_FEATURES
+                .filter(f => f.id !== 'search')
+                .filter(f => !q || (f.label + ' ' + f.body + ' ' + f.key).toLowerCase().includes(q))
+                .map(f => ({ type: 'feature', actionId: f.id, title: f.label, meta: 'Feature', hint: f.key.toUpperCase(), icon: f.icon, score: q ? commandScore(f.label, q) : 0 }));
+            features.sort(byScore);
+            if (features.length) groups.push({ label: 'Features', items: q ? features.slice(0, 10) : features });
+
+            const subItems = COMMAND_SUBFEATURES
+                .filter(sub => {
+                    if (!q) return false;
+                    const parent = APP_FEATURES.find(f => f.id === sub.parent);
+                    return (sub.label + ' ' + (parent ? parent.label : '') + ' ' + (sub.keywords || '')).toLowerCase().includes(q);
+                })
+                .map(sub => {
+                    const parent = APP_FEATURES.find(f => f.id === sub.parent);
+                    return {
+                        type: 'subfeature', sub,
+                        title: sub.label,
+                        meta: parent ? parent.label : 'Feature',
+                        hint: '', icon: sub.icon || (parent && parent.icon) || 'Sparkles',
+                        score: commandScore(sub.label, q)
+                    };
+                });
+            subItems.sort(byScore);
+            if (subItems.length) groups.splice(1, 0, { label: 'Inside features', items: subItems.slice(0, 15) });
+
+            const cardItems = [];
+            (cols || []).forEach(col => {
+                ((cards || {})[col.id] || []).forEach(card => {
+                    const hay = (card.task + ' ' + (card.content || '')).toLowerCase();
+                    if (q && !hay.includes(q)) return;
+                    cardItems.push({
+                        type: 'card', card, colId: col.id,
+                        title: card.task,
+                        meta: col.label + (card.doneAt ? ' · Done' : '') + (card.hidden ? ' · Hidden' : ''),
+                        hint: card.priority && card.priority !== 'None' ? card.priority : '',
+                        icon: 'Columns3',
+                        score: q ? commandScore(card.task, q) : 0
+                    });
+                });
+            });
+            cardItems.sort(byScore);
+            if (cardItems.length) groups.push({ label: 'Cards', items: q ? cardItems.slice(0, 15) : cardItems.slice(0, 5) });
+
+            const tabItems = (scratchTabs || [])
+                .filter(tab => !q || (tab.label + ' ' + (tab.content || '')).toLowerCase().includes(q))
+                .map(tab => ({
+                    type: 'scratch', tabId: tab.id,
+                    title: tab.label || 'Scratch Pad',
+                    meta: 'Scratch tab',
+                    hint: '', icon: 'NotebookPen',
+                    score: q ? commandScore(tab.label || '', q) : 0
+                }));
+            tabItems.sort(byScore);
+            if (tabItems.length) groups.push({ label: 'Scratch tabs', items: q ? tabItems.slice(0, 8) : tabItems.slice(0, 5) });
+
+            let eventItems = [];
+            try {
+                eventItems = loadEvents()
+                    .filter(evt => !q || (evt.title + ' ' + (evt.notes || '')).toLowerCase().includes(q))
+                    .map(evt => ({
+                        type: 'event', title: evt.title,
+                        meta: evt.date + (evt.time ? ' · ' + homeFmtClock(evt.time) : ''),
+                        hint: '', icon: 'CalendarDays',
+                        score: q ? commandScore(evt.title, q) : 0
+                    }));
+            } catch (e) { eventItems = []; }
+            eventItems.sort(byScore);
+            if (eventItems.length) groups.push({ label: 'Events', items: q ? eventItems.slice(0, 8) : eventItems.slice(0, 5) });
+
+            const columnItems = (cols || [])
+                .filter(col => !q || col.label.toLowerCase().includes(q))
+                .map(col => ({
+                    type: 'column', title: col.label, meta: 'Column', hint: '', icon: 'Columns3',
+                    score: q ? commandScore(col.label, q) : 0
+                }));
+            columnItems.sort(byScore);
+            if (columnItems.length && q) groups.push({ label: 'Columns', items: columnItems.slice(0, 5) });
+
+            /* An exact sub-feature title match (e.g. "hash" → Hash Generator) should win Enter
+               over a fuzzy parent-feature match (Encoding & Security body text). */
+            if (q && subItems.length && features.length && subItems[0].score < features[0].score) {
+                const insideIdx = groups.findIndex(g => g.label === 'Inside features');
+                if (insideIdx > 0) groups.unshift(groups.splice(insideIdx, 1)[0]);
+            }
+
+            return groups;
+        }
+
+        function CommandPalette(props) {
+            const [query, setQuery] = useState('');
+            const [activeIndex, setActiveIndex] = useState(0);
+            const inputRef = useRef(null);
+            const resultsRef = useRef(null);
+            const groups = useMemo(
+                () => buildCommandResults(query, props.cols, props.cards, props.scratchTabs),
+                [query, props.cols, props.cards, props.scratchTabs]);
+            const flat = useMemo(() => groups.reduce((acc, group) => acc.concat(group.items), []), [groups]);
+
+            useEffect(() => {
+                if (!props.open) return;
+                setQuery('');
+                setActiveIndex(0);
+                const timer = setTimeout(() => { if (inputRef.current) inputRef.current.focus(); }, 30);
+                return () => clearTimeout(timer);
+            }, [props.open]);
+            useEffect(() => { setActiveIndex(0); }, [query]);
+            useEffect(() => {
+                if (!resultsRef.current) return;
+                const el = resultsRef.current.querySelector('[data-cmd-index="' + activeIndex + '"]');
+                if (el) el.scrollIntoView({ block: 'nearest' });
+            }, [activeIndex]);
+
+            if (!props.open) return null;
+
+            function selectItem(item) {
+                if (!item) return;
+                if (item.type === 'subfeature') props.onOpenSubfeature(item.sub);
+                else if (item.type === 'feature' || item.type === 'event') props.onRunFeature(item.type === 'event' ? 'calendar' : item.actionId);
+                else if (item.type === 'card') props.onOpenCard(item.card, item.colId);
+                else if (item.type === 'scratch') props.onOpenScratchTab(item.tabId);
+                else if (item.type === 'column') props.onOpenBoard();
+            }
+            function onKeyDown(event) {
+                if (event.key === 'Escape') { event.stopPropagation(); props.onClose(); return; }
+                if (!flat.length) return;
+                if (event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    setActiveIndex(i => (i + 1) % flat.length);
+                } else if (event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    setActiveIndex(i => (i - 1 + flat.length) % flat.length);
+                } else if (event.key === 'Enter') {
+                    event.preventDefault();
+                    selectItem(flat[activeIndex] || flat[0]);
+                }
+            }
+
+            let runningIndex = -1;
+            return (
+                <div className="command-overlay" onMouseDown={e => { if (e.target === e.currentTarget) props.onClose(); }}>
+                    <div className="command-panel" role="dialog" aria-modal="true" aria-label="Universal search">
+                        <div className="command-input-row">
+                            <Icon name="Search" size={16} />
+                            <input ref={inputRef} className="command-input" value={query}
+                                onChange={e => setQuery(e.target.value)} onKeyDown={onKeyDown}
+                                placeholder="Search features, cards, columns, notes, events…"
+                                aria-label="Universal search" />
+                            <span className="command-kbd">esc</span>
+                        </div>
+                        <div className="command-results" ref={resultsRef}>
+                            {flat.length ? groups.map(group => (
+                                <div key={group.label}>
+                                    <div className="command-group-title">{group.label}</div>
+                                    {group.items.map(item => {
+                                        runningIndex += 1;
+                                        const idx = runningIndex;
+                                        return (
+                                            <button type="button" key={item.type + '-' + (item.actionId || item.tabId || item.title) + '-' + idx}
+                                                className={'command-item' + (idx === activeIndex ? ' active' : '')}
+                                                data-cmd-index={idx}
+                                                onMouseEnter={() => setActiveIndex(idx)}
+                                                onClick={() => selectItem(item)}>
+                                                <span className="ic"><Icon name={item.icon} size={15} /></span>
+                                                <span style={{ minWidth: 0 }}>
+                                                    <span className="t">{item.title}</span>
+                                                    <span className="m">{item.meta}</span>
+                                                </span>
+                                                {item.hint && <span className="hint">{item.hint}</span>}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )) : (
+                                <div className="command-empty">No matches for “{query}”.<br />Try a feature name, a card title, or a word from your notes.</div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
         /* ── Calm home screen ── */
         const HOME_TOOL_IDS = ['fakedata', 'json', 'api', 'xml', 'yaml', 'regex', 'sql', 'encoding', 'case', 'diff', 'base64', 'ocr', 'diagrams', 'files', 'pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'calendar', 'ai', 'drawing', 'scratch'];
         const HOME_CUSTOM_QUOTES = [
@@ -13915,7 +14315,7 @@
             }, []);
 
             /*
-             * Weather via Open-Meteo (free, no key). Location is asked at most once:
+             * Weather from Open-Meteo (free, no key). Location is asked at most once:
              * coordinates are cached for 30 days, a denial is remembered, and a
              * recent failed attempt is not retried for 24h — the browser prompt
              * only appears again when the user taps "Enable location".
@@ -14118,7 +14518,7 @@
                             const card = (props.cards[col.id] || []).find(c => c.id === last.id && !c.hidden);
                             if (card) {
                                 return {
-                                    icon: 'SquareKanban', title: card.task,
+                                    icon: 'Columns3', title: card.task,
                                     meta: fmtAge(last.time || card.updatedAt || card.createdAt) + ' · ' + col.label,
                                     onClick: () => props.onOpenCard(card, col.id)
                                 };
@@ -14271,19 +14671,33 @@
                         {showFlash && <div className="home-layer wx-flash"></div>}
                     </div>
                     <div className="home-calm-inner">
-                        <p className="home-eyebrow">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-                        <h1 className="home-h1">{greetingPart}{homeName ? ', ' + homeName : ''}.</h1>
-                        {weather && (
-                            <p className="home-weather">
-                                <span aria-hidden="true">{weatherInfo.icon}</span>
-                                <span className="w-temp">{Math.round(weather.temp)}°</span>
-                                <span>{weatherInfo.label}{weather.place ? ' in ' + weather.place : ''}</span>
-                            </p>
-                        )}
-                        {!weather && geoBlocked && (
-                            <p className="home-weather">
-                                <button type="button" className="home-geo-btn" onClick={enableLocation}>📍 Enable location for weather</button>
-                            </p>
+                        <div className="home-brand-row">
+                            <img className="home-logo-tile" src="./daily-icon.png" alt="" />
+                            <p className="home-eyebrow">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+                            {props.onOpenPalette && <button type="button" className="home-search-link" onClick={props.onOpenPalette}>Search <span className="command-kbd">⌘K</span></button>}
+                        </div>
+                        <h1 className="home-h1">{greetingPart}{homeName ? ', ' + homeName : ''}<span className="home-dot">.</span></h1>
+                        {(weather || geoBlocked || visitStreak >= 2) && (
+                            <div className="home-meta-row">
+                                {weather && (
+                                    <p className="home-weather">
+                                        <span aria-hidden="true">{weatherInfo.icon}</span>
+                                        <span className="w-temp">{Math.round(weather.temp)}°</span>
+                                        <span>{weatherInfo.label}{weather.place ? ' in ' + weather.place : ''}</span>
+                                    </p>
+                                )}
+                                {!weather && geoBlocked && (
+                                    <p className="home-weather">
+                                        <button type="button" className="home-geo-btn" onClick={enableLocation}>📍 Enable location for weather</button>
+                                    </p>
+                                )}
+                                {visitStreak >= 2 && (
+                                    <span className="home-streak-pill" title="Days in a row you've opened Daily">
+                                        <span className="flame" aria-hidden="true">🔥</span>
+                                        {visitStreak}-day streak
+                                    </span>
+                                )}
+                            </div>
                         )}
                         {editingName ? (
                             <form className="home-name-form" onSubmit={saveName}>
@@ -14384,14 +14798,8 @@
                             </div>
                         </section>
 
-                        {(visitStreak >= 2 || doneThisWeek > 0 || weather) && (
-                            <p className="home-credits">
-                                {visitStreak >= 2 ? '🔥 ' + visitStreak + '-day streak' : ''}
-                                {visitStreak >= 2 && doneThisWeek > 0 ? ' · ' : ''}
-                                {doneThisWeek > 0 ? doneThisWeek + ' done this week' : ''}
-                                {(visitStreak >= 2 || doneThisWeek > 0) && weather ? ' · ' : ''}
-                                {weather ? <span>Weather via <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer">Open-Meteo</a></span> : null}
-                            </p>
+                        {doneThisWeek > 0 && (
+                            <p className="home-credits">{doneThisWeek} done this week</p>
                         )}
                     </div>
                 </div>
@@ -14559,6 +14967,7 @@
 
             /* ── Guided tour ── */
             const [showTour, setShowTour] = useState(false);
+            const [showCommandPalette, setShowCommandPalette] = useState(false);
 
             const TOUR_STEPS = useMemo(() => [
                 {
@@ -15604,7 +16013,7 @@
                     if (e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
                     if (quickMove || openCard || addCardCol || showAddCol || showShortcuts || showEditor || showDraw
                         || showAi || showKroki || showBase64 || showPdf || showImage || showFileSharing || showJson || showCalendar
-                        || showOcr || showDiff || showXml || showYaml || showRegex || showSql || showApi || showCase || showEncoding || showFakeData || showColor || showTypography || showLayout || showEffects || showAssets
+                        || showOcr || showDiff || showXml || showYaml || showRegex || showSql || showApi || showCase || showEncoding || showFakeData || showCommandPalette || showColor || showTypography || showLayout || showEffects || showAssets
                         || showSyncModal || (activeRoom && conflicts.length && showConflicts) || openFeatureCategory || mobileFeatureMenuOpen) return;
                     const feature = APP_FEATURES.find(item => item.key === e.key.toLowerCase());
                     if (!feature) return;
@@ -15642,6 +16051,7 @@
                 setShowCase(false);
                 setShowEncoding(false);
                 setShowFakeData(false);
+                setShowCommandPalette(false);
                 setShowColor(false);
                 setShowTypography(false);
                 setShowLayout(false);
@@ -15700,7 +16110,10 @@
                         else setAddCardCol(cols[0].id);
                     },
                     column: () => { setBaseView('board'); setShowAddCol(true); },
-                    search: () => { setBaseView('board'); setSearchOpen(true); setTimeout(() => searchRef.current?.focus(), 80); },
+                    search: () => {
+                        if (baseView !== 'board') { setShowCommandPalette(true); return; }
+                        setBaseView('board'); setSearchOpen(true); setTimeout(() => searchRef.current?.focus(), 80);
+                    },
                     scratch: () => setShowEditor(true),
                     drawing: () => setShowDraw(true),
                     ai: () => setShowAi(true),
@@ -15747,6 +16160,18 @@
                 if (action) action();
                 else addToast('This feature is not available.', 'error');
             }
+
+            /* Universal search palette: Ctrl/⌘K toggles it from anywhere (except tour/confirm) */
+            useEffect(() => {
+                function onKey(e) {
+                    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'k') return;
+                    if (showTour || document.querySelector('.confirm-overlay')) return;
+                    e.preventDefault();
+                    setShowCommandPalette(v => !v);
+                }
+                window.addEventListener('keydown', onKey);
+                return () => window.removeEventListener('keydown', onKey);
+            }, [showTour]);
 
             function addToast(msg, type = '') {
                 const id = uid();
@@ -16288,7 +16713,7 @@
             }, [deviceSync, collaborative]);
 
             const overflowItems = [
-                { icon: 'Columns3', label: 'Kanban Board', action: () => goBoard() },
+                { icon: 'Columns3', label: 'Board', action: () => goBoard() },
                 { icon: 'Plus', label: 'New card', action: () => runFeature('card') },
                 { icon: 'RefreshCw', label: 'Device Sync', action: () => runFeature('sync') },
                 { icon: 'Users', label: 'Collaborate', action: () => runFeature('collaborate') },
@@ -16562,6 +16987,7 @@
                             cols={cols} cards={cards} timers={timers} now={now}
                             scratchTabs={scratchTabs} activeScratchTab={activeScratchTab}
                             onFeature={runFeature}
+                            onOpenPalette={() => setShowCommandPalette(true)}
                             onOpenBoard={goBoard}
                             onOpenCard={(card, colId) => { rememberLastCard(card, colId); setBaseView('board'); setOpenCard(card); setOpenCardCol(colId); }}
                             onQuickAddCard={(title) => {
@@ -16704,6 +17130,30 @@
                             <button className="pwa-dismiss" onClick={() => setPwaPrompt(null)} aria-label="Close" title="Close"><Icon name="X" size="1em" /></button>
                         </div>
                     )}
+                    <CommandPalette
+                        open={showCommandPalette}
+                        onClose={() => setShowCommandPalette(false)}
+                        cols={cols} cards={cards} scratchTabs={scratchTabs}
+                        onRunFeature={id => { setShowCommandPalette(false); closeFeaturePanels(); runFeature(id); }}
+                        onOpenSubfeature={sub => {
+                            setShowCommandPalette(false);
+                            if (sub.special === 'calendar-events') { closeFeaturePanels(); setCalendarInitialTab('events'); runFeature('calendar'); return; }
+                            if (sub.special === 'calendar-timemachine') { closeFeaturePanels(); setCalendarInitialTab('timemachine'); runFeature('history'); return; }
+                            try { sessionStorage.setItem('daily_subfeature_request', JSON.stringify({ parent: sub.parent, tab: sub.tab, mode: sub.mode })); } catch (e) { }
+                            closeFeaturePanels();
+                            runFeature(sub.parent);
+                            /* Panels also consume the pending request on mount (sessionStorage above);
+                               dispatching a few times covers panels that are already mounted. */
+                            [150, 600, 1200, 2200, 3500].forEach(delay => {
+                                setTimeout(() => {
+                                    window.dispatchEvent(new CustomEvent('daily:open-subfeature', { detail: { parent: sub.parent, tab: sub.tab, mode: sub.mode } }));
+                                }, delay);
+                            });
+                        }}
+                        onOpenCard={(card, colId) => { setShowCommandPalette(false); rememberLastCard(card, colId); setBaseView('board'); setOpenCard(card); setOpenCardCol(colId); }}
+                        onOpenScratchTab={tabId => { setShowCommandPalette(false); closeFeaturePanels(); setActiveScratchTab(tabId); setShowEditor(true); }}
+                        onOpenBoard={() => { setShowCommandPalette(false); goBoard(); }}
+                    />
                     {showTour && (
                         <Tour steps={TOUR_STEPS} onFinish={finishTour} onSkip={skipTour} onRevealMenu={setShowOverflow} />
                     )}

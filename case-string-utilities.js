@@ -1008,6 +1008,16 @@
         var toolValue = toolPair[0], setToolValue = toolPair[1];
         var tool = TOOLS.some(function (item) { return item.id === toolValue; }) ? toolValue : 'case';
         function setTool(next) { setToolValue(next); }
+        useEffect(function () {
+            function applySubfeature(detail) {
+                if (!detail || detail.parent !== 'case') return;
+                if (TOOLS.some(function (item) { return item.id === detail.tab; })) setTool(detail.tab);
+            }
+            function onSubfeature(event) { applySubfeature(event.detail || {}); }
+            window.addEventListener('daily:open-subfeature', onSubfeature);
+            try { applySubfeature(JSON.parse(sessionStorage.getItem('daily_subfeature_request') || 'null')); } catch (e) { }
+            return function () { window.removeEventListener('daily:open-subfeature', onSubfeature); };
+        }, []);
 
         var inputPair = useStoredString('daily_case_input', '');
         var input = inputPair[0], setInput = inputPair[1];

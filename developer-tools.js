@@ -2249,6 +2249,17 @@
         var curlOpen = curlOpenPair[0], setCurlOpen = curlOpenPair[1];
         var curlTextPair = useState('');
         var curlText = curlTextPair[0], setCurlText = curlTextPair[1];
+        window.React.useEffect(function () {
+            function applySubfeature(detail) {
+                if (!detail || detail.parent !== 'api') return;
+                if (detail.tab === 'curl') { setCurlOpen(true); return; }
+                if (['params', 'headers', 'body', 'auth'].indexOf(detail.tab) !== -1) setTab(detail.tab);
+            }
+            function onSubfeature(event) { applySubfeature(event.detail || {}); }
+            window.addEventListener('daily:open-subfeature', onSubfeature);
+            try { applySubfeature(JSON.parse(sessionStorage.getItem('daily_subfeature_request') || 'null')); } catch (e) { }
+            return function () { window.removeEventListener('daily:open-subfeature', onSubfeature); };
+        }, []);
         var curlErrorPair = useState('');
         var curlError = curlErrorPair[0], setCurlError = curlErrorPair[1];
         var curlNotePair = useState('');
@@ -4071,6 +4082,16 @@
         var onClose = props.onClose;
         var valuePair = useDraft('daily_es_tool', 'encode');
         var active = valuePair[0], setActive = valuePair[1];
+        window.React.useEffect(function () {
+            function applySubfeature(detail) {
+                if (!detail || detail.parent !== 'encoding') return;
+                if (['encode', 'jwt', 'hash', 'generate', 'time'].indexOf(detail.tab) !== -1) setActive(detail.tab);
+            }
+            function onSubfeature(event) { applySubfeature(event.detail || {}); }
+            window.addEventListener('daily:open-subfeature', onSubfeature);
+            try { applySubfeature(JSON.parse(sessionStorage.getItem('daily_subfeature_request') || 'null')); } catch (e) { }
+            return function () { window.removeEventListener('daily:open-subfeature', onSubfeature); };
+        }, []);
 
         function renderTool() {
             if (active === 'jwt') return h(JwtDecoderTool, { Icon: Icon });
@@ -5578,6 +5599,16 @@
         var idType = idTypePair[0], setIdType = idTypePair[1];
         var modePair = useDraft('daily_fake_mode', 'fields');
         var mode = modePair[0], setMode = modePair[1];
+        window.React.useEffect(function () {
+            function applySubfeature(detail) {
+                if (!detail || detail.parent !== 'fakedata') return;
+                if (detail.tab === 'fields' || detail.tab === 'schema') setMode(detail.tab);
+            }
+            function onSubfeature(event) { applySubfeature(event.detail || {}); }
+            window.addEventListener('daily:open-subfeature', onSubfeature);
+            try { applySubfeature(JSON.parse(sessionStorage.getItem('daily_subfeature_request') || 'null')); } catch (e) { }
+            return function () { window.removeEventListener('daily:open-subfeature', onSubfeature); };
+        }, []);
         var schemaPair = useDraft('daily_fake_schema', '');
         var schemaText = schemaPair[0], setSchemaText = schemaPair[1];
 

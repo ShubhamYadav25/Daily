@@ -394,6 +394,17 @@
 
         var tabPair = useState('playground'); var tab = tabPair[0], setTab = tabPair[1];
         var modePair = useState('grid'); var playgroundMode = modePair[0], setPlaygroundMode = modePair[1];
+        useEffect(function () {
+            function applySubfeature(detail) {
+                if (!detail || detail.parent !== 'layout') return;
+                if (TABS.some(function (t) { return t.id === detail.tab; })) setTab(detail.tab);
+                if (detail.mode === 'grid' || detail.mode === 'flex') setPlaygroundMode(detail.mode);
+            }
+            function onSubfeature(event) { applySubfeature(event.detail || {}); }
+            window.addEventListener('daily:open-subfeature', onSubfeature);
+            try { applySubfeature(JSON.parse(sessionStorage.getItem('daily_subfeature_request') || 'null')); } catch (e) { }
+            return function () { window.removeEventListener('daily:open-subfeature', onSubfeature); };
+        }, []);
         var gColsPair = useState(3); var gCols = gColsPair[0], setGCols = gColsPair[1];
         var gRowsPair = useState(2); var gRows = gRowsPair[0], setGRows = gRowsPair[1];
         var gGapPair = useState(16); var gGap = gGapPair[0], setGGap = gGapPair[1];

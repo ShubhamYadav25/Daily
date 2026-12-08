@@ -493,6 +493,16 @@
         var useState = React.useState, useEffect = React.useEffect, useRef = React.useRef;
 
         var tabPair = useState('pairings'); var tab = tabPair[0], setTab = tabPair[1];
+        useEffect(function () {
+            function applySubfeature(detail) {
+                if (!detail || detail.parent !== 'typo') return;
+                if (TABS.some(function (t) { return t.id === detail.tab; })) setTab(detail.tab);
+            }
+            function onSubfeature(event) { applySubfeature(event.detail || {}); }
+            window.addEventListener('daily:open-subfeature', onSubfeature);
+            try { applySubfeature(JSON.parse(sessionStorage.getItem('daily_subfeature_request') || 'null')); } catch (e) { }
+            return function () { window.removeEventListener('daily:open-subfeature', onSubfeature); };
+        }, []);
         var headingPair = useState('Designing beautiful interfaces'); var headingText = headingPair[0], setHeadingText = headingPair[1];
         var bodyPair = useState('Good typography is invisible. Pair a characterful heading with a calm, legible body face and your words do the talking — try your own copy here.');
         var bodyText = bodyPair[0], setBodyText = bodyPair[1];

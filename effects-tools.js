@@ -568,6 +568,18 @@
         var useState = React.useState, useEffect = React.useEffect, useRef = React.useRef;
 
         var tabPair = useState('shadows'); var tab = tabPair[0], setTab = tabPair[1];
+        useEffect(function () {
+            function applySubfeature(detail) {
+                if (!detail || detail.parent !== 'effects') return;
+                if (TABS.some(function (t) { return t.id === detail.tab; })) setTab(detail.tab);
+                if (detail.tab === 'surfaces' && ['radius', 'glass', 'neu'].indexOf(detail.mode) !== -1) setSurfaceMode(detail.mode);
+                if (detail.tab === 'shapes' && ['blob', 'wave'].indexOf(detail.mode) !== -1) setShapeMode(detail.mode);
+            }
+            function onSubfeature(event) { applySubfeature(event.detail || {}); }
+            window.addEventListener('daily:open-subfeature', onSubfeature);
+            try { applySubfeature(JSON.parse(sessionStorage.getItem('daily_subfeature_request') || 'null')); } catch (e) { }
+            return function () { window.removeEventListener('daily:open-subfeature', onSubfeature); };
+        }, []);
         var layersPair = useState(function () {
             return SHADOW_PRESETS[1].layers.map(function (l) { return Object.assign({}, l); });
         }); var shLayers = layersPair[0], setShLayers = layersPair[1];
