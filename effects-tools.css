@@ -1,0 +1,555 @@
+/* Daily. — Visual Effects Tools (loaded with effects-tools.js, scoped under .fx-*) */
+
+.fx-root {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+
+.fx-tabs {
+    display: flex;
+    flex-shrink: 0;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg4);
+}
+
+.fx-tab {
+    padding: 12px 14px;
+    flex-shrink: 0;
+    border-bottom: 2px solid transparent;
+    color: var(--text2);
+    font-size: 13px;
+    white-space: nowrap;
+}
+
+.fx-tab:hover {
+    color: var(--text);
+}
+
+.fx-tab.active {
+    border-bottom-color: var(--blue);
+    color: var(--text);
+}
+
+.fx-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.fx-pad {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 16px;
+    max-width: 920px;
+    margin: 0 auto;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.fx-title {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -.2px;
+}
+
+.fx-hint {
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--text3);
+    margin: 0;
+}
+
+.fx-section-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .5px;
+    text-transform: uppercase;
+    color: var(--text2);
+    margin-bottom: 7px;
+}
+
+.fx-label {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text2);
+    margin-bottom: 5px;
+}
+
+.fx-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.fx-two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 20px;
+    min-width: 0;
+}
+
+.fx-controls-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 24px;
+    min-width: 0;
+}
+
+.fx-seg {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+}
+
+.fx-seg-btn {
+    padding: 6px 12px;
+    border-radius: 16px;
+    border: 1px solid var(--border);
+    background: var(--bg3);
+    color: var(--text2);
+    font-size: 12px;
+}
+
+.fx-seg-btn:hover {
+    color: var(--text);
+}
+
+.fx-seg-btn.active {
+    border-color: var(--blue);
+    background: var(--blue-dim);
+    color: var(--blue);
+}
+
+.fx-slider-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+}
+
+.fx-slider-label {
+    width: 104px;
+    flex-shrink: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text2);
+}
+
+.fx-range {
+    flex: 1;
+    min-width: 0;
+    accent-color: var(--blue);
+}
+
+.fx-range:disabled {
+    opacity: .4;
+    cursor: not-allowed;
+}
+
+.fx-slider-value {
+    width: 60px;
+    flex-shrink: 0;
+    text-align: right;
+    font-family: 'DM Mono', monospace;
+    font-size: 12px;
+    color: var(--text2);
+}
+
+.fx-color-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 9px;
+}
+
+.fx-picker {
+    width: 46px;
+    height: 34px;
+    padding: 2px;
+    border: 1px solid var(--border2);
+    border-radius: 8px;
+    background: var(--bg3);
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.fx-hex {
+    font-family: 'DM Mono', monospace;
+    font-size: 12px;
+    color: var(--text2);
+}
+
+.fx-number-input {
+    width: 92px;
+    font-family: 'DM Mono', monospace;
+}
+
+.fx-select-field {
+    margin-bottom: 10px;
+    min-width: 0;
+}
+
+.fx-code {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px 12px;
+    font-family: 'DM Mono', monospace;
+    font-size: 12px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow-x: auto;
+    margin: 0 0 8px;
+    max-height: 280px;
+    overflow-y: auto;
+}
+
+/* ── Shadows ── */
+
+.fx-preset-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+    gap: 10px;
+}
+
+.fx-preset {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 10px 10px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg2);
+    color: var(--text2);
+    font-family: inherit;
+    cursor: pointer;
+    transition: border-color .12s, transform .12s;
+}
+
+.fx-preset:hover,
+.fx-preset:focus-visible {
+    border-color: var(--blue);
+    transform: translateY(-1px);
+    outline: none;
+}
+
+.fx-preset-chip {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: .5px;
+    text-transform: uppercase;
+    padding: 2px 7px;
+    border-radius: 9px;
+    background: var(--bg4);
+    color: var(--text3);
+    align-self: flex-start;
+}
+
+.fx-preset-box {
+    width: 56px;
+    height: 38px;
+    border-radius: 8px;
+    background: #fff;
+}
+
+.fx-preset-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.fx-shadow-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+    padding: 34px 18px 18px;
+    border-radius: 14px;
+    background: #eef1f5;
+    border: 1px solid var(--border);
+    transition: background .15s;
+}
+
+.fx-shadow-stage.dark {
+    background: #14161a;
+}
+
+.fx-shadow-card {
+    width: min(280px, 90%);
+    border-radius: 14px;
+    padding: 20px;
+    transition: background .15s, color .15s, box-shadow .15s;
+}
+
+.fx-shadow-card-title {
+    font-size: 15px;
+    font-weight: 700;
+    margin-bottom: 4px;
+}
+
+.fx-stage-row {
+    justify-content: center;
+}
+
+.fx-layer-card {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg2);
+    padding: 12px 14px 4px;
+    margin-bottom: 10px;
+}
+
+.fx-layer-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.fx-layer-name {
+    flex: 1;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.fx-remove-btn {
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+}
+
+/* ── Surfaces ── */
+
+.fx-surface-stage {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 30px 16px;
+    border-radius: 14px;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+}
+
+.fx-radius-box {
+    width: min(260px, 90%);
+    height: 150px;
+    background: linear-gradient(135deg, var(--blue), var(--purple));
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 14px;
+    transition: border-radius .15s;
+}
+
+.fx-glass-stage {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 44px 18px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background:
+        radial-gradient(circle at 18% 22%, #f76f6f 0%, transparent 46%),
+        radial-gradient(circle at 84% 18%, #f7c35a 0%, transparent 46%),
+        radial-gradient(circle at 74% 88%, #3ecf8e 0%, transparent 52%),
+        linear-gradient(135deg, #4f8ef7, #a78bfa);
+}
+
+.fx-glass-card {
+    max-width: 360px;
+    width: 100%;
+    padding: 24px;
+    color: #fff;
+    transition: background .15s, border-radius .15s, box-shadow .15s;
+}
+
+.fx-glass-title {
+    font-size: 17px;
+    font-weight: 700;
+    margin-bottom: 6px;
+}
+
+.fx-glass-card p {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.55;
+    opacity: .92;
+}
+
+.fx-neu-stage {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 28px;
+    flex-wrap: wrap;
+    padding: 36px 18px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    transition: background .15s;
+}
+
+.fx-neu-card {
+    max-width: 320px;
+    width: 100%;
+    padding: 24px;
+    color: #43536a;
+    transition: background .15s, border-radius .15s, box-shadow .15s;
+}
+
+.fx-neu-card p {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.55;
+}
+
+.fx-neu-circle {
+    width: 66px;
+    height: 66px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #5b6b82;
+    flex-shrink: 0;
+    transition: background .15s, box-shadow .15s;
+}
+
+/* ── Shapes ── */
+
+.fx-shape-stage {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 260px;
+    border: 1.5px dashed var(--border2);
+    border-radius: 14px;
+    background: var(--bg3);
+    overflow: hidden;
+}
+
+.fx-shape-svg {
+    width: 220px;
+    height: 220px;
+}
+
+.fx-shape-presets {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 10px;
+}
+
+.fx-shape-preset {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    padding: 10px 8px 8px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg2);
+    color: var(--text2);
+    font-family: inherit;
+    font-size: 11px;
+    cursor: pointer;
+    transition: border-color .12s, transform .12s;
+}
+
+.fx-shape-preset:hover,
+.fx-shape-preset:focus-visible {
+    border-color: var(--blue);
+    transform: translateY(-1px);
+    outline: none;
+}
+
+.fx-shape-preset svg {
+    width: 64px;
+    height: 64px;
+}
+
+.fx-wave-stage {
+    position: relative;
+    height: 210px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    overflow: hidden;
+    background: linear-gradient(180deg, #dbeafe 0%, #eef2f7 100%);
+}
+
+.fx-wave-svg {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    height: 48%;
+    display: block;
+}
+
+.fx-wave-svg.flipped {
+    top: 0;
+    bottom: auto;
+}
+
+/* ── Patterns ── */
+
+.fx-pattern-preview {
+    height: 210px;
+    border-radius: 14px;
+    border: 1px solid var(--border2);
+}
+
+.fx-toast {
+    position: fixed;
+    right: 24px;
+    bottom: calc(24px + var(--safe-bottom));
+    z-index: 9999;
+    background: var(--bg2);
+    color: var(--text);
+    border: 1px solid var(--border2);
+    border-radius: 9px;
+    padding: 9px 14px;
+    font-size: 12px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, .35);
+}
+
+.effects-tools-window .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+@media (max-width: 640px) {
+    .fx-pad {
+        padding: 12px;
+        gap: 11px;
+    }
+
+    .fx-two-col,
+    .fx-controls-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .fx-shape-svg {
+        width: 170px;
+        height: 170px;
+    }
+
+    .fx-glass-stage {
+        padding: 30px 12px;
+    }
+
+    .fx-slider-label {
+        width: 92px;
+    }
+}

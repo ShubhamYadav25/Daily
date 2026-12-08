@@ -4364,6 +4364,16 @@
     <script src="./image-editor.js?v=pro4"></script>
     <script src="./developer-tools.js"></script>
     <script src="./case-string-utilities.js"></script>
+    <link rel="stylesheet" href="./color-tools.css" />
+    <script src="./color-tools.js"></script>
+    <link rel="stylesheet" href="./typography-tools.css" />
+    <script src="./typography-tools.js"></script>
+    <link rel="stylesheet" href="./layout-tools.css" />
+    <script src="./layout-tools.js"></script>
+    <link rel="stylesheet" href="./effects-tools.css" />
+    <script src="./effects-tools.js"></script>
+    <link rel="stylesheet" href="./assets-tools.css" />
+    <script src="./assets-tools.js"></script>
     <link rel="stylesheet" href="./file-sharing.css" />
     <script src="./file-sharing-worker.js"></script>
     <link rel="stylesheet" href="./invite-qr.css" />
@@ -9230,6 +9240,11 @@
             { id: 'base64', key: 'b', label: 'Converter', icon: 'Binary', body: 'Convert Base64 to images, PDF or files, decode Base64 to ZPL, and render Base64 or ZPL labels in one tabbed workspace.' },
             { id: 'pdf', key: 't', label: 'PDF Editor', icon: 'FilePenLine', body: 'Annotate PDFs locally, manage pages, merge documents, extract text, run OCR and export a new PDF. Annotations do not rewrite original text or securely redact it.' },
             { id: 'image', key: 'z', label: 'Image Editor', icon: 'Image', body: 'Edit images locally: crop, resize, retouch, remove backgrounds, add text and build collages. Convert PNG, JPEG, WebP and imported HEIC, or convert images to PDF and PDF pages to images. Export below a chosen file-size limit.' },
+            { id: 'color', key: '8', label: 'Color Tools', icon: 'Palette', body: 'Generate palettes from one base colour with harmonies (complementary, analogous, triadic) and a 50–900 scale, check WCAG contrast with a suggested passing shade, convert HEX/RGB/HSL/OKLCH/CMYK and copy CSS variables or Tailwind config, extract a palette from an image, simulate colour blindness, and build linear, radial or mesh gradients from presets. Everything runs locally.' },
+            { id: 'typo', key: '9', label: 'Typography Tools', icon: 'Type', body: 'Find heading and body font pairings from free Google Fonts and preview them with your own text, generate a type scale from a base size and ratio (1.125–1.618 presets or custom) in px and rem with line-height recommendations, calculate fluid type as CSS clamp() between mobile and desktop viewports with a live viewport simulator, and compare up to six fonts side by side across weights and sizes in the font tester. Google Fonts load on demand; previews fall back to system fonts offline.' },
+            { id: 'layout', key: '0', label: 'Layout & Spacing', icon: 'LayoutGrid', body: 'Build CSS Grid and Flexbox layouts with visual controls (tracks, alignment, direction, wrap and gap) and copy clean CSS. Generate an 8-point spacing scale from any base unit in px/rem with CSS-variable and Tailwind exports. Look up device viewport sizes, social media image sizes and aspect ratios in one searchable reference. Preview a sample responsive design or any website URL at phone, tablet and desktop widths at the same time.' },
+            { id: 'effects', key: '-', label: 'Visual Effects', icon: 'Sparkles', body: 'Generate layered, realistic box-shadows with soft and elevation presets plus a per-layer editor (offset, blur, spread, colour, alpha, inset). Shape surfaces with border-radius (linked or per-corner), glassmorphism with backdrop blur and saturation, and neumorphism with light-direction-aware soft shadows. Make organic SVG blobs and wave dividers, and generate seamless dot, grid, stripe and noise patterns as CSS or SVG backgrounds.' },
+            { id: 'assets', key: '=', label: 'Assets & Images', icon: 'ImagePlus', body: 'Optimise SVGs by stripping comments, metadata and editor attributes, rounding numbers and recolouring icons. Compress and convert images to PNG, JPG, WebP or AVIF with a before/after quality slider. Remove image backgrounds in the browser with an instant edge flood-fill or an on-device AI subject cutout — nothing is uploaded. Search Lucide, Heroicons and Phosphor icons in one box and copy them as SVG or React components. Generate every favicon and app-icon size plus manifest snippet from one upload, and drop screenshots into phone, laptop or browser mockup frames with PNG export.' },
             { id: 'files', key: 'y', label: 'File Sharing', icon: 'Send', body: 'Send files to other devices without uploading them. Create a room, share the invitation and choose your files. Each person accepts what they want. Rejoin with the same invitation to continue interrupted transfers. Keep devices awake while sharing.' },
             { id: 'diagrams', key: 'g', label: 'Diagrams', icon: 'Workflow', body: 'Write diagram source and preview it visually. Diagram rendering uses an external service; avoid submitting confidential content.' },
             { id: 'json', key: 'j', label: 'JSON Prettifier', icon: 'Braces', body: 'Format and validate JSON, inspect source diagnostics, and recover malformed input. Review recovery warnings and unresolved text before using repaired output.' },
@@ -9259,7 +9274,7 @@
         const FEATURE_CATEGORIES = [
             { label: 'Developer', icon: 'Code2', ids: ['diff', 'base64', 'ocr', 'diagrams', 'files', 'json', 'xml', 'yaml', 'regex', 'case', 'sql', 'api', 'encoding'] },
             { label: 'Team', icon: 'Users', ids: ['collaborate', 'drawing', 'ai', 'calendar', 'sync'] },
-            { label: 'Design', icon: 'Image', ids: ['pdf', 'image'] },
+            { label: 'Design', icon: 'Image', ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets'] },
             { label: 'Tool', icon: 'Wrench', ids: ['card', 'column', 'search', 'scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts'] },
         ];
 
@@ -13568,6 +13583,11 @@
             const [showApi, setShowApi] = useState(false);
             const [showEncoding, setShowEncoding] = useState(false);
             const [showCase, setShowCase] = useState(false);
+            const [showColor, setShowColor] = useState(false);
+            const [showTypography, setShowTypography] = useState(false);
+            const [showLayout, setShowLayout] = useState(false);
+            const [showEffects, setShowEffects] = useState(false);
+            const [showAssets, setShowAssets] = useState(false);
 
             /* ── Guided tour ── */
             const [showTour, setShowTour] = useState(false);
@@ -14616,7 +14636,7 @@
                     if (e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
                     if (quickMove || openCard || addCardCol || showAddCol || showShortcuts || showEditor || showDraw
                         || showAi || showKroki || showBase64 || showPdf || showImage || showFileSharing || showJson || showCalendar
-                        || showOcr || showDiff || showXml || showYaml || showRegex || showSql || showApi || showCase || showEncoding
+                        || showOcr || showDiff || showXml || showYaml || showRegex || showSql || showApi || showCase || showEncoding || showColor || showTypography || showLayout || showEffects || showAssets
                         || showSyncModal || (activeRoom && conflicts.length && showConflicts) || openFeatureCategory || mobileFeatureMenuOpen) return;
                     const feature = APP_FEATURES.find(item => item.key === e.key.toLowerCase());
                     if (!feature) return;
@@ -14653,6 +14673,11 @@
                 setShowApi(false);
                 setShowCase(false);
                 setShowEncoding(false);
+                setShowColor(false);
+                setShowTypography(false);
+                setShowLayout(false);
+                setShowEffects(false);
+                setShowAssets(false);
                 setShowSyncModal(false);
                 setShowConflicts(false);
                 setShowOverflow(false);
@@ -14686,6 +14711,11 @@
                     base64: () => setShowBase64(true),
                     pdf: () => setShowPdf(true),
                     image: () => setShowImage(true),
+                    color: () => setShowColor(true),
+                    typo: () => setShowTypography(true),
+                    layout: () => setShowLayout(true),
+                    effects: () => setShowEffects(true),
+                    assets: () => setShowAssets(true),
                     files: () => setShowFileSharing(true),
                     diagrams: () => setShowKroki(true),
                     json: () => setShowJson(true),
@@ -15212,6 +15242,11 @@
                 { icon: 'Binary', label: 'Converter', action: () => setShowBase64(true) },
                 { icon: 'FilePenLine', label: 'PDF Editor', action: () => setShowPdf(true) },
                 { icon: 'Image', label: 'Image Editor', action: () => setShowImage(true) },
+                { icon: 'Palette', label: 'Color Tools', action: () => setShowColor(true) },
+                { icon: 'Type', label: 'Typography Tools', action: () => setShowTypography(true) },
+                { icon: 'LayoutGrid', label: 'Layout & Spacing', action: () => setShowLayout(true) },
+                { icon: 'Sparkles', label: 'Visual Effects', action: () => setShowEffects(true) },
+                { icon: 'ImagePlus', label: 'Assets & Images', action: () => setShowAssets(true) },
                 { icon: 'Send', label: 'File Sharing', action: () => runFeature('files') },
                 { icon: '📐', label: 'Diagrams', action: () => setShowKroki(true) },
                 { icon: '✨', label: 'JSON Prettifier', action: () => setShowJson(true) },
@@ -15544,6 +15579,11 @@
                     {showBase64 && <Converter onClose={() => setShowBase64(false)} />}
                     {showPdf && <window.DailyPdfEditor Panel={FloatingPanel} Icon={Icon} MdEditor={MdEditor} onClose={() => setShowPdf(false)} />}
                     {showImage && <window.DailyImageEditor Panel={FloatingPanel} Icon={Icon} onClose={() => setShowImage(false)} />}
+                    {showColor && <window.DailyColorTools.ColorTools Panel={FloatingPanel} Icon={Icon} onClose={() => setShowColor(false)} />}
+                    {showTypography && <window.DailyTypographyTools.TypographyTools Panel={FloatingPanel} Icon={Icon} onClose={() => setShowTypography(false)} />}
+                    {showLayout && <window.DailyLayoutTools.LayoutTools Panel={FloatingPanel} Icon={Icon} onClose={() => setShowLayout(false)} />}
+                    {showEffects && <window.DailyEffectsTools.VisualEffects Panel={FloatingPanel} Icon={Icon} onClose={() => setShowEffects(false)} />}
+                    {showAssets && <window.DailyAssetsTools.AssetsTools Panel={FloatingPanel} Icon={Icon} onClose={() => setShowAssets(false)} />}
                     {showFileSharing && <window.DailyFileSharing Panel={FloatingPanel} serverUrl={serverUrl}
                         onClose={() => setShowFileSharing(false)} />}
                     {showSyncModal && syncDialog === 'device' && <DeviceSyncModal

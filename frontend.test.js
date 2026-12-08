@@ -265,7 +265,7 @@ function harness(overrides = {}) {
         showPdf: false, showImage: false,
         showJson: false, showCalendar: false, showOcr: false, showDiff: false,
         showXml: false, showYaml: false, showRegex: false, showSql: false, showApi: false,
-        showCase: false, showFileSharing: false, showEncoding: false,
+        showCase: false, showFileSharing: false, showEncoding: false, showColor: false, showTypography: false, showLayout: false, showEffects: false, showAssets: false,
         openFeatureCategory: null, mobileFeatureMenuOpen: false,
         showSyncModal: false, showConflicts: false,
         commitRef: { current: null },
@@ -326,7 +326,7 @@ test('letter shortcuts are case-insensitive and cover every registered feature',
 test('typing, modal editing, tour, composition, repeats and browser shortcuts do not launch features', () => {
     for (const overrides of [{ showTour: true }, { openCard: {} }, { quickMove: {} }, { showEditor: true },
         { showCalendar: true }, { showDraw: true }, { showSyncModal: true }, { showShortcuts: true },
-        { showPdf: true }, { showImage: true }]) {
+        { showPdf: true }, { showImage: true }, { showColor: true }, { showTypography: true }, { showLayout: true }, { showEffects: true }, { showAssets: true }]) {
         const h = harness(overrides);
         h.press('n');
         assert.deepEqual(h.calls, []);
@@ -922,7 +922,7 @@ test('feature launcher categorizes every registered feature in a scrollable drop
     assert.equal(JSON.stringify(context.categories.map(group => group.label)), JSON.stringify(['Developer', 'Team', 'Design', 'Tool']));
     assert.equal(JSON.stringify(context.categories[0].ids), JSON.stringify(['diff', 'base64', 'ocr', 'diagrams', 'files', 'json', 'xml', 'yaml', 'regex', 'case', 'sql', 'api', 'encoding']));
     assert.equal(JSON.stringify(context.categories[1].ids), JSON.stringify(['collaborate', 'drawing', 'ai', 'calendar', 'sync']));
-    assert.equal(JSON.stringify(context.categories[2].ids), JSON.stringify(['pdf', 'image']));
+    assert.equal(JSON.stringify(context.categories[2].ids), JSON.stringify(['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets']));
     assert.ok(source.includes('className="feature-launcher"'));
     assert.ok(source.includes('className="feature-launcher-scroll"'));
     assert.ok(source.includes('overflow-y: auto'));
