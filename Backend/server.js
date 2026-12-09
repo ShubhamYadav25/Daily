@@ -38,6 +38,7 @@ function createSyncServer() {
             '/layout-tools.js': 'layout-tools.js', '/layout-tools.css': 'layout-tools.css',
             '/effects-tools.js': 'effects-tools.js', '/effects-tools.css': 'effects-tools.css',
             '/assets-tools.js': 'assets-tools.js', '/assets-tools.css': 'assets-tools.css',
+            '/design-system.js': 'design-system.js', '/design-system.css': 'design-system.css',
             '/file-sharing.html': 'file-sharing.html', '/file-sharing.js': 'file-sharing.js',
             '/file-sharing-worker.js': 'file-sharing-worker.js', '/file-sharing.css': 'file-sharing.css',
             '/invite-qr.js': 'invite-qr.js', '/invite-qr.css': 'invite-qr.css', '/vendor/qrcode.js': 'vendor/qrcode.js',

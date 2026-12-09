@@ -265,7 +265,7 @@ function harness(overrides = {}) {
         showPdf: false, showImage: false,
         showJson: false, showCalendar: false, showOcr: false, showDiff: false,
         showXml: false, showYaml: false, showRegex: false, showSql: false, showApi: false,
-        showCase: false, showFileSharing: false, showEncoding: false, showFakeData: false, showCommandPalette: false, baseView: 'board', showColor: false, showTypography: false, showLayout: false, showEffects: false, showAssets: false,
+        showCase: false, showFileSharing: false, showEncoding: false, showFakeData: false, showDevToolkit: false, showTeamPanelState: false, showCommandPalette: false, baseView: 'board', showColor: false, showTypography: false, showLayout: false, showEffects: false, showAssets: false, showDesignSystem: false,
         openFeatureCategory: null, mobileFeatureMenuOpen: false,
         showSyncModal: false, showConflicts: false,
         commitRef: { current: null },
@@ -326,7 +326,7 @@ test('letter shortcuts are case-insensitive and cover every registered feature',
 test('typing, modal editing, tour, composition, repeats and browser shortcuts do not launch features', () => {
     for (const overrides of [{ showTour: true }, { openCard: {} }, { quickMove: {} }, { showEditor: true },
         { showCalendar: true }, { showDraw: true }, { showSyncModal: true }, { showShortcuts: true },
-        { showPdf: true }, { showImage: true }, { showFakeData: true }, { showColor: true }, { showTypography: true }, { showLayout: true }, { showEffects: true }, { showAssets: true }]) {
+        { showPdf: true }, { showImage: true }, { showFakeData: true }, { showDevToolkit: true }, { showColor: true }, { showTypography: true }, { showLayout: true }, { showEffects: true }, { showAssets: true }, { showDesignSystem: true }]) {
         const h = harness(overrides);
         h.press('n');
         assert.deepEqual(h.calls, []);
@@ -921,9 +921,9 @@ test('feature launcher categorizes every registered feature in a scrollable drop
     assert.deepEqual([...categorized].sort(), [...context.featureIds].sort());
     assert.equal(JSON.stringify(context.categories.map(group => group.label)), JSON.stringify(['Project Management', 'Developer', 'Team', 'Design', 'Tool']));
     assert.equal(JSON.stringify(context.categories[0].ids), JSON.stringify(['card', 'column', 'search']));
-    assert.equal(JSON.stringify(context.categories[1].ids), JSON.stringify(['diff', 'base64', 'ocr', 'diagrams', 'files', 'json', 'xml', 'yaml', 'regex', 'case', 'sql', 'api', 'encoding', 'fakedata']));
-    assert.equal(JSON.stringify(context.categories[2].ids), JSON.stringify(['collaborate', 'drawing', 'ai', 'calendar', 'sync']));
-    assert.equal(JSON.stringify(context.categories[3].ids), JSON.stringify(['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets']));
+    assert.equal(JSON.stringify(context.categories[1].ids), JSON.stringify(['diff', 'base64', 'ocr', 'diagrams', 'files', 'json', 'xml', 'yaml', 'regex', 'case', 'sql', 'api', 'encoding', 'fakedata', 'devtoolkit']));
+    assert.equal(JSON.stringify(context.categories[2].ids), JSON.stringify(['collaborate', 'team', 'drawing', 'ai', 'calendar', 'sync']));
+    assert.equal(JSON.stringify(context.categories[3].ids), JSON.stringify(['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem']));
     assert.equal(JSON.stringify(context.categories[4].ids), JSON.stringify(['scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts']));
     assert.ok(source.includes('className="feature-launcher"'));
     assert.ok(source.includes('className="feature-launcher-scroll"'));
@@ -1061,4 +1061,103 @@ test('universal command palette is toggleable with ctrl-k and searches every kin
     assert.ok(source.includes('daily:open-subfeature'));
     assert.ok(source.includes("label: 'Hash Generator'"));
     assert.ok(source.includes("label: 'JWT Decoder'"));
+});
+
+test('scratch pad has find replace, slash commands, outline and tab powers', () => {
+    assert.ok(source.includes('md-findbar'));
+    assert.ok(source.includes('MD_SLASH_COMMANDS'));
+    assert.ok(source.includes('daily:scratch-action'));
+    assert.ok(source.includes('daily:open-scratch-label'));
+    assert.ok(source.includes('daily:goto-line'));
+    assert.ok(source.includes('scratch-outline'));
+    assert.ok(source.includes('Download this tab as Markdown'));
+    assert.ok(source.includes('daily_scratch_pinned'));
+    assert.ok(source.includes('Reopen last closed tab'));
+    assert.ok(source.includes('sendSelectionToBoard'));
+    assert.ok(source.includes('daily_scratch_goal'));
+    assert.ok(source.includes('Spellcheck (this device)'));
+    assert.ok(source.includes('md-issue-card'));
+    assert.ok(source.includes('daily:issue-created'));
+    assert.ok(source.includes('data-scratch-link'));
+    assert.ok(source.includes('md-toc'));
+    assert.ok(source.includes('daily_scratch_versions_'));
+    assert.ok(source.includes('daily_scratch_comments_'));
+    assert.ok(source.includes('md-sel-toolbar'));
+    assert.ok(source.includes('commandSnippet'));
+    assert.ok(source.includes('recordPaletteRecent'));
+    assert.ok(source.includes('daily_collapsed_cols'));
+    assert.ok(source.includes('onDuplicateCard'));
+    assert.ok(source.includes('RETRO_TEMPLATES'));
+    assert.ok(source.includes('teamRetroTemplateMarkdown'));
+    assert.ok(source.includes("id: 'sailboat'"));
+    assert.ok(source.includes("id: 'brainstorm'"));
+    assert.ok(source.includes("id: 'swot'"));
+    assert.ok(source.includes('retro-whiteboard'));
+    assert.ok(source.includes('retro-add'));
+    assert.ok(source.includes('moveRetroNote'));
+    assert.ok(source.includes('teamParseCustomRetro'));
+    assert.ok(source.includes('RETRO_LAYOUTS'));
+    assert.ok(source.includes("id: 'custom'"));
+    assert.ok(source.includes('retroShapeRowSizes'));
+    assert.ok(source.includes("id: 'diamond'"));
+    assert.ok(source.includes("id: 'hexagon'"));
+    assert.ok(source.includes("id: 'triangle'"));
+    assert.ok(source.includes("id: 'masonry'"));
+    assert.ok(source.includes('retro-shape-stage'));
+    assert.ok(source.includes('removeRetroCard'));
+    assert.ok(source.includes('findRetroSectionRange'));
+    assert.ok(source.includes('daily_retro_text_'));
+    assert.ok(source.includes('teamParseRetroHeadings'));
+    assert.ok(source.includes('retroHeadings'));
+    assert.ok(source.includes('col.placeholder ||'));
+    assert.ok(source.includes('dailyResolveName'));
+    assert.ok(source.includes('ig-comment'));
+    assert.ok(source.includes('ig-composer'));
+    assert.ok(source.includes('Add a comment as '));
+    assert.ok(source.includes('DailyDesignSystem.DesignSystemStudio'));
+    assert.ok(source.includes('showDesignSystem'));
+    assert.ok(source.includes("id: 'designsystem'"));
+    assert.ok(source.includes('design-system.js'));
+    assert.ok(source.includes('design-system.css'));
+    assert.ok(source.includes('cal2-month-grid'));
+    assert.ok(source.includes('cal2-week-cols'));
+    assert.ok(source.includes('cal2-agenda-day'));
+    assert.ok(source.includes('calMonthWeeks'));
+    assert.ok(source.includes('repeatUntil'));
+    assert.ok(source.includes('daily_cal_view_v1'));
+    assert.ok(source.includes('daily_holiday_country'));
+    assert.ok(source.includes('cal2-holiday'));
+    assert.ok(source.includes('tallyfy.com/national-holidays'));
+    assert.ok(source.includes('date.nager.at/api/v3/PublicHolidays'));
+    assert.ok(source.includes('indian-festival-api.vercel.app'));
+    assert.ok(source.includes('addHolidayToCalendar'));
+    assert.ok(source.includes('cal2-holiday-head'));
+    assert.ok(source.includes('daily_holidays_expanded'));
+    assert.ok(source.includes('daily_holiday_countries_v1'));
+    assert.ok(source.includes('calBundledIndiaObservances'));
+    assert.ok(source.includes('caldays.com/api/holidays'));
+    assert.ok(source.includes('holidayexplore.com/api/v1/holidays'));
+    assert.ok(source.includes('forceRefreshHolidays'));
+    assert.ok(source.includes('cal2-plan-day'));
+    assert.ok(source.includes('renderPlannerView'));
+    assert.ok(source.includes('autoPlanDay'));
+    assert.ok(source.includes('linkedCardId'));
+    assert.ok(source.includes('daily_plan_duration'));
+    assert.ok(source.includes('MOBILE EXPERIENCE PASS'));
+    assert.ok(source.includes('.cal2-holiday-head'));
+    assert.ok(source.includes('flex-wrap: nowrap; gap: 4px; padding-left: 8px'));
+    assert.ok(source.includes('min-width: 82vw !important'));
+    assert.ok(source.includes('gratOpen'));
+    assert.ok(source.includes('ig-comments-toggle'));
+    assert.ok(source.includes('commentsOpen'));
+    assert.ok(source.includes('home-grat-form input { flex: 1;'));
+    assert.ok(source.includes('MOBILE COMPACT PASS'));
+    assert.ok(source.includes('maximum-scale=1.0'));
+    assert.ok(source.includes('smartPastedText'));
+    assert.ok(source.includes('historyStoreRef'));
+    assert.ok(source.includes('scratch-tab-filter'));
+    assert.ok(source.includes('Auto snapshot'));
+    assert.ok(source.includes('diffLines'));
+    assert.ok(source.includes('overflow-wrap: anywhere'));
+    assert.ok(source.includes('title={colData.label}'));
 });

@@ -1,0 +1,4 @@
+# Vendored third-party code and Graphify's own output stay out of the graph.
+# Dependencies (node_modules/) are already excluded via .gitignore.
+vendor/
+graphify-out/

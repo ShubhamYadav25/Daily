@@ -2,7 +2,7 @@
  * Daily. — Developer tools
  * ------------------------------------------------------------------
  * XML formatter · YAML <-> JSON converter · Regex tester
- * SQL formatter · API request tester · Fake test data generator
+ * SQL formatter · API request tester · Fake test data generator · Developer Toolkit
  *
  * The module is loaded as a plain script (before React boots) and exposes
  * `window.DailyDeveloperTools`. Every panel receives the host `Panel` and
@@ -2903,8 +2903,8 @@
         return values;
     })();
 
-    function hashMd5(text) {
-        var bytes = utf8ToBytes(text);
+    function hashMd5(text, rawBytes) {
+        var bytes = rawBytes || utf8ToBytes(text);
         var padded = bytes.slice();
         padded.push(0x80);
         while (padded.length % 64 !== 56) padded.push(0);
@@ -2949,8 +2949,8 @@
         return wordToHexLE(a0) + wordToHexLE(b0) + wordToHexLE(c0) + wordToHexLE(d0);
     }
 
-    function hashSha1(text) {
-        var padded = padMessageBigEndian(utf8ToBytes(text));
+    function hashSha1(text, rawBytes) {
+        var padded = padMessageBigEndian(rawBytes || utf8ToBytes(text));
         var h0 = 0x67452301;
         var h1 = 0xefcdab89;
         var h2 = 0x98badcfe;
@@ -3004,8 +3004,8 @@
         0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
     ];
 
-    function hashSha256(text) {
-        var padded = padMessageBigEndian(utf8ToBytes(text));
+    function hashSha256(text, rawBytes) {
+        var padded = padMessageBigEndian(rawBytes || utf8ToBytes(text));
         var state = [
             0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
             0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
@@ -5955,6 +5955,1666 @@
     }
 
     /* ══════════════════════════════════════════════════════════
+       DEVELOPER TOOLKIT — pure helpers (all local, no network)
+
+       Code generation from JSON, JSON Schema validation + docs,
+       tabular converters (CSV/JSON/Markdown/SQL/TOML), cron,
+       JWT build/sign + HMAC + TOTP, JSONPath, file hashes,
+       .env parsing, HAR inspection, and a mock-server generator.
+       ══════════════════════════════════════════════════════════ */
+
+    var DTK_TYPE_NAME = 'Root';
+
+    function dtkIsPlainObject(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+    function dtkClone(v) { try { return JSON.parse(JSON.stringify(v)); } catch (e) { return v; } }
+    function dtkTypeOf(v) {
+        if (v === null) return 'null';
+        if (Array.isArray(v)) return 'array';
+        return typeof v;
+    }
+    function dtkPascal(name) {
+        var parts = String(name || '').replace(/[^a-zA-Z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+        var out = parts.map(function (p) { return p.charAt(0).toUpperCase() + p.slice(1); }).join('');
+        if (!out) out = 'Root';
+        if (/^\d/.test(out)) out = 'N' + out;
+        return out;
+    }
+    function dtkCamel(name) {
+        var p = dtkPascal(name);
+        return p.charAt(0).toLowerCase() + p.slice(1);
+    }
+    function dtkSnake(name) {
+        var spaced = String(name || '')
+            .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+            .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '_')
+            .replace(/^_+|_+$/g, '');
+        return spaced || 'field';
+    }
+
+    /* ── code generation ── */
+    function jsonToTypeScript(value, rootName) {
+        var decls = [];
+        var seen = {};
+        function typeFor(v, suggestedName) {
+            if (v === null) return 'null';
+            if (Array.isArray(v)) {
+                if (!v.length) return 'unknown[]';
+                var merged = v[0];
+                return typeFor(merged, suggestedName) + '[]';
+            }
+            if (typeof v === 'object') {
+                var name = dtkPascal(suggestedName || 'Root');
+                if (seen[name]) return name;
+                seen[name] = true;
+                var lines = ['export interface ' + name + ' {'];
+                Object.keys(v).forEach(function (key) {
+                    lines.push('  ' + JSON.stringify(key) + ': ' + typeFor(v[key], key) + ';');
+                });
+                lines.push('}');
+                decls.push(lines.join('\n'));
+                return name;
+            }
+            if (typeof v === 'string') return 'string';
+            if (typeof v === 'number') return 'number';
+            if (typeof v === 'boolean') return 'boolean';
+            return 'unknown';
+        }
+        var rootType = typeFor(value, rootName || DTK_TYPE_NAME);
+        if (!decls.length) decls.push('export type ' + dtkPascal(rootName || DTK_TYPE_NAME) + ' = ' + rootType + ';');
+        return decls.join('\n\n') + '\n';
+    }
+    function jsonToPython(value, rootName) {
+        var decls = [];
+        var seen = {};
+        function typeFor(v, suggestedName) {
+            if (v === null) return 'None';
+            if (Array.isArray(v)) return 'list[' + (v.length ? typeFor(v[0], suggestedName) : 'Any') + ']';
+            if (typeof v === 'object') {
+                var name = dtkPascal(suggestedName || 'Root');
+                if (seen[name]) return name;
+                seen[name] = true;
+                var block = ['@dataclass', 'class ' + name + ':'];
+                Object.keys(v).forEach(function (key) {
+                    block.push('    ' + dtkSnake(key) + ': ' + typeFor(v[key], key));
+                });
+                decls.push(block.join('\n'));
+                return name;
+            }
+            if (typeof v === 'string') return 'str';
+            if (typeof v === 'number') return Number.isInteger(v) ? 'int' : 'float';
+            if (typeof v === 'boolean') return 'bool';
+            return 'Any';
+        }
+        typeFor(value, rootName || DTK_TYPE_NAME);
+        var header = 'from __future__ import annotations\nfrom dataclasses import dataclass\nfrom typing import Any\n\n';
+        return header + (decls.length ? decls.join('\n\n\n') + '\n' : 'Root = Any\n');
+    }
+    function jsonToGo(value, rootName) {
+        var decls = [];
+        var seen = {};
+        function typeFor(v, suggestedName) {
+            if (v === null) return 'interface{}';
+            if (Array.isArray(v)) return '[]' + (v.length ? typeFor(v[0], suggestedName) : 'interface{}');
+            if (typeof v === 'object') {
+                var name = dtkPascal(suggestedName || 'Root');
+                if (seen[name]) return name;
+                seen[name] = true;
+                var lines = ['type ' + name + ' struct {'];
+                Object.keys(v).forEach(function (key) {
+                    lines.push('\t' + dtkPascal(key) + ' ' + typeFor(v[key], key) + ' `json:"' + key + '"`');
+                });
+                lines.push('}');
+                decls.push(lines.join('\n'));
+                return name;
+            }
+            if (typeof v === 'string') return 'string';
+            if (typeof v === 'number') return Number.isInteger(v) ? 'int64' : 'float64';
+            if (typeof v === 'boolean') return 'bool';
+            return 'interface{}';
+        }
+        typeFor(value, rootName || DTK_TYPE_NAME);
+        return 'package main\n\n' + (decls.length ? decls.join('\n\n') + '\n' : 'type Root interface{}\n');
+    }
+    function jsonToJava(value, rootName) {
+        var decls = [];
+        var seen = {};
+        function typeFor(v, suggestedName) {
+            if (v === null) return 'Object';
+            if (Array.isArray(v)) return 'List<' + (v.length ? typeFor(v[0], suggestedName) : 'Object') + '>';
+            if (typeof v === 'object') {
+                var name = dtkPascal(suggestedName || 'Root');
+                if (seen[name]) return name;
+                seen[name] = true;
+                var lines = ['public class ' + name + ' {'];
+                Object.keys(v).forEach(function (key) {
+                    lines.push('    public ' + typeFor(v[key], key) + ' ' + dtkCamel(key) + ';');
+                });
+                lines.push('}');
+                decls.push(lines.join('\n'));
+                return name;
+            }
+            if (typeof v === 'string') return 'String';
+            if (typeof v === 'number') return Number.isInteger(v) ? 'Long' : 'Double';
+            if (typeof v === 'boolean') return 'Boolean';
+            return 'Object';
+        }
+        typeFor(value, rootName || DTK_TYPE_NAME);
+        var header = 'import java.util.List;\n\n';
+        return header + (decls.length ? decls.join('\n\n') + '\n' : 'public class Root {}\n');
+    }
+    function jsonToCSharp(value, rootName) {
+        var decls = [];
+        var seen = {};
+        function typeFor(v, suggestedName) {
+            if (v === null) return 'object';
+            if (Array.isArray(v)) return 'List<' + (v.length ? typeFor(v[0], suggestedName) : 'object') + '>';
+            if (typeof v === 'object') {
+                var name = dtkPascal(suggestedName || 'Root');
+                if (seen[name]) return name;
+                seen[name] = true;
+                var lines = ['public class ' + name + ' {'];
+                Object.keys(v).forEach(function (key) {
+                    lines.push('    public ' + typeFor(v[key], key) + ' ' + dtkPascal(key) + ' { get; set; }');
+                });
+                lines.push('}');
+                decls.push(lines.join('\n'));
+                return name;
+            }
+            if (typeof v === 'string') return 'string';
+            if (typeof v === 'number') return Number.isInteger(v) ? 'long' : 'double';
+            if (typeof v === 'boolean') return 'bool';
+            return 'object';
+        }
+        typeFor(value, rootName || DTK_TYPE_NAME);
+        return 'using System.Collections.Generic;\n\n' + (decls.length ? decls.join('\n\n') + '\n' : 'public class Root {}\n');
+    }
+    function jsonToKotlin(value, rootName) {
+        var decls = [];
+        var seen = {};
+        function typeFor(v, suggestedName) {
+            if (v === null) return 'Any?';
+            if (Array.isArray(v)) return 'List<' + (v.length ? typeFor(v[0], suggestedName) : 'Any') + '>';
+            if (typeof v === 'object') {
+                var name = dtkPascal(suggestedName || 'Root');
+                if (seen[name]) return name;
+                seen[name] = true;
+                var lines = ['data class ' + name + '('];
+                Object.keys(v).forEach(function (key, idx, arr) {
+                    lines.push('    val ' + dtkCamel(key) + ': ' + typeFor(v[key], key) + (idx < arr.length - 1 ? ',' : ''));
+                });
+                lines.push(')');
+                decls.push(lines.join('\n'));
+                return name;
+            }
+            if (typeof v === 'string') return 'String';
+            if (typeof v === 'number') return Number.isInteger(v) ? 'Long' : 'Double';
+            if (typeof v === 'boolean') return 'Boolean';
+            return 'Any';
+        }
+        typeFor(value, rootName || DTK_TYPE_NAME);
+        return decls.length ? decls.join('\n\n') + '\n' : 'typealias Root = Any\n';
+    }
+    function jsonToSqlTable(value, tableName, dialect) {
+        var table = String(tableName || 'records').trim() || 'records';
+        var d = dialect === 'mysql' ? 'mysql' : dialect === 'sqlite' ? 'sqlite' : 'postgres';
+        var q = d === 'mysql' ? '`' : '"';
+        function sqlType(v) {
+            if (typeof v === 'string') return d === 'sqlite' ? 'TEXT' : 'VARCHAR(255)';
+            if (typeof v === 'number') return Number.isInteger(v) ? (d === 'sqlite' ? 'INTEGER' : 'BIGINT') : (d === 'sqlite' ? 'REAL' : 'DOUBLE PRECISION');
+            if (typeof v === 'boolean') return d === 'postgres' ? 'BOOLEAN' : d === 'mysql' ? 'BOOLEAN' : 'INTEGER';
+            if (v === null) return d === 'sqlite' ? 'TEXT' : 'TEXT';
+            return d === 'sqlite' ? 'TEXT' : 'JSONB';
+        }
+        var rows = Array.isArray(value) ? value.filter(dtkIsPlainObject) : (dtkIsPlainObject(value) ? [value] : []);
+        if (!rows.length) return '-- No object rows to convert.\n';
+        var keys = [];
+        rows.forEach(function (row) { Object.keys(row).forEach(function (k) { if (keys.indexOf(k) === -1) keys.push(k); }); });
+        var lines = ['CREATE TABLE ' + q + table + q + ' ('];
+        keys.forEach(function (key, idx) {
+            var sample = null;
+            for (var r = 0; r < rows.length; r++) { if (rows[r][key] !== undefined && rows[r][key] !== null) { sample = rows[r][key]; break; } }
+            lines.push('  ' + q + key + q + ' ' + sqlType(sample) + (idx < keys.length - 1 ? ',' : ''));
+        });
+        lines.push(');');
+        return lines.join('\n') + '\n';
+    }
+    function generateCodeFromJson(value, language, rootName) {
+        var lang = String(language || 'typescript');
+        if (lang === 'typescript' || lang === 'ts') return jsonToTypeScript(value, rootName);
+        if (lang === 'python') return jsonToPython(value, rootName);
+        if (lang === 'go') return jsonToGo(value, rootName);
+        if (lang === 'java') return jsonToJava(value, rootName);
+        if (lang === 'csharp' || lang === 'c#') return jsonToCSharp(value, rootName);
+        if (lang === 'kotlin') return jsonToKotlin(value, rootName);
+        if (lang === 'sql') return jsonToSqlTable(value, rootName || 'records', 'postgres');
+        if (lang === 'sql-mysql') return jsonToSqlTable(value, rootName || 'records', 'mysql');
+        if (lang === 'sql-sqlite') return jsonToSqlTable(value, rootName || 'records', 'sqlite');
+        return jsonToTypeScript(value, rootName);
+    }
+
+    /* ── JSON Schema validation (subset) + documentation ── */
+    function dtkSchemaTypeMatches(value, type) {
+        if (type === 'null') return value === null;
+        if (type === 'array') return Array.isArray(value);
+        if (type === 'object') return dtkIsPlainObject(value);
+        if (type === 'integer') return typeof value === 'number' && Number.isInteger(value);
+        if (type === 'number') return typeof value === 'number';
+        if (type === 'string') return typeof value === 'string';
+        if (type === 'boolean') return typeof value === 'boolean';
+        return true;
+    }
+    function validateJsonAgainstSchema(value, schema, rootSchema) {
+        var errors = [];
+        var root = rootSchema || schema;
+        function resolve(s) {
+            var guard = 0;
+            while (s && typeof s === 'object' && typeof s.$ref === 'string' && guard < 10) {
+                var target = resolveFakeRef(root, s.$ref);
+                if (!target) break;
+                s = target; guard += 1;
+            }
+            return s;
+        }
+        function walk(val, sch, path) {
+            if (!sch || typeof sch !== 'object') return;
+            sch = resolve(sch);
+            if (!sch || typeof sch !== 'object') return;
+            if (Array.isArray(sch.enum) && sch.enum.indexOf(val) === -1) errors.push(path + ': must be one of ' + JSON.stringify(sch.enum));
+            if ('const' in sch && val !== sch.const) errors.push(path + ': must be ' + JSON.stringify(sch.const));
+            if (Array.isArray(sch.allOf)) sch.allOf.forEach(function (sub) { walk(val, sub, path); });
+            if (Array.isArray(sch.anyOf) && sch.anyOf.length) {
+                var okAny = sch.anyOf.some(function (sub) {
+                    var before = errors.length;
+                    walk(val, sub, path);
+                    var passed = errors.length === before;
+                    errors.length = before;
+                    return passed;
+                });
+                if (!okAny) errors.push(path + ': does not match any allowed schema (anyOf)');
+            }
+            if (Array.isArray(sch.oneOf) && sch.oneOf.length) {
+                var matches = 0;
+                sch.oneOf.forEach(function (sub) {
+                    var before = errors.length;
+                    walk(val, sub, path);
+                    if (errors.length === before) matches += 1;
+                    errors.length = before;
+                });
+                if (matches !== 1) errors.push(path + ': must match exactly one schema (oneOf matched ' + matches + ')');
+            }
+            var types = null;
+            if (typeof sch.type === 'string') types = [sch.type];
+            else if (Array.isArray(sch.type)) types = sch.type.slice();
+            if (types && types.length) {
+                var typeOk = types.some(function (t) { return dtkSchemaTypeMatches(val, t); });
+                if (!typeOk) { errors.push(path + ': expected ' + types.join(' or ') + ', got ' + dtkTypeOf(val)); return; }
+            }
+            if (typeof val === 'string') {
+                if (typeof sch.minLength === 'number' && val.length < sch.minLength) errors.push(path + ': shorter than minLength ' + sch.minLength);
+                if (typeof sch.maxLength === 'number' && val.length > sch.maxLength) errors.push(path + ': longer than maxLength ' + sch.maxLength);
+                if (typeof sch.pattern === 'string') {
+                    try { if (!new RegExp(sch.pattern).test(val)) errors.push(path + ': does not match pattern ' + sch.pattern); } catch (e) { }
+                }
+            }
+            if (typeof val === 'number') {
+                if (typeof sch.minimum === 'number' && val < sch.minimum) errors.push(path + ': less than minimum ' + sch.minimum);
+                if (typeof sch.maximum === 'number' && val > sch.maximum) errors.push(path + ': greater than maximum ' + sch.maximum);
+                if (typeof sch.exclusiveMinimum === 'number' && val <= sch.exclusiveMinimum) errors.push(path + ': must be greater than ' + sch.exclusiveMinimum);
+                if (typeof sch.exclusiveMaximum === 'number' && val >= sch.exclusiveMaximum) errors.push(path + ': must be less than ' + sch.exclusiveMaximum);
+                if (typeof sch.multipleOf === 'number' && sch.multipleOf > 0) {
+                    var q = val / sch.multipleOf;
+                    if (Math.abs(q - Math.round(q)) > 1e-9) errors.push(path + ': is not a multiple of ' + sch.multipleOf);
+                }
+            }
+            if (Array.isArray(val)) {
+                if (typeof sch.minItems === 'number' && val.length < sch.minItems) errors.push(path + ': fewer than minItems ' + sch.minItems);
+                if (typeof sch.maxItems === 'number' && val.length > sch.maxItems) errors.push(path + ': more than maxItems ' + sch.maxItems);
+                var itemSchema = sch.items && !Array.isArray(sch.items) ? sch.items : null;
+                var tuple = Array.isArray(sch.items) ? sch.items : (Array.isArray(sch.prefixItems) ? sch.prefixItems : null);
+                val.forEach(function (item, idx) {
+                    var itemSch = tuple ? (tuple[idx] || itemSchema) : itemSchema;
+                    if (itemSch) walk(item, itemSch, path + '[' + idx + ']');
+                });
+                if (sch.uniqueItems) {
+                    var seen = {};
+                    val.forEach(function (item, idx) {
+                        var k = JSON.stringify(item);
+                        if (seen[k]) errors.push(path + '[' + idx + ']: duplicate item (uniqueItems)');
+                        seen[k] = true;
+                    });
+                }
+            }
+            if (dtkIsPlainObject(val)) {
+                var props = dtkIsPlainObject(sch.properties) ? sch.properties : {};
+                if (Array.isArray(sch.required)) sch.required.forEach(function (req) {
+                    if (!(req in val)) errors.push(path + '.' + req + ': missing required property "' + req + '"');
+                });
+                Object.keys(val).forEach(function (key) {
+                    if (props[key]) walk(val[key], props[key], path + '.' + key);
+                    else if (sch.additionalProperties === false) errors.push(path + '.' + key + ': additional property not allowed');
+                    else if (dtkIsPlainObject(sch.additionalProperties)) walk(val[key], sch.additionalProperties, path + '.' + key);
+                });
+                if (typeof sch.minProperties === 'number' && Object.keys(val).length < sch.minProperties) errors.push(path + ': fewer than minProperties ' + sch.minProperties);
+                if (typeof sch.maxProperties === 'number' && Object.keys(val).length > sch.maxProperties) errors.push(path + ': more than maxProperties ' + sch.maxProperties);
+            }
+        }
+        walk(value, schema, '$');
+        return { valid: errors.length === 0, errors: errors };
+    }
+    function schemaToMarkdown(schema, title) {
+        var root = schema;
+        var lines = ['# ' + (title || (schema && schema.title) || 'Schema documentation'), ''];
+        function resolve(s) {
+            var guard = 0;
+            while (s && typeof s === 'object' && typeof s.$ref === 'string' && guard < 10) {
+                var t = resolveFakeRef(root, s.$ref);
+                if (!t) break;
+                s = t; guard += 1;
+            }
+            return s;
+        }
+        function typeLabel(s) {
+            if (!s || typeof s !== 'object') return 'any';
+            if (Array.isArray(s.enum)) return Array.from(new Set(s.enum.map(function (v) { return dtkTypeOf(v); }))).join(' | ');
+            if (Array.isArray(s.type)) return s.type.join(' | ');
+            if (typeof s.type === 'string') return s.type + (s.format ? ' (' + s.format + ')' : '');
+            if (s.properties) return 'object';
+            if (s.items) return 'array';
+            return 'any';
+        }
+        function exampleFor(s) {
+            if (!s || typeof s !== 'object') return '';
+            if (Array.isArray(s.examples) && s.examples.length) return JSON.stringify(s.examples[0]);
+            if ('default' in s) return JSON.stringify(s.default);
+            if (Array.isArray(s.enum) && s.enum.length) return JSON.stringify(s.enum[0]);
+            return '';
+        }
+        function walk(s, path, requiredSet, depth) {
+            if (depth > 8 || !s || typeof s !== 'object') return;
+            s = resolve(s);
+            if (!s || typeof s !== 'object') return;
+            if (s.properties && typeof s.properties === 'object') {
+                lines.push('## ' + (path || '$'), '');
+                lines.push('| Field | Type | Required | Description | Example |');
+                lines.push('| --- | --- | --- | --- | --- |');
+                Object.keys(s.properties).forEach(function (key) {
+                    var child = resolve(s.properties[key]) || {};
+                    var req = requiredSet && requiredSet.indexOf(key) !== -1 ? 'Yes' : 'No';
+                    var desc = String(child.description || child.title || '').replace(/\|/g, '\\|');
+                    lines.push('| ' + key + ' | ' + typeLabel(child) + ' | ' + req + ' | ' + desc + ' | ' + (exampleFor(child) || '—') + ' |');
+                    if (child.properties) {
+                        lines.push('');
+                        walk(child, path ? path + '.' + key : key, child.required || [], depth + 1);
+                    }
+                });
+                lines.push('');
+            }
+        }
+        walk(schema, '$', (schema && schema.required) || [], 0);
+        return lines.join('\n');
+    }
+
+    /* ── tabular converters ── */
+    function parseCsvText(text) {
+        var rows = [];
+        var row = [];
+        var field = '';
+        var inQuotes = false;
+        var src = String(text || '');
+        for (var i = 0; i < src.length; i++) {
+            var ch = src.charAt(i);
+            if (inQuotes) {
+                if (ch === '"') {
+                    if (src.charAt(i + 1) === '"') { field += '"'; i++; }
+                    else inQuotes = false;
+                } else field += ch;
+            } else if (ch === '"') inQuotes = true;
+            else if (ch === ',') { row.push(field); field = ''; }
+            else if (ch === '\n' || ch === '\r') {
+                if (ch === '\r' && src.charAt(i + 1) === '\n') i++;
+                row.push(field); field = '';
+                rows.push(row); row = [];
+            } else field += ch;
+        }
+        row.push(field);
+        rows.push(row);
+        return rows.filter(function (r) { return !(r.length === 1 && r[0] === ''); });
+    }
+    function csvToRows(text) {
+        var parsed = parseCsvText(text);
+        if (!parsed.length) return [];
+        var headers = parsed[0];
+        return parsed.slice(1).map(function (cols) {
+            var obj = {};
+            headers.forEach(function (h, idx) { obj[h] = cols[idx] === undefined ? '' : cols[idx]; });
+            return obj;
+        });
+    }
+    function coerceCell(cell) {
+        if (cell === null || cell === undefined) return null;
+        if (typeof cell !== 'string') return cell;
+        if (/^-?\d+$/.test(cell)) return parseInt(cell, 10);
+        if (/^-?\d+\.\d+$/.test(cell)) return parseFloat(cell);
+        if (cell === 'true') return true;
+        if (cell === 'false') return false;
+        return cell;
+    }
+    function rowsToSqlInserts(rows, tableName, dialect) {
+        var table = String(tableName || 'records').trim() || 'records';
+        var d = dialect === 'mysql' ? 'mysql' : 'postgres';
+        var q = d === 'mysql' ? '`' : '"';
+        var list = (rows || []).filter(dtkIsPlainObject);
+        if (!list.length) return '-- No rows.\n';
+        var keys = [];
+        list.forEach(function (r) { Object.keys(r).forEach(function (k) { if (keys.indexOf(k) === -1) keys.push(k); }); });
+        function val(v) {
+            if (v === null || v === undefined) return 'NULL';
+            if (typeof v === 'boolean') return d === 'postgres' ? (v ? 'TRUE' : 'FALSE') : (v ? '1' : '0');
+            if (typeof v === 'number') return String(v);
+            var s = String(v).replace(/'/g, "''");
+            if (d === 'mysql') s = s.replace(/\\/g, '\\\\');
+            return "'" + s + "'";
+        }
+        var out = [];
+        list.forEach(function (r) {
+            out.push('INSERT INTO ' + q + table + q + ' (' + keys.map(function (k) { return q + k + q; }).join(', ') + ') VALUES (' + keys.map(function (k) { return val(r[k]); }).join(', ') + ');');
+        });
+        return out.join('\n') + '\n';
+    }
+    function rowsToMarkdownTable(rows) {
+        var list = (rows || []).filter(dtkIsPlainObject);
+        if (!list.length) return '';
+        var keys = [];
+        list.forEach(function (r) { Object.keys(r).forEach(function (k) { if (keys.indexOf(k) === -1) keys.push(k); }); });
+        function cell(v) { return (v === null || v === undefined ? '' : String(v)).replace(/\|/g, '\\|').replace(/\n/g, ' '); }
+        var lines = ['| ' + keys.join(' | ') + ' |', '| ' + keys.map(function () { return '---'; }).join(' | ') + ' |'];
+        list.forEach(function (r) { lines.push('| ' + keys.map(function (k) { return cell(r[k]); }).join(' | ') + ' |'); });
+        return lines.join('\n') + '\n';
+    }
+    function parseTomlSubset(text) {
+        var root = {};
+        var current = root;
+        var lines = String(text || '').split('\n');
+        lines.forEach(function (raw) {
+            var line = raw.trim();
+            if (!line || line.charAt(0) === '#') return;
+            var section = line.match(/^\[\s*([^\]]+)\s*\]$/);
+            if (section) {
+                var parts = section[1].split('.').map(function (p) { return p.trim().replace(/^"|"$/g, ''); });
+                current = root;
+                parts.forEach(function (p) {
+                    if (!current[p] || typeof current[p] !== 'object') current[p] = {};
+                    current = current[p];
+                });
+                return;
+            }
+            var eq = line.indexOf('=');
+            if (eq === -1) return;
+            var key = line.slice(0, eq).trim().replace(/^"|"$/g, '');
+            var val = line.slice(eq + 1).trim();
+            /* strip inline comment outside strings (simple) */
+            var inStr = false;
+            for (var i = 0; i < val.length; i++) {
+                if (val.charAt(i) === '"') inStr = !inStr;
+                else if (val.charAt(i) === '#' && !inStr) { val = val.slice(0, i).trim(); break; }
+            }
+            current[key] = parseTomlValue(val);
+        });
+        return root;
+    }
+    function parseTomlValue(val) {
+        if (val === 'true') return true;
+        if (val === 'false') return false;
+        if (/^-?\d[\d_]*$/.test(val)) return parseInt(val.replace(/_/g, ''), 10);
+        if (/^-?\d[\d_]*\.\d+([eE][-+]?\d+)?$/.test(val)) return parseFloat(val.replace(/_/g, ''));
+        if (val.charAt(0) === '"' && val.charAt(val.length - 1) === '"') {
+            try { return JSON.parse(val); } catch (e) { return val.slice(1, -1); }
+        }
+        if (val.charAt(0) === "'" && val.charAt(val.length - 1) === "'") return val.slice(1, -1);
+        if (val.charAt(0) === '[') {
+            var inner = val.slice(1, -1).trim();
+            if (!inner) return [];
+            var parts = [];
+            var cur = '';
+            var inS = false, inD = false, depth = 0;
+            for (var i = 0; i < inner.length; i++) {
+                var ch = inner.charAt(i);
+                if (inD) { cur += ch; if (ch === '"') inD = false; continue; }
+                if (inS) { cur += ch; if (ch === "'") inS = false; continue; }
+                if (ch === '"') { inD = true; cur += ch; continue; }
+                if (ch === "'") { inS = true; cur += ch; continue; }
+                if (ch === '[') depth++;
+                if (ch === ']') depth--;
+                if (ch === ',' && depth === 0) { parts.push(cur.trim()); cur = ''; continue; }
+                cur += ch;
+            }
+            if (cur.trim()) parts.push(cur.trim());
+            return parts.map(parseTomlValue);
+        }
+        return val;
+    }
+    function rowsToToml(obj) {
+        function renderValue(v) {
+            if (typeof v === 'string') return JSON.stringify(v);
+            if (typeof v === 'boolean') return v ? 'true' : 'false';
+            if (typeof v === 'number') return String(v);
+            if (Array.isArray(v)) return '[' + v.map(renderValue).join(', ') + ']';
+            return JSON.stringify(v);
+        }
+        function isTable(v) { return dtkIsPlainObject(v); }
+        var lines = [];
+        Object.keys(obj || {}).forEach(function (k) { if (!isTable(obj[k])) lines.push(k + ' = ' + renderValue(obj[k])); });
+        (function walkTables(prefix, node) {
+            Object.keys(node).forEach(function (k) {
+                if (isTable(node[k])) {
+                    var path = prefix ? prefix + '.' + k : k;
+                    lines.push('');
+                    lines.push('[' + path + ']');
+                    Object.keys(node[k]).forEach(function (kk) {
+                        if (!isTable(node[k][kk])) lines.push(kk + ' = ' + renderValue(node[k][kk]));
+                    });
+                    walkTables(path, node[k]);
+                }
+            });
+        })('', obj || {});
+        return lines.join('\n').trim() + '\n';
+    }
+
+    /* ── cron ── */
+    function parseCronField(field, min, max, names) {
+        var values = new Set();
+        String(field || '').split(',').forEach(function (part) {
+            var step = 1;
+            var range = part;
+            var slash = part.indexOf('/');
+            if (slash !== -1) {
+                step = parseInt(part.slice(slash + 1), 10) || 1;
+                range = part.slice(0, slash);
+            }
+            var lo, hi;
+            if (range === '*') { lo = min; hi = max; }
+            else if (range.indexOf('-') !== -1) {
+                var seg = range.split('-');
+                lo = cronValue(seg[0], names); hi = cronValue(seg[1], names);
+            } else {
+                lo = cronValue(range, names); hi = lo;
+                if (part.indexOf('/') !== -1) hi = max;
+            }
+            if (!isFinite(lo) || !isFinite(hi)) throw new Error('Invalid cron value: ' + part);
+            for (var v = lo; v <= hi; v += step) values.add(v);
+        });
+        return Array.from(values).sort(function (a, b) { return a - b; });
+    }
+    function cronValue(token, names) {
+        var t = String(token || '').trim();
+        if (names && names[t.toLowerCase()] !== undefined) return names[t.toLowerCase()];
+        return parseInt(t, 10);
+    }
+    var CRON_MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+    var CRON_DAYS = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+    function parseCronExpression(expr) {
+        var parts = String(expr || '').trim().split(/\s+/).filter(Boolean);
+        if (parts.length !== 5) throw new Error('Cron needs 5 fields: minute hour day-of-month month day-of-week');
+        return {
+            minute: parseCronField(parts[0], 0, 59),
+            hour: parseCronField(parts[0 + 1], 0, 23),
+            dayOfMonth: parseCronField(parts[2], 1, 31),
+            month: parseCronField(parts[3], 1, 12, CRON_MONTHS),
+            dayOfWeek: parseCronField(parts[4], 0, 7, CRON_DAYS).map(function (d) { return d === 7 ? 0 : d; })
+        };
+    }
+    function cronNextRuns(expr, count, fromDate) {
+        var cron = typeof expr === 'object' && expr.minute ? expr : parseCronExpression(expr);
+        var out = [];
+        var cursor = new Date(fromDate || Date.now());
+        cursor.setSeconds(0, 0);
+        cursor.setMinutes(cursor.getMinutes() + 1);
+        var limit = 60 * 24 * 400;
+        for (var step = 0; step < limit && out.length < (count || 10); step++) {
+            var d = new Date(cursor.getTime() + step * 60000);
+            var domRestricted = cron.dayOfMonth.length < 31;
+            var dowRestricted = cron.dayOfWeek.length < 7;
+            var domOk = cron.dayOfMonth.indexOf(d.getDate()) !== -1;
+            var dowOk = cron.dayOfWeek.indexOf(d.getDay()) !== -1;
+            var dayOk = domRestricted && dowRestricted ? (domOk || dowOk) : (domOk && dowOk);
+            if (cron.minute.indexOf(d.getMinutes()) !== -1 && cron.hour.indexOf(d.getHours()) !== -1 && cron.month.indexOf(d.getMonth() + 1) !== -1 && dayOk) {
+                out.push(new Date(d));
+            }
+        }
+        return out;
+    }
+    function describeCron(expr) {
+        var cron = typeof expr === 'object' && expr.minute ? expr : parseCronExpression(expr);
+        function fmtList(list, suffix) {
+            if (!list.length) return 'never';
+            if (list.length >= suffix.max - suffix.min + 1) return suffix.every;
+            return list.join(', ');
+        }
+        var minutePart = cron.minute.length === 60 ? 'every minute' : cron.minute.length === 1 ? 'at minute ' + cron.minute[0] : 'at minutes ' + cron.minute.join(', ');
+        var hourPart = cron.hour.length === 24 ? 'of every hour' : cron.hour.length === 1 ? 'at hour ' + pad2(cron.hour[0]) : 'at hours ' + cron.hour.map(pad2).join(', ');
+        var monthNames = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+        var monthPart = cron.month.length === 12 ? '' : ' in ' + cron.month.map(function (m) { return monthNames[m]; }).join(', ');
+        var dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        var domRestricted = cron.dayOfMonth.length < 31;
+        var dowRestricted = cron.dayOfWeek.length < 7;
+        var dayPart = '';
+        if (domRestricted && dowRestricted) dayPart = ' on day-of-month ' + cron.dayOfMonth.join(', ') + ' or ' + cron.dayOfWeek.map(function (d) { return dayNames[d]; }).join(', ');
+        else if (domRestricted) dayPart = ' on day ' + cron.dayOfMonth.join(', ') + ' of the month';
+        else if (dowRestricted) dayPart = ' on ' + cron.dayOfWeek.map(function (d) { return dayNames[d]; }).join(', ');
+        return 'Runs ' + minutePart + ' ' + hourPart + dayPart + monthPart + '.';
+    }
+
+    /* ── JWT build/sign, HMAC, TOTP ── */
+    function hmacSha256Hex(keyBytes, messageBytes) {
+        var blockSize = 64;
+        var key = keyBytes.slice();
+        if (key.length > blockSize) key = hexToBytes(hashSha256('', key));
+        while (key.length < blockSize) key.push(0);
+        var ipad = key.map(function (b) { return b ^ 0x36; });
+        var opad = key.map(function (b) { return b ^ 0x5c; });
+        var innerHex = hashSha256('', ipad.concat(messageBytes));
+        var outerHex = hashSha256('', opad.concat(hexToBytes(innerHex)));
+        return outerHex;
+    }
+    function hexToBytes(hex) {
+        var out = [];
+        for (var i = 0; i + 1 < hex.length; i += 2) out.push(parseInt(hex.slice(i, i + 2), 16));
+        return out;
+    }
+    function bytesToHex(bytes) {
+        return bytes.map(function (b) { return (b + 0x100).toString(16).slice(1); }).join('');
+    }
+    function buildJwt(header, payload, secret, alg) {
+        var h = encodeBase64Text(JSON.stringify(header || { alg: 'HS256', typ: 'JWT' }), true);
+        var p = encodeBase64Text(JSON.stringify(payload || {}), true);
+        var data = h + '.' + p;
+        if (!secret) return data + '.';
+        var signature = '';
+        var a = String(alg || (header && header.alg) || 'HS256').toUpperCase();
+        if (a === 'HS256' || a === 'HS384' || a === 'HS512') {
+            var mac = hmacSha256Hex(utf8ToBytes(String(secret)), utf8ToBytes(data));
+            signature = encodeBase64Bytes(hexToBytes(mac), true);
+        } else {
+            throw new Error('None / unsupported algorithm for signing: ' + a + ' (asymmetric keys are not supported)');
+        }
+        return data + '.' + signature;
+    }
+    function hmacHex(algorithm, key, message) {
+        var keyBytes = typeof key === 'string' ? utf8ToBytes(key) : key;
+        var msgBytes = typeof message === 'string' ? utf8ToBytes(message) : message;
+        var algo = String(algorithm || 'SHA-256').toUpperCase();
+        if (algo === 'SHA-256' || algo === 'SHA256') return hmacSha256Hex(keyBytes, msgBytes);
+        if (algo === 'MD5') {
+            var blockSize = 64;
+            var k = keyBytes.slice();
+            if (k.length > blockSize) k = hexToBytes(hashMd5('', k));
+            while (k.length < blockSize) k.push(0);
+            return hashMd5('', k.map(function (b) { return b ^ 0x5c; }).concat(hexToBytes(hashMd5('', k.map(function (b) { return b ^ 0x36; }).concat(msgBytes)))));
+        }
+        if (algo === 'SHA-1' || algo === 'SHA1') {
+            var k2 = keyBytes.slice();
+            if (k2.length > 64) k2 = hexToBytes(hashSha1('', k2));
+            while (k2.length < 64) k2.push(0);
+            return hashSha1('', k2.map(function (b) { return b ^ 0x5c; }).concat(hexToBytes(hashSha1('', k2.map(function (b) { return b ^ 0x36; }).concat(msgBytes)))));
+        }
+        throw new Error('Unsupported HMAC algorithm: ' + algorithm);
+    }
+    function totpCode(secret, timeMs, digits, period) {
+        var t = typeof timeMs === 'number' ? timeMs : Date.now();
+        var step = Math.floor(t / 1000 / (period || 30));
+        var counterBytes = [0, 0, 0, 0, 0, 0, 0, 0];
+        var v = step;
+        for (var i = 7; i >= 0; i--) { counterBytes[i] = v & 0xff; v = Math.floor(v / 256); }
+        var keyBytes;
+        try { keyBytes = decodeBase64Bytes(String(secret || '').replace(/ /g, '').toUpperCase()); }
+        catch (e) { keyBytes = utf8ToBytes(String(secret || '')); }
+        if (!keyBytes.length) keyBytes = utf8ToBytes(String(secret || ''));
+        var mac = hexToBytes(hmacSha256Hex(keyBytes, counterBytes));
+        var offset = mac[19] & 0x0f;
+        var binary = ((mac[offset] & 0x7f) << 24) | ((mac[offset + 1] & 0xff) << 16) | ((mac[offset + 2] & 0xff) << 8) | (mac[offset + 3] & 0xff);
+        var len = digits || 6;
+        var code = String(binary % Math.pow(10, len));
+        while (code.length < len) code = '0' + code;
+        return code;
+    }
+
+    /* ── JSONPath ── */
+    function parseJsonPath(path) {
+        return String(path || '').trim();
+    }
+    function queryJsonPath(value, path) {
+        var expr = parseJsonPath(path);
+        if (!expr) return [];
+        var results = [];
+        var tokens = [];
+        var i = 0;
+        if (expr.charAt(0) === '$') i = 1;
+        else if (expr.indexOf('..') === 0) { /* handled below */ }
+        else throw new Error('JSONPath must start with $ or ..');
+        function readBracket() {
+            var depth = 0;
+            var start = i;
+            for (; i < expr.length; i++) {
+                var ch = expr.charAt(i);
+                if (ch === '[') depth++;
+                else if (ch === ']') { depth--; if (depth === 0) { i++; break; } }
+            }
+            return expr.slice(start, i);
+        }
+        while (i < expr.length) {
+            var ch = expr.charAt(i);
+            if (ch === '.') {
+                if (expr.charAt(i + 1) === '.') {
+                    tokens.push({ type: 'descendant' });
+                    i += 2;
+                    if (expr.charAt(i) === '[') {
+                        tokens.push({ type: 'bracket', raw: readBracket() });
+                    } else {
+                        var nameMatchD = /^[A-Za-z0-9_$]+/.exec(expr.slice(i));
+                        if (!nameMatchD) throw new Error('Invalid JSONPath at: ' + expr.slice(i));
+                        tokens.push({ type: 'child', name: nameMatchD[0] });
+                        i += nameMatchD[0].length;
+                    }
+                } else if (expr.charAt(i + 1) === '*') {
+                    tokens.push({ type: 'wildcard' });
+                    i += 2;
+                } else {
+                    var nameMatch = /^[A-Za-z0-9_$]+/.exec(expr.slice(i + 1));
+                    if (!nameMatch) throw new Error('Invalid JSONPath at: ' + expr.slice(i));
+                    tokens.push({ type: 'child', name: nameMatch[0] });
+                    i += 1 + nameMatch[0].length;
+                }
+            } else if (ch === '[') {
+                tokens.push({ type: 'bracket', raw: readBracket() });
+            } else {
+                var tail = /^[A-Za-z0-9_$]+/.exec(expr.slice(i));
+                if (!tail) throw new Error('Invalid JSONPath at: ' + expr.slice(i));
+                tokens.push({ type: 'child', name: tail[0] });
+                i += tail[0].length;
+            }
+        }
+        function applyBracket(current, raw) {
+            var inner = raw.slice(1, -1).trim();
+            var out = [];
+            if (inner === '*') {
+                current.forEach(function (v) {
+                    if (Array.isArray(v)) v.forEach(function (x) { out.push(x); });
+                    else if (dtkIsPlainObject(v)) Object.keys(v).forEach(function (k) { out.push(v[k]); });
+                });
+                return out;
+            }
+            if (inner.charAt(0) === "'" || inner.charAt(0) === '"') {
+                var name = inner.slice(1, -1).replace(/\\'/g, "'").replace(/\\"/g, '"');
+                current.forEach(function (v) { if (v && typeof v === 'object' && name in v) out.push(v[name]); });
+                return out;
+            }
+            if (inner.indexOf(':') !== -1) {
+                var seg = inner.split(':').map(function (p) { return p.trim() === '' ? null : parseInt(p, 10); });
+                var startS = seg[0], endS = seg[1], stepS = seg[2] || 1;
+                current.forEach(function (v) {
+                    if (!Array.isArray(v)) return;
+                    var s = startS === null ? 0 : (startS < 0 ? v.length + startS : startS);
+                    var e = endS === null ? v.length : (endS < 0 ? v.length + endS : endS);
+                    for (var idx = s; idx < e; idx += (stepS || 1)) if (v[idx] !== undefined) out.push(v[idx]);
+                });
+                return out;
+            }
+            if (inner.indexOf('?(') === 0) {
+                var filterExpr = inner.slice(2, -1).trim();
+                current.forEach(function (v) {
+                    var candidates = Array.isArray(v) ? v : (dtkIsPlainObject(v) ? Object.keys(v).map(function (k) { return v[k]; }) : []);
+                    candidates.forEach(function (candidate) {
+                        if (evalJsonPathFilter(candidate, filterExpr)) out.push(candidate);
+                    });
+                });
+                return out;
+            }
+            var indices = inner.split(',').map(function (p) { return parseInt(p.trim(), 10); });
+            current.forEach(function (v) {
+                indices.forEach(function (idx) {
+                    if (Array.isArray(v)) { var at = idx < 0 ? v.length + idx : idx; if (v[at] !== undefined) out.push(v[at]); }
+                    else if (v && typeof v === 'object' && String(idx) in v) out.push(v[String(idx)]);
+                });
+            });
+            return out;
+        }
+        function evalJsonPathFilter(candidate, expr) {
+            var m = expr.match(/^@\.?([A-Za-z0-9_$]+(?:\.[A-Za-z0-9_$]+)*)?\s*(==|!=|>=|<=|>|<)\s*(.+)$/);
+            if (!m) {
+                if (expr.charAt(0) === '@') {
+                    var segs = expr.slice(1).replace(/^\./, '').split('.').filter(Boolean);
+                    var val = candidate;
+                    for (var s2 = 0; s2 < segs.length; s2++) { if (val == null) return false; val = val[segs[s2]]; }
+                    return !!val;
+                }
+                return false;
+            }
+            var segs2 = m[1] ? m[1].split('.') : [];
+            var lhs = candidate;
+            for (var s3 = 0; s3 < segs2.length; s3++) { if (lhs == null) break; lhs = lhs[segs2[s3]]; }
+            var rhsRaw = m[3].trim();
+            var rhs;
+            if ((rhsRaw.charAt(0) === "'" && rhsRaw.charAt(rhsRaw.length - 1) === "'") || (rhsRaw.charAt(0) === '"' && rhsRaw.charAt(rhsRaw.length - 1) === '"')) rhs = rhsRaw.slice(1, -1);
+            else if (rhsRaw === 'true') rhs = true;
+            else if (rhsRaw === 'false') rhs = false;
+            else if (rhsRaw === 'null') rhs = null;
+            else rhs = Number(rhsRaw);
+            switch (m[2]) {
+                case '==': return lhs === rhs;
+                case '!=': return lhs !== rhs;
+                case '>': return lhs > rhs;
+                case '<': return lhs < rhs;
+                case '>=': return lhs >= rhs;
+                case '<=': return lhs <= rhs;
+            }
+            return false;
+        }
+        function collectDescendants(value2, out) {
+            out.push(value2);
+            if (Array.isArray(value2)) value2.forEach(function (x) { collectDescendants(x, out); });
+            else if (dtkIsPlainObject(value2)) Object.keys(value2).forEach(function (k) { collectDescendants(value2[k], out); });
+        }
+        var current = [value];
+        tokens.forEach(function (token) {
+            if (token.type === 'descendant') {
+                var expanded = [];
+                current.forEach(function (v) { collectDescendants(v, expanded); });
+                current = expanded;
+            } else if (token.type === 'child') {
+                var next = [];
+                current.forEach(function (v) { if (v && typeof v === 'object' && token.name in v) next.push(v[token.name]); });
+                current = next;
+            } else if (token.type === 'wildcard') {
+                var wnext = [];
+                current.forEach(function (v) {
+                    if (Array.isArray(v)) v.forEach(function (x) { wnext.push(x); });
+                    else if (dtkIsPlainObject(v)) Object.keys(v).forEach(function (k) { wnext.push(v[k]); });
+                });
+                current = wnext;
+            } else if (token.type === 'bracket') {
+                current = applyBracket(current, token.raw);
+            }
+        });
+        return current;
+    }
+
+    /* ── .env, HAR, utilities ── */
+    function parseEnvText(text) {
+        var entries = [];
+        var seen = {};
+        String(text || '').split('\n').forEach(function (raw, idx) {
+            var line = raw.trim();
+            if (!line || line.charAt(0) === '#') return;
+            if (line.indexOf('export ') === 0) line = line.slice(7).trim();
+            var eq = line.indexOf('=');
+            if (eq === -1) return;
+            var key = line.slice(0, eq).trim();
+            var val = line.slice(eq + 1).trim();
+            if ((val.charAt(0) === '"' && val.charAt(val.length - 1) === '"') || (val.charAt(0) === "'" && val.charAt(val.length - 1) === "'")) val = val.slice(1, -1);
+            entries.push({ key: key, value: val, line: idx + 1, duplicate: !!seen[key] });
+            seen[key] = true;
+        });
+        return entries;
+    }
+    function envEntriesToJson(entries) {
+        var obj = {};
+        (entries || []).forEach(function (e) { obj[e.key] = e.value; });
+        return obj;
+    }
+    function envEntriesToExample(entries) {
+        return (entries || []).map(function (e) { return e.key + '='; }).join('\n') + '\n';
+    }
+    function parseHarEntries(har) {
+        var log = har && har.log;
+        var entries = log && Array.isArray(log.entries) ? log.entries : [];
+        return entries.map(function (entry) {
+            var req = entry.request || {};
+            var res = entry.response || {};
+            var timings = entry.timings || {};
+            var total = 0;
+            Object.keys(timings).forEach(function (k) { if (typeof timings[k] === 'number' && timings[k] > 0) total += timings[k]; });
+            return {
+                method: req.method || '',
+                url: req.url || '',
+                status: res.status || 0,
+                statusText: res.statusText || '',
+                mime: (res.content && res.content.mimeType) || '',
+                size: (res.content && res.content.size) || 0,
+                timeMs: Math.round(total),
+                startedAt: entry.startedDateTime || ''
+            };
+        });
+    }
+    function generateMockServerCode(routes, format) {
+        var list = (routes || []).filter(function (r) { return r && r.path; });
+        if (format === 'express') {
+            var lines = ["const express = require('express');", 'const app = express();', 'app.use(express.json());', ''];
+            if (!list.length) lines.push('// No routes');
+            list.forEach(function (r) {
+                var payload = typeof r.json === 'string' ? r.json : JSON.stringify(r.json || {}, null, 2);
+                lines.push("app." + (r.method || 'get').toLowerCase() + "('" + r.path + "', (req, res) => {");
+                lines.push('  res.json(' + payload + ');');
+                lines.push('});');
+                lines.push('');
+            });
+            lines.push('app.listen(3000, () => console.log(\'Mock API on http://localhost:3000\'));');
+            return lines.join('\n') + '\n';
+        }
+        if (format === 'html') {
+            var rows = list.map(function (r) {
+                return '<tr><td>' + escHtmlText(String(r.method || 'GET')) + '</td><td>' + escHtmlText(String(r.path)) + '</td><td><pre>' + escHtmlText(typeof r.json === 'string' ? r.json : JSON.stringify(r.json || {}, null, 2)) + '</pre></td></tr>';
+            }).join('\n');
+            return '<!DOCTYPE html>\n<html><head><meta charset="utf-8"><title>Mock API</title><style>body{font-family:system-ui;background:#111;color:#eee;padding:24px}table{border-collapse:collapse}td,th{border:1px solid #333;padding:8px;vertical-align:top}pre{margin:0;white-space:pre-wrap}</style></head><body><h1>Mock API routes</h1><table><tr><th>Method</th><th>Path</th><th>Response</th></tr>\n' + rows + '\n</table></body></html>\n';
+        }
+        var py = ['from http.server import BaseHTTPRequestHandler, HTTPServer', 'import json', '', 'ROUTES = {'];
+        list.forEach(function (r) {
+            py.push('    ("' + (r.method || 'GET').toUpperCase() + '", "' + r.path + '"): ' + JSON.stringify(r.json || {}).replace(/true/g, 'True').replace(/false/g, 'False').replace(/null/g, 'None') + ',');
+        });
+        py.push('}', '', 'class Handler(BaseHTTPRequestHandler):', '    def _handle(self):', '        key = (self.command, self.path.split("?")[0])', '        data = ROUTES.get(key)', '        body = json.dumps(data if data is not None else {"error": "not found"}).encode()', '        self.send_response(200 if data is not None else 404)', '        self.send_header("Content-Type", "application/json")', '        self.end_headers()', '        self.wfile.write(body)', '    do_GET = _handle', '    do_POST = _handle', '', 'HTTPServer(("localhost", 8000), Handler).serve_forever()', '');
+        return py.join('\n');
+    }
+    function escHtmlText(text) {
+        return String(text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function parseCidr(cidr) {
+        var parts = String(cidr || '').split('/');
+        var ip = parts[0].trim();
+        var prefix = parts.length > 1 ? parseInt(parts[1], 10) : 32;
+        var octets = ip.split('.').map(function (o) { return parseInt(o, 10); });
+        if (octets.length !== 4 || octets.some(function (o) { return !isFinite(o) || o < 0 || o > 255; })) throw new Error('Invalid IPv4 address');
+        if (!isFinite(prefix) || prefix < 0 || prefix > 32) throw new Error('Invalid CIDR prefix (0–32)');
+        var ipNum = ((octets[0] << 24) >>> 0) + (octets[1] << 16) + (octets[2] << 8) + octets[3];
+        var mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+        var network = (ipNum & mask) >>> 0;
+        var broadcast = (network | (~mask >>> 0)) >>> 0;
+        function toIp(n) { return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.'); }
+        var total = Math.pow(2, 32 - prefix);
+        return {
+            input: ip + '/' + prefix,
+            network: toIp(network),
+            broadcast: toIp(broadcast),
+            netmask: toIp(mask),
+            firstHost: total > 1 ? toIp(network + 1) : toIp(network),
+            lastHost: total > 1 ? toIp(broadcast - 1) : toIp(broadcast),
+            total: total
+        };
+    }
+    function parseSemVer(text) {
+        var m = String(text || '').trim().match(/^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/);
+        if (!m) throw new Error('Invalid semver: ' + text);
+        return { major: +m[1], minor: +m[2], patch: +m[3], prerelease: m[4] || '', build: m[5] || '' };
+    }
+    function compareSemVer(a, b) {
+        var pa = typeof a === 'object' ? a : parseSemVer(a);
+        var pb = typeof b === 'object' ? b : parseSemVer(b);
+        if (pa.major !== pb.major) return pa.major - pb.major;
+        if (pa.minor !== pb.minor) return pa.minor - pb.minor;
+        if (pa.patch !== pb.patch) return pa.patch - pb.patch;
+        if (!pa.prerelease && !pb.prerelease) return 0;
+        if (!pa.prerelease) return 1;
+        if (!pb.prerelease) return -1;
+        return pa.prerelease < pb.prerelease ? -1 : pa.prerelease > pb.prerelease ? 1 : 0;
+    }
+    function bumpSemVer(text, kind) {
+        var v = parseSemVer(text);
+        if (kind === 'major') { v.major++; v.minor = 0; v.patch = 0; }
+        else if (kind === 'minor') { v.minor++; v.patch = 0; }
+        else if (kind === 'patch') { v.patch++; }
+        else throw new Error('Unknown bump: ' + kind);
+        v.prerelease = ''; v.build = '';
+        return v.major + '.' + v.minor + '.' + v.patch;
+    }
+    function hashFileBytes(bytesArray) {
+        var bytes = Array.isArray(bytesArray) ? bytesArray : Array.from(bytesArray || []);
+        return { md5: hashMd5('', bytes), sha1: hashSha1('', bytes), sha256: hashSha256('', bytes) };
+    }
+
+    /* ══════════════════════════════════════════════════════════
+       DEVELOPER TOOLKIT — UI
+       ══════════════════════════════════════════════════════════ */
+
+    var DTK_TABS = [
+        { id: 'codegen', label: 'Code Generator', icon: 'Braces' },
+        { id: 'convert', label: 'CSV · JSON · SQL · TOML', icon: 'ArrowLeftRight' },
+        { id: 'schema', label: 'Schema Tools', icon: 'FileJson2' },
+        { id: 'cron', label: 'Cron Parser', icon: 'Clock' },
+        { id: 'security', label: 'JWT · HMAC · TOTP', icon: 'KeyRound' },
+        { id: 'jsonpath', label: 'JSONPath', icon: 'Search' },
+        { id: 'hashfile', label: 'File Hash', icon: 'Fingerprint' },
+        { id: 'env', label: '.env Manager', icon: 'FileCog' },
+        { id: 'realtime', label: 'Realtime Tester', icon: 'Radio' },
+        { id: 'mock', label: 'Mock API Builder', icon: 'Server' },
+        { id: 'har', label: 'HAR Viewer', icon: 'Eye' },
+        { id: 'utils', label: 'Utilities', icon: 'Wrench' }
+    ];
+
+    var DTK_CODE_EXAMPLE = JSON.stringify({
+        id: 1,
+        name: 'Ada Lovelace',
+        email: 'ada@example.com',
+        active: true,
+        score: 9.5,
+        address: { city: 'London', postalCode: 'SW1A 1AA' },
+        tags: ['math', 'code']
+    }, null, 2);
+
+    var DTK_CODE_LANGUAGES = [
+        { value: 'typescript', label: 'TypeScript' },
+        { value: 'python', label: 'Python dataclass' },
+        { value: 'go', label: 'Go struct' },
+        { value: 'java', label: 'Java class' },
+        { value: 'csharp', label: 'C# class' },
+        { value: 'kotlin', label: 'Kotlin data class' },
+        { value: 'sql', label: 'SQL table (Postgres)' },
+        { value: 'sql-mysql', label: 'SQL table (MySQL)' },
+        { value: 'sql-sqlite', label: 'SQL table (SQLite)' }
+    ];
+
+    function dtkParseJson(text) {
+        var trimmed = String(text || '').trim();
+        if (!trimmed) throw new Error('Paste some JSON first.');
+        try { return JSON.parse(trimmed); }
+        catch (e) { throw new Error('Invalid JSON: ' + errorMessage(e)); }
+    }
+
+    function DeveloperToolkit(props) {
+        var Panel = props.Panel;
+        var Icon = props.Icon;
+        var onClose = props.onClose;
+        var useState = window.React.useState;
+        var useEffect = window.React.useEffect;
+        var useMemo = window.React.useMemo;
+        var mobile = useCompact();
+        var copiedPair = useCopiedFlag();
+        var copied = copiedPair[0], markCopied = copiedPair[1];
+
+        var activePair = useDraft('daily_dtk_tool', 'codegen');
+        var active = activePair[0], setActive = activePair[1];
+        window.React.useEffect(function () {
+            function applySubfeature(detail) {
+                if (!detail || detail.parent !== 'devtoolkit') return;
+                if (DTK_TABS.some(function (t) { return t.id === detail.tab; })) setActive(detail.tab);
+            }
+            function onSubfeature(event) { applySubfeature(event.detail || {}); }
+            window.addEventListener('daily:open-subfeature', onSubfeature);
+            try { applySubfeature(JSON.parse(sessionStorage.getItem('daily_subfeature_request') || 'null')); } catch (e) { }
+            return function () { window.removeEventListener('daily:open-subfeature', onSubfeature); };
+        }, []);
+
+        /* codegen */
+        var codeInputPair = useDraft('daily_dtk_code_input', '');
+        var codeInput = codeInputPair[0], setCodeInput = codeInputPair[1];
+        var codeLangPair = useDraft('daily_dtk_code_lang', 'typescript');
+        var codeLang = codeLangPair[0], setCodeLang = codeLangPair[1];
+        var codeNamePair = useDraft('daily_dtk_code_name', 'Root');
+        var codeName = codeNamePair[0], setCodeName = codeNamePair[1];
+        var codeResult = useMemo(function () {
+            if (!codeInput.trim()) return { output: '', error: '' };
+            try { return { output: generateCodeFromJson(dtkParseJson(codeInput), codeLang, codeName), error: '' }; }
+            catch (e) { return { output: '', error: errorMessage(e) }; }
+        }, [codeInput, codeLang, codeName]);
+
+        /* convert */
+        var convTextPair = useDraft('daily_dtk_conv_text', '');
+        var convText = convTextPair[0], setConvText = convTextPair[1];
+        var convModePair = useDraft('daily_dtk_conv_mode', 'csv-json');
+        var convMode = convModePair[0], setConvMode = convModePair[1];
+        var convTablePair = useDraft('daily_dtk_conv_table', 'records');
+        var convTable = convTablePair[0], setConvTable = convTablePair[1];
+        var convResult = useMemo(function () {
+            if (!convText.trim()) return { output: '', error: '' };
+            try {
+                var output = '';
+                if (convMode === 'csv-json') {
+                    var rows = csvToRows(convText).map(function (r) {
+                        var o = {};
+                        Object.keys(r).forEach(function (k) { o[k] = coerceCell(r[k]); });
+                        return o;
+                    });
+                    output = JSON.stringify(rows, null, 2);
+                } else if (convMode === 'json-csv') {
+                    var parsed = dtkParseJson(convText);
+                    var list = Array.isArray(parsed) ? parsed : [parsed];
+                    var keys = [];
+                    list.forEach(function (r) { if (dtkIsPlainObject(r)) Object.keys(r).forEach(function (k) { if (keys.indexOf(k) === -1) keys.push(k); }); });
+                    output = rowsToCsv(list, keys);
+                } else if (convMode === 'json-sql') {
+                    var parsed2 = dtkParseJson(convText);
+                    var list2 = Array.isArray(parsed2) ? parsed2 : [parsed2];
+                    output = rowsToSqlInserts(list2, convTable, 'postgres');
+                } else if (convMode === 'json-md') {
+                    var parsed3 = dtkParseJson(convText);
+                    output = rowsToMarkdownTable(Array.isArray(parsed3) ? parsed3 : [parsed3]);
+                } else if (convMode === 'toml-json') {
+                    output = JSON.stringify(parseTomlSubset(convText), null, 2);
+                } else if (convMode === 'json-toml') {
+                    output = rowsToToml(dtkParseJson(convText));
+                }
+                return { output: output, error: '' };
+            } catch (e) { return { output: '', error: errorMessage(e) }; }
+        }, [convText, convMode, convTable]);
+
+        /* schema */
+        var schemaTextPair = useDraft('daily_dtk_schema_text', '');
+        var schemaText = schemaTextPair[0], setSchemaText = schemaTextPair[1];
+        var schemaDocTextPair = useDraft('daily_dtk_schema_doc', '');
+        var schemaDocText = schemaDocTextPair[0], setSchemaDocText = schemaDocTextPair[1];
+        var docTitlePair = useDraft('daily_dtk_schema_title', 'API Schema');
+        var docTitle = docTitlePair[0], setDocTitle = docTitlePair[1];
+        var schemaResult = useMemo(function () {
+            if (!schemaText.trim() || !schemaDocText.trim()) return { output: '', error: '' };
+            try {
+                var schema = dtkParseJson(schemaText);
+                var doc = dtkParseJson(schemaDocText);
+                var check = validateJsonAgainstSchema(doc, schema, schema);
+                if (check.valid) return { output: '✅ Valid against schema.\n\n' + JSON.stringify(doc, null, 2), error: '' };
+                return { output: '', error: '❌ Validation failed:\n' + check.errors.join('\n') };
+            } catch (e) { return { output: '', error: errorMessage(e) }; }
+        }, [schemaText, schemaDocText]);
+        var schemaDocs = useMemo(function () {
+            if (!schemaText.trim()) return { output: '', error: '' };
+            try { return { output: schemaToMarkdown(dtkParseJson(schemaText), docTitle), error: '' }; }
+            catch (e) { return { output: '', error: errorMessage(e) }; }
+        }, [schemaText, docTitle]);
+
+        /* cron */
+        var cronTextPair = useDraft('daily_dtk_cron', '0 9 * * 1-5');
+        var cronText = cronTextPair[0], setCronText = cronTextPair[1];
+        var cronResult = useMemo(function () {
+            if (!cronText.trim()) return { output: '', error: '' };
+            try {
+                var parsedCron = parseCronExpression(cronText);
+                var lines = [describeCron(parsedCron), '', 'Next runs:'];
+                cronNextRuns(parsedCron, 10).forEach(function (d, idx) {
+                    lines.push((idx + 1) + '. ' + d.toLocaleString());
+                });
+                return { output: lines.join('\n'), error: '' };
+            } catch (e) { return { output: '', error: errorMessage(e) }; }
+        }, [cronText]);
+
+        /* security: JWT / HMAC / TOTP */
+        var jwtPayloadPair = useDraft('daily_dtk_jwt_payload', '');
+        var jwtPayload = jwtPayloadPair[0], setJwtPayload = jwtPayloadPair[1];
+        var jwtSecretPair = useDraft('daily_dtk_jwt_secret', '');
+        var jwtSecret = jwtSecretPair[0], setJwtSecret = jwtSecretPair[1];
+        var jwtAlgPair = useState('HS256');
+        var jwtAlg = jwtAlgPair[0], setJwtAlg = jwtAlgPair[1];
+        var jwtResult = useMemo(function () {
+            if (!jwtPayload.trim()) return { output: '', error: '' };
+            try {
+                var payload = dtkParseJson(jwtPayload);
+                var token = buildJwt({ alg: jwtAlg, typ: 'JWT' }, payload, jwtSecret, jwtAlg);
+                return { output: token, error: '' };
+            } catch (e) { return { output: '', error: errorMessage(e) }; }
+        }, [jwtPayload, jwtSecret, jwtAlg]);
+        var hmacKeyPair = useDraft('daily_dtk_hmac_key', '');
+        var hmacKey = hmacKeyPair[0], setHmacKey = hmacKeyPair[1];
+        var hmacMsgPair = useDraft('daily_dtk_hmac_msg', '');
+        var hmacMsg = hmacMsgPair[0], setHmacMsg = hmacMsgPair[1];
+        var hmacAlgPair = useState('SHA-256');
+        var hmacAlg = hmacAlgPair[0], setHmacAlg = hmacAlgPair[1];
+        var hmacResult = useMemo(function () {
+            if (!hmacMsg) return { output: '', error: '' };
+            try { return { output: hmacHex(hmacAlg, hmacKey, hmacMsg), error: '' }; }
+            catch (e) { return { output: '', error: errorMessage(e) }; }
+        }, [hmacKey, hmacMsg, hmacAlg]);
+        var totpSecretPair = useDraft('daily_dtk_totp_secret', '');
+        var totpSecret = totpSecretPair[0], setTotpSecret = totpSecretPair[1];
+        var [totpNow, setTotpNow] = useState(Date.now());
+        useEffect(function () {
+            var t = setInterval(function () { setTotpNow(Date.now()); }, 1000);
+            return function () { clearInterval(t); };
+        }, []);
+        var totpResult = useMemo(function () {
+            if (!totpSecret.trim()) return { code: '—', remaining: 30 };
+            try {
+                var remaining = 30 - (Math.floor(totpNow / 1000) % 30);
+                return { code: totpCode(totpSecret, totpNow, 6, 30), remaining: remaining };
+            } catch (e) { return { code: '—', remaining: 30 }; }
+        }, [totpSecret, totpNow]);
+
+        /* jsonpath */
+        var jpJsonPair = useDraft('daily_dtk_jp_json', '');
+        var jpJson = jpJsonPair[0], setJpJson = jpJsonPair[1];
+        var jpQueryPair = useDraft('daily_dtk_jp_query', '$.store.book[*].author');
+        var jpQuery = jpQueryPair[0], setJpQuery = jpQueryPair[1];
+        var jpResult = useMemo(function () {
+            if (!jpJson.trim() || !jpQuery.trim()) return { output: '', error: '' };
+            try {
+                var parsed = dtkParseJson(jpJson);
+                var matches = queryJsonPath(parsed, jpQuery);
+                return { output: JSON.stringify(matches, null, 2) + '\n\n(' + matches.length + ' match' + (matches.length === 1 ? '' : 'es') + ')', error: '' };
+            } catch (e) { return { output: '', error: errorMessage(e) }; }
+        }, [jpJson, jpQuery]);
+
+        /* hash file */
+        var hashInfoPair = useState(null);
+        var hashInfo = hashInfoPair[0], setHashInfo = hashInfoPair[1];
+        var hashTextPair = useDraft('daily_dtk_hash_text', '');
+        var hashText = hashTextPair[0], setHashText = hashTextPair[1];
+        var hashTextResult = useMemo(function () {
+            if (!hashText) return null;
+            var hashes = hashFileBytes(utf8ToBytes(hashText));
+            return hashes;
+        }, [hashText]);
+
+        /* env */
+        var envTextPair = useDraft('daily_dtk_env_text', '');
+        var envText = envTextPair[0], setEnvText = envTextPair[1];
+        var envEntries = useMemo(function () { return parseEnvText(envText); }, [envText]);
+        var envJson = useMemo(function () { return JSON.stringify(envEntriesToJson(envEntries), null, 2); }, [envEntries]);
+        var envExample = useMemo(function () { return envEntriesToExample(envEntries); }, [envEntries]);
+
+        /* realtime */
+        var rtUrlPair = useDraft('daily_dtk_rt_url', 'wss://echo.websocket.events');
+        var rtUrl = rtUrlPair[0], setRtUrl = rtUrlPair[1];
+        var rtLogPair = useState([]);
+        var rtLog = rtLogPair[0], setRtLog = rtLogPair[1];
+        var rtMsgPair = useState('');
+        var rtMsg = rtMsgPair[0], setRtMsg = rtMsgPair[1];
+        var rtStatusPair = useState('idle');
+        var rtStatus = rtStatusPair[0], setRtStatus = rtStatusPair[1];
+        var rtConnRef = window.React.useRef(null);
+        function rtPush(text) {
+            setRtLog(function (prev) { return prev.concat([{ at: new Date().toLocaleTimeString(), text: text }]).slice(-120); });
+        }
+        function rtConnect() {
+            try {
+                if (rtConnRef.current) { try { rtConnRef.current.close(); } catch (e) { } }
+                var ws = new WebSocket(rtUrl);
+                rtConnRef.current = ws;
+                setRtStatus('connecting');
+                rtPush('Connecting to ' + rtUrl + ' …');
+                ws.onopen = function () { setRtStatus('open'); rtPush('Connected'); };
+                ws.onmessage = function (ev) { rtPush('← ' + String(ev.data).slice(0, 500)); };
+                ws.onerror = function () { setRtStatus('error'); rtPush('Error connecting'); };
+                ws.onclose = function () { setRtStatus('closed'); rtPush('Closed'); };
+            } catch (e) { rtPush('Error: ' + errorMessage(e)); setRtStatus('error'); }
+        }
+        function rtDisconnect() {
+            try { if (rtConnRef.current) rtConnRef.current.close(); } catch (e) { }
+            setRtStatus('closed');
+        }
+        function rtSend() {
+            var ws = rtConnRef.current;
+            if (!ws || ws.readyState !== 1) { rtPush('Not connected'); return; }
+            ws.send(rtMsg);
+            rtPush('→ ' + rtMsg);
+            setRtMsg('');
+        }
+        useEffect(function () { return function () { try { if (rtConnRef.current) rtConnRef.current.close(); } catch (e) { } }; }, []);
+
+        /* mock */
+        var mockRoutesPair = useDraft('daily_dtk_mock_routes', '');
+        var mockRoutesText = mockRoutesPair[0], setMockRoutesText = mockRoutesPair[1];
+        var mockFormatPair = useState('express');
+        var mockFormat = mockFormatPair[0], setMockFormat = mockFormatPair[1];
+        var mockResult = useMemo(function () {
+            if (!mockRoutesText.trim()) return { output: '', error: '' };
+            try {
+                var routes = dtkParseJson(mockRoutesText);
+                if (!Array.isArray(routes)) throw new Error('Routes must be a JSON array.');
+                return { output: generateMockServerCode(routes, mockFormat), error: '' };
+            } catch (e) { return { output: '', error: errorMessage(e) }; }
+        }, [mockRoutesText, mockFormat]);
+
+        /* har */
+        var harTextPair = useDraft('daily_dtk_har_text', '');
+        var harText = harTextPair[0], setHarText = harTextPair[1];
+        var harResult = useMemo(function () {
+            if (!harText.trim()) return { output: '', error: '' };
+            try {
+                var entries = parseHarEntries(dtkParseJson(harText));
+                if (!entries.length) return { output: 'No entries found in this HAR file.', error: '' };
+                var lines = [entries.length + ' request(s)', ''];
+                entries.forEach(function (e, idx) {
+                    lines.push((idx + 1) + '. ' + e.method + ' ' + e.url);
+                    lines.push('   → ' + e.status + ' ' + e.statusText + ' · ' + e.mime + ' · ' + e.size + ' B · ' + e.timeMs + ' ms');
+                });
+                return { output: lines.join('\n'), error: '' };
+            } catch (e) { return { output: '', error: errorMessage(e) }; }
+        }, [harText]);
+
+        /* utils */
+        var cidrTextPair = useDraft('daily_dtk_cidr', '192.168.1.0/24');
+        var cidrText = cidrTextPair[0], setCidrText = cidrTextPair[1];
+        var cidrInfo = useMemo(function () {
+            if (!cidrText.trim()) return null;
+            try { return { info: parseCidr(cidrText), error: '' }; } catch (e) { return { info: null, error: errorMessage(e) }; }
+        }, [cidrText]);
+        var semverTextPair = useDraft('daily_dtk_semver', '1.2.3');
+        var semverText = semverTextPair[0], setSemverText = semverTextPair[1];
+        var semverResult = useMemo(function () {
+            if (!semverText.trim()) return null;
+            try {
+                var v = parseSemVer(semverText);
+                return {
+                    parsed: 'major ' + v.major + ' · minor ' + v.minor + ' · patch ' + v.patch + (v.prerelease ? ' · prerelease ' + v.prerelease : ''),
+                    major: bumpSemVer(semverText, 'major'),
+                    minor: bumpSemVer(semverText, 'minor'),
+                    patch: bumpSemVer(semverText, 'patch'),
+                    error: ''
+                };
+            } catch (e) { return { parsed: '', major: '', minor: '', patch: '', error: errorMessage(e) }; }
+        }, [semverText]);
+        var numTextPair = useDraft('daily_dtk_num', '255');
+        var numText = numTextPair[0], setNumText = numTextPair[1];
+        var numResult = useMemo(function () {
+            var n = parseInt(numText, 10);
+            var valid = numText.trim() !== '' && isFinite(n);
+            return valid ? {
+                dec: String(n),
+                hex: '0x' + n.toString(16).toUpperCase(),
+                oct: '0o' + n.toString(8),
+                bin: '0b' + n.toString(2)
+            } : null;
+        }, [numText]);
+
+        function copyOut(text, label) {
+            copyText(text).then(function (ok) { if (ok) markCopied(label || 'Copied'); });
+        }
+        function twoPane(leftTitle, leftNode, rightTitle, result, rightMeta) {
+            /* Single stacked column (input on top, output below) — keeps one clear
+               reading line on every screen size and matches the other Daily tools. */
+            return h('div', {
+                className: 'panel-body',
+                style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }
+            },
+                h(Pane, { title: leftTitle, border: true, vertical: true, flex: '0 0 42%' }, leftNode),
+                h(Pane, { title: rightTitle, meta: rightMeta || '', border: false },
+                    result && result.error
+                        ? h(ErrorNote, null, result.error)
+                        : result && result.output
+                            ? h('pre', { style: PRE, tabIndex: 0 }, result.output)
+                            : h(EmptyHint, null, h(Icon, { name: 'Braces', size: 22 }), h('span', null, 'Output appears here.'))
+                )
+            );
+        }
+        function taInput(value, setValue, placeholder, ariaLabel, rows) {
+            return h('textarea', {
+                value: value,
+                onChange: function (e) { setValue(e.target.value); },
+                placeholder: placeholder,
+                spellCheck: false,
+                style: TEXTAREA,
+                rows: rows || undefined,
+                'aria-label': ariaLabel
+            });
+        }
+
+        function renderCodegen() {
+            return h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' } },
+                h('div', { style: TOOLBAR },
+                    h('label', { style: LABEL }, 'Language',
+                        h(Select, { value: codeLang, onChange: setCodeLang, title: 'Target language', options: DTK_CODE_LANGUAGES, style: { width: 'auto', padding: '4px 8px' } })),
+                    h('label', { style: LABEL }, 'Root name',
+                        h('input', { type: 'text', value: codeName, onChange: function (e) { setCodeName(e.target.value); }, spellCheck: false, style: Object.assign({}, INPUT, { width: 130, padding: '4px 8px', fontFamily: MONO }), 'aria-label': 'Root type name' })),
+                    h(Btn, { Icon: Icon, icon: 'Sparkles', onClick: function () { setCodeInput(DTK_CODE_EXAMPLE); }, title: 'Load sample JSON' }, 'Sample'),
+                    h(Btn, { Icon: Icon, icon: 'Copy', disabled: !codeResult.output, onClick: function () { copyOut(codeResult.output); }, title: 'Copy generated code' }, copied || 'Copy'),
+                    h('span', { style: { marginLeft: 'auto', fontSize: 11, color: 'var(--text3)' } }, 'JSON → types, classes & SQL tables')
+                ),
+                twoPane('JSON input', taInput(codeInput, setCodeInput, 'Paste JSON…', 'JSON input for code generation'), 'Generated code', codeResult, codeResult.output ? formatBytes(byteLength(codeResult.output)) : '')
+            );
+        }
+        function renderConvert() {
+            var modes = [
+                { v: 'csv-json', l: 'CSV → JSON' }, { v: 'json-csv', l: 'JSON → CSV' },
+                { v: 'json-sql', l: 'JSON → SQL INSERT' }, { v: 'json-md', l: 'JSON → Markdown table' },
+                { v: 'toml-json', l: 'TOML → JSON' }, { v: 'json-toml', l: 'JSON → TOML' }
+            ];
+            return h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' } },
+                h('div', { style: TOOLBAR },
+                    h('label', { style: LABEL }, 'Convert',
+                        h(Select, { value: convMode, onChange: setConvMode, title: 'Conversion direction', options: modes.map(function (m) { return { value: m.v, label: m.l }; }), style: { width: 'auto', padding: '4px 8px' } })),
+                    (convMode === 'json-sql' ? h('label', { style: LABEL }, 'Table',
+                        h('input', { type: 'text', value: convTable, onChange: function (e) { setConvTable(e.target.value); }, spellCheck: false, style: Object.assign({}, INPUT, { width: 120, padding: '4px 8px', fontFamily: MONO }), 'aria-label': 'SQL table name' })) : null),
+                    h(Btn, { Icon: Icon, icon: 'Copy', disabled: !convResult.output, onClick: function () { copyOut(convResult.output); }, title: 'Copy converted output' }, copied || 'Copy')
+                ),
+                twoPane('Input', taInput(convText, setConvText, 'Paste CSV, JSON, or TOML…', 'Conversion input'), 'Output', convResult, convResult.output ? formatBytes(byteLength(convResult.output)) : '')
+            );
+        }
+        function renderSchema() {
+            return h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' } },
+                h('div', { style: TOOLBAR },
+                    h('label', { style: LABEL }, 'Doc title',
+                        h('input', { type: 'text', value: docTitle, onChange: function (e) { setDocTitle(e.target.value); }, spellCheck: false, style: Object.assign({}, INPUT, { width: 150, padding: '4px 8px' }), 'aria-label': 'Documentation title' })),
+                    h(Btn, { Icon: Icon, icon: 'Copy', disabled: !schemaDocs.output, onClick: function () { copyOut(schemaDocs.output, 'Docs copied'); }, title: 'Copy Markdown documentation' }, copied || 'Copy docs'),
+                    h('span', { style: { marginLeft: 'auto', fontSize: 11, color: 'var(--text3)' } }, 'Schema on top, document below it to validate')
+                ),
+                h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' } },
+                    h(Pane, { title: 'Schema', border: true, vertical: true, flex: '0 0 42%' },
+                        h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 } },
+                            h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 } },
+                                h('textarea', { value: schemaText, onChange: function (e) { setSchemaText(e.target.value); }, placeholder: 'Paste JSON Schema…', spellCheck: false, style: TEXTAREA, 'aria-label': 'JSON Schema' })),
+                            h('div', { style: { borderTop: '1px solid var(--border)', flex: '0 0 42%', display: 'flex', flexDirection: 'column', minHeight: 0 } },
+                                h('div', { style: PANE_HDR }, h('span', { style: { color: 'var(--text2)', fontWeight: 600 } }, 'Document to validate')),
+                                h('textarea', { value: schemaDocText, onChange: function (e) { setSchemaDocText(e.target.value); }, placeholder: 'Paste a JSON document to validate…', spellCheck: false, style: TEXTAREA, 'aria-label': 'Document to validate' })))
+                    ),
+                    h(Pane, { title: 'Documentation', meta: schemaResult.error ? 'validation failed' : (schemaResult.output ? 'validated ✓' : ''), border: false },
+                        schemaResult.error
+                            ? h('div', { style: { flex: 1, overflow: 'auto', padding: 12 } },
+                                h(ErrorNote, null, schemaResult.error),
+                                schemaDocs.error ? h(ErrorNote, null, schemaDocs.error) : null,
+                                schemaDocs.output ? h('pre', { style: PRE, tabIndex: 0 }, schemaDocs.output) : null)
+                            : schemaDocs.output
+                                ? h('pre', { style: PRE, tabIndex: 0 }, schemaDocs.output +
+                                    (schemaResult.output ? '\n\n' + schemaResult.output : ''))
+                                : h(EmptyHint, null, h(Icon, { name: 'FileJson2', size: 22 }), h('span', null, 'Schema documentation appears here.'))
+                    )
+                )
+            );
+        }
+        function renderCron() {
+            return h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' } },
+                h('div', { style: TOOLBAR },
+                    h('label', { style: LABEL }, 'Cron expression',
+                        h('input', { type: 'text', value: cronText, onChange: function (e) { setCronText(e.target.value); }, spellCheck: false, style: Object.assign({}, INPUT, { width: 220, padding: '5px 9px', fontFamily: MONO }), 'aria-label': 'Cron expression' })),
+                    h(Btn, { Icon: Icon, icon: 'Copy', disabled: !cronResult.output, onClick: function () { copyOut(cronResult.output); }, title: 'Copy explanation and next runs' }, copied || 'Copy'),
+                    h('span', { style: { fontSize: 11, color: 'var(--text3)' } }, 'minute hour day month weekday · e.g. 0 9 * * 1-5')
+                ),
+                h('div', { style: { flex: 1, overflow: 'auto', padding: 14 } },
+                    cronResult.error
+                        ? h(ErrorNote, null, cronResult.error)
+                        : cronResult.output
+                            ? h('pre', { style: Object.assign({}, PRE, { flex: 'none', borderRadius: 10, border: '1px solid var(--border)' }), tabIndex: 0 }, cronResult.output)
+                            : h(EmptyHint, null, h(Icon, { name: 'Clock', size: 22 }), h('span', null, 'Explain a cron expression and preview its next runs.'))
+                )
+            );
+        }
+        function renderSecurity() {
+            return h('div', { style: { flex: 1, overflow: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 14 } },
+                h('div', { style: EC_CARD },
+                    h('span', { style: EC_TITLE }, 'JWT builder (HS256)'),
+                    h('textarea', { value: jwtPayload, onChange: function (e) { setJwtPayload(e.target.value); }, placeholder: '{"sub":"123","name":"Ada"}', spellCheck: false, rows: 3, style: Object.assign({}, EC_VALUE, { width: '100%', boxSizing: 'border-box' }), 'aria-label': 'JWT payload JSON' }),
+                    h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+                        h(Select, { value: jwtAlg, onChange: setJwtAlg, title: 'Signing algorithm', options: [{ value: 'HS256', label: 'HS256' }], style: { width: 'auto', padding: '4px 8px' } }),
+                        h('input', { type: 'text', value: jwtSecret, onChange: function (e) { setJwtSecret(e.target.value); }, placeholder: 'Secret (optional)', spellCheck: false, style: Object.assign({}, INPUT, { flex: '1 1 200px', padding: '6px 9px', fontFamily: MONO }), 'aria-label': 'JWT signing secret' }),
+                        jwtResult.output ? h(Btn, { Icon: Icon, icon: 'Copy', onClick: function () { copyOut(jwtResult.output, 'Token copied'); }, title: 'Copy token' }, copied || 'Copy token') : null
+                    ),
+                    jwtResult.error ? h(ErrorNote, null, jwtResult.error) : jwtResult.output ? h('code', { style: EC_VALUE, tabIndex: 0 }, jwtResult.output) : h('span', { style: EC_MUTED }, 'Paste a payload object to build a signed token.')
+                ),
+                h('div', { style: EC_CARD },
+                    h('span', { style: EC_TITLE }, 'HMAC'),
+                    h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+                        h(Select, { value: hmacAlg, onChange: setHmacAlg, title: 'HMAC algorithm', options: [{ value: 'SHA-256', label: 'SHA-256' }, { value: 'SHA-1', label: 'SHA-1' }, { value: 'MD5', label: 'MD5' }], style: { width: 'auto', padding: '4px 8px' } }),
+                        h('input', { type: 'text', value: hmacKey, onChange: function (e) { setHmacKey(e.target.value); }, placeholder: 'Key', spellCheck: false, style: Object.assign({}, INPUT, { flex: '1 1 160px', padding: '6px 9px', fontFamily: MONO }), 'aria-label': 'HMAC key' }),
+                        h('input', { type: 'text', value: hmacMsg, onChange: function (e) { setHmacMsg(e.target.value); }, placeholder: 'Message', spellCheck: false, style: Object.assign({}, INPUT, { flex: '1 1 200px', padding: '6px 9px', fontFamily: MONO }), 'aria-label': 'HMAC message' })
+                    ),
+                    hmacResult.error ? h(ErrorNote, null, hmacResult.error) : hmacResult.output ? h('code', { style: EC_VALUE, tabIndex: 0 }, hmacResult.output) : h('span', { style: EC_MUTED }, 'Compute an HMAC hex digest.')
+                ),
+                h('div', { style: EC_CARD },
+                    h('span', { style: EC_TITLE }, 'TOTP authenticator'),
+                    h('input', { type: 'text', value: totpSecret, onChange: function (e) { setTotpSecret(e.target.value); }, placeholder: 'Base32 secret, e.g. JBSWY3DPEHPK3PXP', spellCheck: false, style: Object.assign({}, INPUT, { width: '100%', boxSizing: 'border-box', padding: '7px 10px', fontFamily: MONO }), 'aria-label': 'TOTP secret' }),
+                    h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 12 } },
+                        h('span', { style: { fontSize: 26, fontFamily: MONO, letterSpacing: '.08em' } }, totpResult.code),
+                        h('span', { style: EC_MUTED }, 'Refreshes in ' + totpResult.remaining + 's')
+                    )
+                )
+            );
+        }
+        function renderJsonPath() {
+            return h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' } },
+                h('div', { style: TOOLBAR },
+                    h('label', { style: LABEL }, 'JSONPath',
+                        h('input', { type: 'text', value: jpQuery, onChange: function (e) { setJpQuery(e.target.value); }, spellCheck: false, style: Object.assign({}, INPUT, { width: 260, padding: '5px 9px', fontFamily: MONO }), 'aria-label': 'JSONPath query', placeholder: '$.store.book[*].author' })),
+                    h(Btn, { Icon: Icon, icon: 'Copy', disabled: !jpResult.output, onClick: function () { copyOut(jpResult.output); }, title: 'Copy matches' }, copied || 'Copy matches')
+                ),
+                twoPane('JSON document', taInput(jpJson, setJpJson, 'Paste JSON…', 'JSON document for JSONPath'), 'Matches', jpResult, '')
+            );
+        }
+        function renderHashFile() {
+            return h('div', { style: { flex: 1, overflow: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 14 } },
+                h('div', { style: EC_CARD },
+                    h('span', { style: EC_TITLE }, 'Hash a file'),
+                    h('input', {
+                        type: 'file', 'aria-label': 'Choose a file to hash',
+                        onChange: function (e) {
+                            var file = e.target.files && e.target.files[0];
+                            if (!file) return;
+                            var reader = new FileReader();
+                            reader.onload = function () {
+                                try {
+                                    var bytes = Array.from(new Uint8Array(reader.result));
+                                    setHashInfo({ name: file.name, size: file.size, hashes: hashFileBytes(bytes) });
+                                } catch (err) {
+                                    setHashInfo({ name: file.name, size: file.size, hashes: null, error: errorMessage(err) });
+                                }
+                            };
+                            reader.onerror = function () {
+                                setHashInfo({ name: file.name, size: file.size, hashes: null, error: 'Could not read this file.' });
+                            };
+                            reader.readAsArrayBuffer(file);
+                        }
+                    }),
+                    hashInfo && hashInfo.error ? h(ErrorNote, null, hashInfo.error) : hashInfo && hashInfo.hashes ? h('div', null,
+                        h('div', { style: EC_MUTED }, hashInfo.name + ' · ' + formatBytes(hashInfo.size)),
+                        h('code', { style: Object.assign({}, EC_VALUE, { display: 'block', marginTop: 8 }) }, 'MD5    ' + hashInfo.hashes.md5),
+                        h('code', { style: Object.assign({}, EC_VALUE, { display: 'block', marginTop: 6 }) }, 'SHA-1  ' + hashInfo.hashes.sha1),
+                        h('code', { style: Object.assign({}, EC_VALUE, { display: 'block', marginTop: 6 }) }, 'SHA-256 ' + hashInfo.hashes.sha256)
+                    ) : !hashInfo ? h('span', { style: EC_MUTED }, 'Choose a file — hashes are computed locally.') : null
+                ),
+                h('div', { style: EC_CARD },
+                    h('span', { style: EC_TITLE }, 'Hash text'),
+                    h('textarea', { value: hashText, onChange: function (e) { setHashText(e.target.value); }, placeholder: 'Type or paste text…', spellCheck: false, rows: 3, style: Object.assign({}, EC_VALUE, { width: '100%', boxSizing: 'border-box' }), 'aria-label': 'Text to hash' }),
+                    hashTextResult ? h('div', null,
+                        h('code', { style: Object.assign({}, EC_VALUE, { display: 'block' }) }, 'MD5    ' + hashTextResult.md5),
+                        h('code', { style: Object.assign({}, EC_VALUE, { display: 'block', marginTop: 6 }) }, 'SHA-1  ' + hashTextResult.sha1),
+                        h('code', { style: Object.assign({}, EC_VALUE, { display: 'block', marginTop: 6 }) }, 'SHA-256 ' + hashTextResult.sha256)
+                    ) : null
+                )
+            );
+        }
+        function renderEnv() {
+            return h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' } },
+                h('div', { style: TOOLBAR },
+                    h('span', { style: LABEL }, envEntries.length + ' variable' + (envEntries.length === 1 ? '' : 's') + (envEntries.some(function (e) { return e.duplicate; }) ? ' · duplicates found' : '')),
+                    h(Btn, { Icon: Icon, icon: 'Copy', disabled: !envEntries.length, onClick: function () { copyOut(envJson, 'JSON copied'); }, title: 'Copy .env as JSON' }, copied || 'Copy JSON'),
+                    h(Btn, { Icon: Icon, icon: 'Download', disabled: !envEntries.length, onClick: function () { downloadText(envExample, '.env.example', 'text/plain'); }, title: 'Download .env.example (values blanked)' }, '.env.example')
+                ),
+                twoPane('.env input', taInput(envText, setEnvText, 'DATABASE_URL=postgres://…\nAPI_KEY=secret\n# comment\n', '.env file contents'), 'Parsed (values redacted)', { output: envEntries.length ? envEntries.map(function (e) { return e.key + '=' + (e.value ? '••••••' : ''); }).join('\n') : '', error: '' }, '')
+            );
+        }
+        function renderRealtime() {
+            var statusColor = rtStatus === 'open' ? 'var(--green)' : rtStatus === 'connecting' ? 'var(--amber)' : rtStatus === 'error' ? 'var(--red)' : 'var(--text3)';
+            return h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' } },
+                h('div', { style: TOOLBAR },
+                    h('label', { style: LABEL }, 'Endpoint',
+                        h('input', { type: 'text', value: rtUrl, onChange: function (e) { setRtUrl(e.target.value); }, spellCheck: false, style: Object.assign({}, INPUT, { width: 260, padding: '5px 9px', fontFamily: MONO }), 'aria-label': 'WebSocket URL' })),
+                    h(Btn, { Icon: Icon, icon: 'Radio', primary: true, onClick: rtConnect, title: 'Connect WebSocket' }, 'Connect'),
+                    h(Btn, { Icon: Icon, icon: 'X', onClick: rtDisconnect, disabled: rtStatus !== 'open' && rtStatus !== 'connecting', title: 'Disconnect' }, 'Disconnect'),
+                    h('span', { style: { marginLeft: 'auto', fontSize: 11, color: statusColor, fontWeight: 700 } }, rtStatus.toUpperCase())
+                ),
+                h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' } },
+                    h(Pane, { title: 'Message log', meta: rtLog.length + ' events', border: true, vertical: true },
+                        h('pre', { style: PRE, tabIndex: 0 }, rtLog.length ? rtLog.map(function (l) { return '[' + l.at + '] ' + l.text; }).join('\n') : 'No events yet — connect to a WebSocket endpoint.'))
+                    ),
+                    h(Pane, { title: 'Send', border: false },
+                        h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', gap: 8, padding: 12 } },
+                            h('textarea', { value: rtMsg, onChange: function (e) { setRtMsg(e.target.value); }, placeholder: 'Message to send…', spellCheck: false, rows: 4, style: Object.assign({}, EC_VALUE, { width: '100%', boxSizing: 'border-box' }), 'aria-label': 'Message to send' }),
+                            h(Btn, { Icon: Icon, icon: 'Send', primary: true, onClick: rtSend, disabled: rtStatus !== 'open', title: 'Send message' }, 'Send'),
+                            h('span', { style: EC_MUTED }, 'Supports ws:// and wss:// endpoints. Servers may reject cross-origin connections.')
+                        )
+                    )
+                )
+        }
+        function renderMock() {
+            return h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' } },
+                h('div', { style: TOOLBAR },
+                    h('label', { style: LABEL }, 'Format',
+                        h(Select, { value: mockFormat, onChange: setMockFormat, title: 'Generated server format', options: [{ value: 'express', label: 'Node / Express' }, { value: 'python', label: 'Python http.server' }, { value: 'html', label: 'HTML preview page' }], style: { width: 'auto', padding: '4px 8px' } })),
+                    h(Btn, { Icon: Icon, icon: 'Copy', disabled: !mockResult.output, onClick: function () { copyOut(mockResult.output, 'Code copied'); }, title: 'Copy generated server code' }, copied || 'Copy code'),
+                    h(Btn, { Icon: Icon, icon: 'Download', disabled: !mockResult.output, onClick: function () { downloadText(mockResult.output, mockFormat === 'express' ? 'mock-api.js' : mockFormat === 'python' ? 'mock_api.py' : 'mock-api.html', mockFormat === 'html' ? 'text/html' : 'text/plain'); }, title: 'Download generated file' }, 'Download')
+                ),
+                twoPane('Routes (JSON array)', taInput(mockRoutesText, setMockRoutesText, '[{"method":"GET","path":"/api/users","json":{"users":[]}}]', 'Mock API routes JSON'), 'Generated server', mockResult, '')
+            );
+        }
+        function renderHar() {
+            return h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' } },
+                h('div', { style: TOOLBAR },
+                    h('span', { style: LABEL }, 'Paste a .har file exported from browser DevTools → Network'),
+                    h(Btn, { Icon: Icon, icon: 'Copy', disabled: !harResult.output, onClick: function () { copyOut(harResult.output, 'Summary copied'); }, title: 'Copy summary' }, copied || 'Copy summary')
+                ),
+                twoPane('HAR JSON', taInput(harText, setHarText, 'Paste HAR JSON…', 'HAR file contents'), 'Requests summary', harResult, '')
+            );
+        }
+        function renderUtils() {
+            return h('div', { style: { flex: 1, overflow: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 14 } },
+                h('div', { style: EC_CARD },
+                    h('span', { style: EC_TITLE }, 'CIDR calculator'),
+                    h('input', { type: 'text', value: cidrText, onChange: function (e) { setCidrText(e.target.value); }, spellCheck: false, style: Object.assign({}, INPUT, { width: 220, padding: '6px 9px', fontFamily: MONO }), 'aria-label': 'CIDR notation' }),
+                    cidrInfo && cidrInfo.error ? h(ErrorNote, null, cidrInfo.error) : cidrInfo && cidrInfo.info ? h('pre', { style: Object.assign({}, EC_VALUE, { margin: 0 }) },
+                        'Network    ' + cidrInfo.info.network + '\nBroadcast  ' + cidrInfo.info.broadcast + '\nNetmask    ' + cidrInfo.info.netmask + '\nFirst host ' + cidrInfo.info.firstHost + '\nLast host  ' + cidrInfo.info.lastHost + '\nTotal IPs  ' + cidrInfo.info.total) : null
+                ),
+                h('div', { style: EC_CARD },
+                    h('span', { style: EC_TITLE }, 'SemVer'),
+                    h('input', { type: 'text', value: semverText, onChange: function (e) { setSemverText(e.target.value); }, spellCheck: false, style: Object.assign({}, INPUT, { width: 180, padding: '6px 9px', fontFamily: MONO }), 'aria-label': 'Semantic version' }),
+                    semverResult && semverResult.error ? h(ErrorNote, null, semverResult.error) : semverResult ? h('div', { style: EC_VALUE },
+                        semverResult.parsed + '\nNext major: ' + semverResult.major + '\nNext minor: ' + semverResult.minor + '\nNext patch: ' + semverResult.patch) : null
+                ),
+                h('div', { style: EC_CARD },
+                    h('span', { style: EC_TITLE }, 'Number bases'),
+                    h('input', { type: 'text', value: numText, onChange: function (e) { setNumText(e.target.value); }, spellCheck: false, style: Object.assign({}, INPUT, { width: 180, padding: '6px 9px', fontFamily: MONO }), 'aria-label': 'Decimal number' }),
+                    numResult ? h('code', { style: Object.assign({}, EC_VALUE, { display: 'block' }) },
+                        'Decimal ' + numResult.dec + '\nHex     ' + numResult.hex + '\nOctal   ' + numResult.oct + '\nBinary  ' + numResult.bin) : h('span', { style: EC_MUTED }, 'Enter a decimal integer.')
+                )
+            );
+        }
+
+        function renderActive() {
+            if (active === 'convert') return renderConvert();
+            if (active === 'schema') return renderSchema();
+            if (active === 'cron') return renderCron();
+            if (active === 'security') return renderSecurity();
+            if (active === 'jsonpath') return renderJsonPath();
+            if (active === 'hashfile') return renderHashFile();
+            if (active === 'env') return renderEnv();
+            if (active === 'realtime') return renderRealtime();
+            if (active === 'mock') return renderMock();
+            if (active === 'har') return renderHar();
+            if (active === 'utils') return renderUtils();
+            return renderCodegen();
+        }
+
+        return h(Panel, {
+            title: 'Developer Toolkit', icon: 'Wrench', onClose: onClose,
+            initW: 1120, initH: 700, storageKey: 'devtoolkit'
+        },
+            h('div', { style: EC_TAB_GRID, role: 'tablist', 'aria-label': 'Developer toolkit tools' },
+                DTK_TABS.map(function (tool) {
+                    return h(EcTab, {
+                        key: tool.id, Icon: Icon, icon: tool.icon, label: tool.label, hint: '',
+                        active: active === tool.id,
+                        onClick: function () { setActive(tool.id); }
+                    });
+                })
+            ),
+            h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' } }, renderActive())
+        );
+    }
+
+    /* ══════════════════════════════════════════════════════════
        PUBLIC API
        ══════════════════════════════════════════════════════════ */
 
@@ -5966,6 +7626,7 @@
         ApiTester: ApiTester,
         EncodingSecurity: EncodingSecurity,
         FakeTestDataGenerator: FakeTestDataGenerator,
+        DeveloperToolkit: DeveloperToolkit,
         XmlTree: XmlTree,
         JsonTree: JsonTree,
         /* Pure helpers are exported for reuse and testing. */
@@ -6033,7 +7694,41 @@
             schemaLeafPaths: schemaLeafPaths,
             fakeStringFromPattern: fakeStringFromPattern,
             fakeHintForName: fakeHintForName,
-            resolveFakeRef: resolveFakeRef
+            resolveFakeRef: resolveFakeRef,
+            generateCodeFromJson: generateCodeFromJson,
+            jsonToTypeScript: jsonToTypeScript,
+            jsonToPython: jsonToPython,
+            jsonToGo: jsonToGo,
+            jsonToJava: jsonToJava,
+            jsonToCSharp: jsonToCSharp,
+            jsonToKotlin: jsonToKotlin,
+            validateJsonAgainstSchema: validateJsonAgainstSchema,
+            schemaToMarkdown: schemaToMarkdown,
+            parseCsvText: parseCsvText,
+            csvToRows: csvToRows,
+            rowsToSqlInserts: rowsToSqlInserts,
+            rowsToMarkdownTable: rowsToMarkdownTable,
+            parseTomlSubset: parseTomlSubset,
+            rowsToToml: rowsToToml,
+            parseCronExpression: parseCronExpression,
+            cronNextRuns: cronNextRuns,
+            describeCron: describeCron,
+            buildJwt: buildJwt,
+            hmacHex: hmacHex,
+            hmacSha256Hex: hmacSha256Hex,
+            totpCode: totpCode,
+            queryJsonPath: queryJsonPath,
+            parseEnvText: parseEnvText,
+            envEntriesToJson: envEntriesToJson,
+            envEntriesToExample: envEntriesToExample,
+            parseHarEntries: parseHarEntries,
+            generateMockServerCode: generateMockServerCode,
+            parseCidr: parseCidr,
+            parseSemVer: parseSemVer,
+            compareSemVer: compareSemVer,
+            bumpSemVer: bumpSemVer,
+            hashFileBytes: hashFileBytes,
+            developerToolTabs: DTK_TABS
         }
     };
 })();

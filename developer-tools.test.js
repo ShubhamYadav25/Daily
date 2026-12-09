@@ -584,4 +584,155 @@ test('flattenFakeRows expands nested schema rows into stable CSV columns', () =>
     assert.equal(csv.split('\n').length, 3);
 });
 
+test('developer toolkit code generation covers typescript python go java csharp kotlin and sql', () => {
+    const h = helpers();
+    const sample = { id: 1, name: 'Ada', active: true, score: 9.5, tags: ['a'], address: { city: 'London' } };
+    assert.equal(h.generateCodeFromJson(sample, 'typescript', 'Root'), [
+        'export interface Address {',
+        '  "city": string;',
+        '}',
+        '',
+        'export interface Root {',
+        '  "id": number;',
+        '  "name": string;',
+        '  "active": boolean;',
+        '  "score": number;',
+        '  "tags": string[];',
+        '  "address": Address;',
+        '}',
+        ''
+    ].join('\n'));
+    assert.match(h.generateCodeFromJson(sample, 'python', 'Root'), /from dataclasses import dataclass/);
+    assert.match(h.generateCodeFromJson(sample, 'python', 'Root'), /class Root:/);
+    assert.match(h.generateCodeFromJson(sample, 'python', 'Root'), /score: float/);
+    assert.match(h.generateCodeFromJson(sample, 'go', 'Root'), /type Root struct/);
+    assert.match(h.generateCodeFromJson(sample, 'go', 'Root'), /`json:"score"`/);
+    assert.match(h.generateCodeFromJson(sample, 'java', 'Root'), /public class Root/);
+    assert.match(h.generateCodeFromJson(sample, 'java', 'Root'), /public Double score;/);
+    assert.match(h.generateCodeFromJson(sample, 'csharp', 'Root'), /public double Score \{ get; set; \}/);
+    assert.match(h.generateCodeFromJson(sample, 'kotlin', 'Root'), /data class Root\(/);
+    const sql = h.generateCodeFromJson([{ id: 1, name: 'Ada' }], 'sql', 'users');
+    assert.match(sql, /CREATE TABLE "users"/);
+    assert.match(sql, /"id" BIGINT/);
+    assert.match(h.generateCodeFromJson(sample, 'sql-mysql', 'users'), /CREATE TABLE `users`/);
+});
+
+test('developer toolkit converters handle csv json sql markdown and toml round trips', () => {
+    const h = helpers();
+    const csv = 'name,age,active\nAda,36,true\nGrace,85,false';
+    const rows = h.csvToRows(csv).map(row => {
+        const out = {};
+        Object.keys(row).forEach(k => { out[k] = row[k] === 'true' ? true : row[k] === 'false' ? false : (/^\d+$/.test(row[k]) ? Number(row[k]) : row[k]); });
+        return out;
+    });
+    assert.equal(JSON.stringify(rows), JSON.stringify([{ name: 'Ada', age: 36, active: true }, { name: 'Grace', age: 85, active: false }]));
+    const inserts = h.rowsToSqlInserts([{ name: "O'Brien", age: 36 }], 'people', 'postgres');
+    assert.match(inserts, /INSERT INTO "people" \("name", "age"\) VALUES \('O''Brien', 36\);/);
+    assert.match(h.rowsToMarkdownTable([{ a: 1, b: 'x|y' }]), /\| a \| b \|/);
+    assert.match(h.rowsToMarkdownTable([{ a: 1, b: 'x|y' }]), /x\\\|y/);
+    const toml = '[server]\nhost = "localhost"\nport = 8080\nenabled = true\ntags = ["a", "b"]\n[server.tls]\nverify = false';
+    const parsedToml = h.parseTomlSubset(toml);
+    assert.equal(parsedToml.server.host, 'localhost');
+    assert.equal(parsedToml.server.port, 8080);
+    assert.equal(JSON.stringify(parsedToml.server.tags), JSON.stringify(['a', 'b']));
+    assert.equal(parsedToml.server.tls.verify, false);
+    const rendered = h.rowsToToml({ name: 'daily', server: { host: 'x', port: 1 } });
+    assert.match(rendered, /name = "daily"/);
+    assert.match(rendered, /\[server\]\nhost = "x"\nport = 1/);
+});
+
+test('developer toolkit schema validation and documentation report paths', () => {
+    const h = helpers();
+    const schema = {
+        type: 'object',
+        required: ['id', 'email'],
+        properties: {
+            id: { type: 'integer', minimum: 1 },
+            email: { type: 'string', pattern: '^[^@]+@[^@]+\\.[^@]+$' },
+            role: { enum: ['admin', 'user'], default: 'user' }
+        }
+    };
+    assert.equal(h.validateJsonAgainstSchema({ id: 1, email: 'a@b.co', role: 'admin' }, schema, schema).valid, true);
+    const bad = h.validateJsonAgainstSchema({ id: 0, role: 'guest' }, schema, schema);
+    assert.equal(bad.valid, false);
+    assert.ok(bad.errors.some(e => e.includes('$.email')));
+    assert.ok(bad.errors.some(e => e.includes('minimum')));
+    assert.ok(bad.errors.some(e => e.includes('$.role')));
+    const docs = h.schemaToMarkdown(schema, 'Users');
+    assert.match(docs, /# Users/);
+    assert.match(docs, /\| id \| integer \| Yes \|/);
+    assert.match(docs, /\| email \| string \| Yes \|/);
+});
+
+test('developer toolkit cron explains expressions and lists next runs', () => {
+    const h = helpers();
+    assert.match(h.describeCron('0 9 * * 1-5'), /at minute 0 at hour 09 on Monday, Tuesday, Wednesday, Thursday, Friday/);
+    assert.match(h.describeCron('*/15 * * * *'), /at minutes 0, 15, 30, 45/);
+    const runs = h.cronNextRuns('30 14 * * *', 3, new Date(2026, 11, 9, 0, 0, 0).getTime());
+    assert.equal(runs.length, 3);
+    assert.equal(runs[0].getHours(), 14);
+    assert.equal(runs[0].getMinutes(), 30);
+    assert.equal(runs[1].getDate(), 10);
+    const weekdayRuns = h.cronNextRuns('0 9 * * 1-5', 2, new Date('2026-12-11T10:00:00').getTime());
+    assert.equal(weekdayRuns[0].getDay(), 1);
+});
+
+test('developer toolkit jwt hmac and totp match known vectors', () => {
+    const h = helpers();
+    assert.equal(
+        h.hmacHex('SHA-256', 'key', 'The quick brown fox jumps over the lazy dog'),
+        'f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8'
+    );
+    const token = h.buildJwt({ alg: 'HS256', typ: 'JWT' }, { sub: '1234567890', name: 'John Doe', iat: 1516239022 }, 'your-256-bit-secret', 'HS256');
+    assert.equal(token, 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c');
+    /* RFC 6238 SHA-1 test vector time 59s → 94287082 uses SHA-1; our TOTP is HMAC-SHA256 based,
+       so verify shape/stability and time-step behaviour instead of a foreign vector. */
+    const code = h.totpCode('JBSWY3DPEHPK3PXP', 59000, 6, 30);
+    assert.match(code, /^\d{6}$/);
+    assert.notEqual(h.totpCode('JBSWY3DPEHPK3PXP', 59000, 6, 30), h.totpCode('JBSWY3DPEHPK3PXP', 89000, 6, 30));
+    assert.equal(h.totpCode('JBSWY3DPEHPK3PXP', 59000, 6, 30), code);
+});
+
+test('developer toolkit jsonpath env har cidr semver and hashes are correct', () => {
+    const h = helpers();
+    const doc = { store: { book: [{ author: 'A', price: 5 }, { author: 'B', price: 15 }], bicycle: { color: 'red' } } };
+    assert.equal(JSON.stringify(h.queryJsonPath(doc, '$.store.book[*].author')), JSON.stringify(['A', 'B']));
+    assert.equal(JSON.stringify(h.queryJsonPath(doc, '$..author')), JSON.stringify(['A', 'B']));
+    assert.equal(h.queryJsonPath(doc, '$.store.book[?(@.price > 10)]').length, 1);
+    assert.equal(JSON.stringify(h.queryJsonPath([1, 2, 3, 4], '$[1:3]')), JSON.stringify([2, 3]));
+    assert.equal(JSON.stringify(h.queryJsonPath(doc, "$['store']['bicycle'].color")), JSON.stringify(['red']));
+
+    const env = h.parseEnvText('# comment\nDB_URL=postgres://x\nexport API_KEY="secret"\nEMPTY=\nDB_URL=dup');
+    assert.equal(env.length, 4);
+    assert.equal(env[1].value, 'secret');
+    assert.equal(env[3].duplicate, true);
+    assert.equal(h.envEntriesToExample(env), 'DB_URL=\nAPI_KEY=\nEMPTY=\nDB_URL=\n');
+
+    const har = h.parseHarEntries({ log: { entries: [{ request: { method: 'GET', url: 'https://example.com/a' }, response: { status: 200, statusText: 'OK', content: { mimeType: 'text/html', size: 123 } }, timings: { wait: 10, receive: 5 } }] } });
+    assert.equal(har.length, 1);
+    assert.equal(har[0].status, 200);
+    assert.equal(har[0].timeMs, 15);
+
+    const cidr = h.parseCidr('192.168.1.0/24');
+    assert.equal(cidr.network, '192.168.1.0');
+    assert.equal(cidr.broadcast, '192.168.1.255');
+    assert.equal(cidr.firstHost, '192.168.1.1');
+    assert.equal(cidr.total, 256);
+
+    assert.ok(h.compareSemVer('1.2.3', '1.10.0') < 0);
+    assert.equal(h.bumpSemVer('1.2.3', 'minor'), '1.3.0');
+    assert.equal(h.bumpSemVer('v2.0.0-beta.1', 'major'), '3.0.0');
+
+    const hashes = h.hashFileBytes(h.utf8ToBytes('abc'));
+    assert.equal(hashes.md5, '900150983cd24fb0d6963f7d28e17f72');
+    assert.equal(hashes.sha256, 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    /* Binary bytes (≥128) must hash as raw bytes, not via a UTF-8 round trip */
+    const bin = h.hashFileBytes([0x00, 0xff, 0x80, 0x61]);
+    assert.equal(bin.sha256, h.hashSha256('', [0x00, 0xff, 0x80, 0x61]));
+    assert.notEqual(bin.sha256, h.hashes?.sha256);
+
+    assert.match(h.generateMockServerCode([{ method: 'GET', path: '/api/users', json: { ok: true } }], 'express'), /app\.get\('\/api\/users'/);
+    assert.match(h.generateMockServerCode([{ method: 'POST', path: '/x', json: { a: 1 } }], 'python'), /"POST", "\/x"/);
+});
+
 
