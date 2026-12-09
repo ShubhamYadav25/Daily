@@ -72,7 +72,7 @@ The app opens on an **empty Home screen** (more home widgets may come later). Us
 
 ### 🎨 **Design & UX**
 - **Minimal & Distraction-Free Design** – Focus on what matters
-- **Responsive Board Layout** – Adapts perfectly to desktop, tablet, and mobile
+- **Responsive Board Layout** – Adapts perfectly to desktop, tablet, and mobile, with a dedicated compact mobile pass (single-row header, standard type scale, smaller cards/fields/icons). Your opening screen is remembered: Daily. can start on the calm Home screen or straight on your Board — toggle “Opens with …” on Home or “Start with Board/Home” in the Tools menu.
 - **Mobile-Friendly Forms & Navigation** – Full functionality on small screens
 - **Adaptive Tool Panels** – UI adjusts to your device and preferences
 - **Consistent [Lucide Icons](https://lucide.dev/)** – Beautiful, accessible, MIT-licensed icons

@@ -939,7 +939,10 @@ test('feature launcher categorizes every registered feature in a scrollable drop
 });
 
 test('home is the initial view, the board lives under Project Management, and one feature fills the main area', () => {
-    assert.ok(source.includes("const [baseView, setBaseView] = useState('home')"));
+    assert.ok(source.includes("const [baseView, setBaseView] = useState(startView)"));
+    assert.ok(source.includes('daily_start_view'));
+    assert.ok(source.includes('toggleStartView'));
+    assert.ok(source.includes('home-start-pill'));
     assert.ok(source.includes('className="app-main"'));
     assert.ok(source.includes("activeView === 'board' ? '' : ' is-hidden'"));
     assert.ok(source.includes("(showImage || mountedViews.has('image'))"));
@@ -1153,6 +1156,9 @@ test('scratch pad has find replace, slash commands, outline and tab powers', () 
     assert.ok(source.includes('home-grat-form input { flex: 1;'));
     assert.ok(source.includes('MOBILE COMPACT PASS'));
     assert.ok(source.includes('maximum-scale=1.0'));
+    assert.ok(source.includes('CardErrorBoundary'));
+    assert.ok(source.includes('.ig-comment-text { font-size: 14.5px'));
+    assert.ok(source.includes('font-size: 11.5px; font-weight: 600;'));
     assert.ok(source.includes('smartPastedText'));
     assert.ok(source.includes('historyStoreRef'));
     assert.ok(source.includes('scratch-tab-filter'));

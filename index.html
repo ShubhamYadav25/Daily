@@ -32,7 +32,7 @@
         (function () {
             'use strict';
 
-            var CACHE_NAME = 'daily-offline-v7';
+            var CACHE_NAME = 'daily-offline-v10';
             var INLINE_MAX = 400 * 1024;   // skip inlining single files above this
 
             var STYLES = [
@@ -252,7 +252,7 @@
                         + "self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));"
                         + "self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).pathname==='/file-sharing-config')return;"
                         + "e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{"
-                        + "if(res&&res.ok){var c=res.clone();caches.open('daily-shell-v6').then(x=>x.put(e.request,c)).catch(()=>{});}"
+                        + "if(res&&res.ok){var c=res.clone();caches.open('daily-shell-v9').then(x=>x.put(e.request,c)).catch(()=>{});}"
                         + "return res;}).catch(()=>caches.match(e.request).then(x=>x||Response.error()))));});";
                     var url = URL.createObjectURL(new Blob([sw], { type: 'application/javascript' }));
                     navigator.serviceWorker.register(url).catch(function () { });
@@ -4391,16 +4391,17 @@
         .ig-comments { display: flex; flex-direction: column; }
         .ig-comments-toggle {
             display: inline-flex; align-items: center; gap: 6px; background: none; border: none; padding: 0;
-            cursor: pointer; font: inherit; color: var(--text2); min-height: 32px;
+            cursor: pointer; font-family: inherit; font-size: 11.5px; font-weight: 600;
+            letter-spacing: .07em; text-transform: uppercase; color: var(--text2); min-height: 28px;
         }
         .ig-comments-toggle:hover { color: var(--text); }
         .ig-comment { display: flex; gap: 10px; padding: 9px 2px; min-width: 0; }
         .ig-comment-avatar { flex-shrink: 0; margin-top: 1px; display: inline-flex; }
         .ig-comment-main { flex: 1; min-width: 0; }
         .ig-comment-head { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; min-width: 0; }
-        .ig-comment-name { font-weight: 700; font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
-        .ig-comment-time { font-size: 11.5px; color: var(--text3); flex-shrink: 0; }
-        .ig-comment-text { font-size: 13.5px; color: var(--text); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; margin-top: 1px; min-width: 0; }
+        .ig-comment-name { font-weight: 700; font-size: 13.5px; color: var(--text); overflow-wrap: anywhere; }
+        .ig-comment-time { font-size: 12px; color: var(--text3); flex-shrink: 0; }
+        .ig-comment-text { font-size: 14.5px; color: var(--text); line-height: 1.62; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; margin-top: 2px; min-width: 0; }
         .ig-comment-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 5px; }
         .ig-comment-actions .team-reaction-bar { margin-top: 0; }
         .ig-comment-action-btn { border: none; background: none; color: var(--text3); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; padding: 2px 0; }
@@ -4409,7 +4410,7 @@
         .ig-composer .ig-comment-avatar { margin-top: 5px; }
         .ig-comment-input { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; background: var(--bg3); border: 1px solid var(--border2); border-radius: 999px; padding: 4px 4px 4px 14px; box-sizing: border-box; }
         .ig-comment-input:focus-within { border-color: var(--blue); }
-        .ig-comment-input input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--text); font: inherit; font-size: 13.5px; padding: 6px 0; outline: none; }
+        .ig-comment-input input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--text); font: inherit; font-size: 14.5px; padding: 7px 0; outline: none; }
         .ig-comment-post { flex-shrink: 0; border: none; background: none; color: var(--blue); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; padding: 6px 12px; border-radius: 999px; }
         .ig-comment-post:disabled { color: var(--text3); cursor: default; }
         .ig-comment-post:not(:disabled):hover { background: var(--blue-dim); }
@@ -5022,6 +5023,9 @@
         .home-streak-pill { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; background: var(--bg2); border: 1px solid var(--border2); border-radius: 999px; padding: 6px 14px 6px 10px; font-size: 13px; font-weight: 650; color: var(--text); box-shadow: 0 3px 12px rgba(0,0,0,.16); white-space: nowrap; }
         .home-streak-pill .flame { font-size: 15px; }
         .home-streak-pill small { color: var(--text3); font-weight: 500; }
+        .home-start-pill { margin-left: auto; cursor: pointer; font-family: inherit; }
+        .home-meta-row .home-streak-pill + .home-start-pill { margin-left: 0; }
+        .home-start-pill:hover { border-color: var(--home-accent); color: var(--home-accent); }
         /* Logo-blue accents for Home interactions (overrides earlier var(--blue) rules above) */
         .home-name-form input:focus, .home-grat-form input:focus { border-color: var(--home-accent); }
         .home-change-name:hover, .home-sec-head button:hover, .home-continue:hover .resume,
@@ -8178,6 +8182,39 @@
         }
 
         /* ── CARD MODAL ── */
+        class CardErrorBoundary extends React.Component {
+            constructor(props) {
+                super(props);
+                this.state = { failed: false };
+            }
+            static getDerivedStateFromError() { return { failed: true }; }
+            componentDidCatch(error) {
+                try { console.error('CardModal failed to render', error); } catch (e) { }
+            }
+            render() {
+                if (!this.state.failed) return this.props.children;
+                return (
+                    <div className="overlay" onMouseDown={e => { if (e.target === e.currentTarget) this.props.onClose(); }}>
+                        <div className="modal" style={{ maxWidth: 420 }} onClick={e => e.stopPropagation()}>
+                            <div className="modal-hdr">
+                                <div className="modal-title">Card could not open</div>
+                                <button type="button" className="ibtn" aria-label="Close" title="Close" onClick={() => this.props.onClose()}><Icon name="X" size={16} /></button>
+                            </div>
+                            <div className="modal-body">
+                                <p style={{ fontSize: 14, lineHeight: 1.6, color: 'var(--text2)', margin: 0 }}>
+                                    Something went wrong displaying this card. Your board data is safe — close this and reopen the card, or reload the app if it keeps happening.
+                                </p>
+                            </div>
+                            <div className="modal-foot">
+                                <button type="button" className="btn" onClick={() => this.props.onClose()}>Close</button>
+                                <button type="button" className="btn primary" onClick={() => window.location.reload()}>Reload app</button>
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+        }
+
         function CardModal({ card, col, cols, onClose, onSave, onDelete, onMove, now, timers, setTimers, addToast, onLiveChange, participants = [], displayName = 'You', onCommentActivity = null, onMention = null, onDuplicate = null }) {
             const confirm = useConfirm();
             const [editing, setEditing] = useState(!card.content);
@@ -8187,7 +8224,7 @@
             const [expiryDays, setExpiryDays] = useState(card.expiryDays ?? null);
             const [color, setColor] = useState(card.color || '');
             const [commentDraft, setCommentDraft] = useState('');
-            const [commentsOpen, setCommentsOpen] = useState(() => { try { return !(window.matchMedia && window.matchMedia('(max-width: 760px)').matches); } catch { return true; } });
+            const [commentsOpen, setCommentsOpen] = useState(() => { try { return typeof window === 'undefined' || !window.matchMedia || !window.matchMedia('(max-width: 760px)').matches; } catch { return true; } });
             const cardComments = Array.isArray(card.comments) ? card.comments : [];
             function saveComments(nextComments) {
                 const updated = { ...card, comments: nextComments, updatedAt: new Date().toISOString() };
@@ -19171,6 +19208,12 @@
                                         {visitStreak}-day streak
                                     </span>
                                 )}
+                                <button type="button" className="home-streak-pill home-start-pill" aria-pressed={props.startView === 'board'}
+                                    title="Choose whether Daily opens on Home or your Board"
+                                    onClick={() => { if (props.onToggleStartView) props.onToggleStartView(); }}>
+                                    <Icon name={props.startView === 'board' ? 'Columns3' : 'House'} size={13} />
+                                    Opens with {props.startView === 'board' ? 'Board' : 'Home'}
+                                </button>
                             </div>
                         )}
                         {editingName ? (
@@ -19476,12 +19519,14 @@
             const [showEffects, setShowEffects] = useState(false);
             const [showAssets, setShowAssets] = useState(false);
             const [showDesignSystem, setShowDesignSystem] = useState(false);
+            const [startView, setStartView] = useState(() => { try { return localStorage.getItem('daily_start_view') === 'board' ? 'board' : 'home'; } catch { return 'home'; } });
+            useEffect(() => { try { localStorage.setItem('daily_start_view', startView); } catch { } }, [startView]);
             /* Main-area view when no feature is open: empty home or the
                Kanban board (Project Management). Feature panels are
                mounted once and kept mounted (hidden) after first use
                so switching views never loses in-progress work; a
                panel's own Close unmounts it via unmountFeatureView. */
-            const [baseView, setBaseView] = useState('home');
+            const [baseView, setBaseView] = useState(startView);
             const [mountedViews, setMountedViews] = useState(() => new Set());
 
             /* ── Guided tour ── */
@@ -20642,6 +20687,10 @@
                 setBaseView('board');
             }
 
+            function toggleStartView() {
+                setStartView(v => (v === 'board' ? 'home' : 'board'));
+            }
+
             /* A panel's own Close: hide it and unmount it, so panels
                that confirm before discarding (PDF/Image editors, File
                Sharing) truly discard once the user has confirmed. */
@@ -21438,6 +21487,7 @@
 
             const overflowItems = [
                 { icon: 'Columns3', label: 'Board', action: () => goBoard() },
+                { icon: startView === 'board' ? 'House' : 'Columns3', label: startView === 'board' ? 'Start with Home' : 'Start with Board', action: () => toggleStartView() },
                 { icon: 'Plus', label: 'New card', action: () => runFeature('card') },
                 { icon: 'RefreshCw', label: 'Device Sync', action: () => runFeature('sync') },
                 { icon: 'Users', label: 'Collaborate', action: () => runFeature('collaborate') },
@@ -21717,6 +21767,8 @@
                             onFeature={runFeature}
                             onOpenPalette={() => setShowCommandPalette(true)}
                             onOpenBoard={goBoard}
+                            startView={startView}
+                            onToggleStartView={toggleStartView}
                             onOpenCard={(card, colId) => { rememberLastCard(card, colId); setBaseView('board'); setOpenCard(card); setOpenCardCol(colId); }}
                             onQuickAddCard={(title) => {
                                 const col = cols.find(c => !c.hidden) || cols[0];
@@ -21804,7 +21856,7 @@
                         <Icon name="Plus" size={18} />
                     </button>}
 
-                    {openCard && openCardCol && (<CardModal card={openCard} col={openCardCol} cols={cols} now={now}
+                    {openCard && openCardCol && (<CardErrorBoundary key={openCard.id} onClose={() => { setOpenCard(null); setFollowHost(false); }}><CardModal card={openCard} col={openCardCol} cols={cols} now={now}
                         timers={timers} setTimers={setTimers} addToast={addToast} onClose={() => {
                             setOpenCard(null);
                             setFollowHost(false);
@@ -21813,7 +21865,7 @@
                         onCommentActivity={(card, comment) => pushTeamActivity(displayName + ' commented on “' + card.task + '”', comment.text.slice(0, 80), card.id, SESSION_ID.current, displayName)}
                         onMention={(person, card, comment) => pushTeamMention('@' + person.name + ' mentioned on “' + card.task + '”', comment.text.slice(0, 90), card.id, comment.id, comment.authorId || 'me', comment.author)}
                         onDuplicate={onDuplicateCard}
-                        onLiveChange={collaborative ? onLiveCardChange : undefined} />)}
+                        onLiveChange={collaborative ? onLiveCardChange : undefined} /></CardErrorBoundary>)}
                     {addCardCol && <AddCardModal defaultCol={addCardCol} cols={cols} onClose={() => setAddCardCol(
                         null)} onAdd={onAddCard} />}
                     {showAddCol && <AddColModal onClose={() => setShowAddCol(false)} onAdd={onAddCol} />}
