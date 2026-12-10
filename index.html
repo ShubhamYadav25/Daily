@@ -9120,6 +9120,7 @@
         function FeedbackModal({ onClose, addToast, endpoint, view }) {
             const [title, setTitle] = useState('');
             const [body, setBody] = useState('');
+            const [name, setName] = useState('');
             const [email, setEmail] = useState('');
             const [rating, setRating] = useState(0);
             const [hover, setHover] = useState(0);
@@ -9144,10 +9145,10 @@
                 e.preventDefault();
                 if (!title.trim() || !body.trim() || sending) return;
                 /* Honeypot filled = bot. Pretend success, send nothing. */
-                if (website.trim()) { addToast('Thanks for the feedback!', 'success'); onClose(); return; }
+                if (website.trim()) { addToast('Thank you! We will get back to you soon.', 'success'); onClose(); return; }
                 const payload = {
                     title: title.trim(), body: body.trim(), rating,
-                    email: email.trim(), view: view || '', website,
+                    name: name.trim(), email: email.trim(), view: view || '', website,
                     ua: (navigator.userAgent || '').slice(0, 160)
                 };
                 setSending(true);
@@ -9159,12 +9160,12 @@
                         body: JSON.stringify(payload)
                     });
                     if (!res.ok) throw new Error('send failed ' + res.status);
-                    addToast('Thanks for the feedback!', 'success');
+                    addToast('Thank you! We will get back to you soon.', 'success');
                 } catch {
                     /* Offline or relay not configured yet: keep it on this device
                        and flush automatically next visit. */
                     queueOutbox(payload);
-                    addToast('Saved on this device — we will send it when we can.', 'success');
+                    addToast('Thank you! Saved on this device — we will send it automatically and get back to you.', 'success');
                 }
                 onClose();
             }
@@ -9204,6 +9205,9 @@
                                 <div className="fgroup"><label className="flabel" htmlFor="fb-body">Message</label>
                                     <textarea id="fb-body" className="finput" value={body} rows={5} maxLength={4000}
                                         onChange={e => setBody(e.target.value)} placeholder="Tell the makers — a bug, an idea, or just hello…" /></div>
+                                <div className="fgroup"><label className="flabel" htmlFor="fb-name">Your name <span style={{ textTransform: 'none', letterSpacing: 0, color: 'var(--text3)' }}>(optional)</span></label>
+                                    <input id="fb-name" className="finput" value={name} maxLength={120} autoComplete="name"
+                                        onChange={e => setName(e.target.value)} placeholder="How should we call you?" /></div>
                                 <div className="fgroup"><label className="flabel" htmlFor="fb-email">Email <span style={{ textTransform: 'none', letterSpacing: 0, color: 'var(--text3)' }}>(optional, for a reply)</span></label>
                                     <input id="fb-email" className="finput" type="email" value={email} maxLength={120}
                                         onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></div>

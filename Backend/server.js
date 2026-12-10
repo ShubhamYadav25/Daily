@@ -50,6 +50,7 @@ function createSyncServer() {
                 if (typeof payload.website === 'string' && payload.website.trim()) return reply(200, { ok: true });
                 const title = String(payload.title || '').trim().slice(0, 200);
                 const body = String(payload.body || '').trim().slice(0, 4000);
+                const name = String(payload.name || '').trim().slice(0, 120);
                 const email = String(payload.email || '').trim().slice(0, 120);
                 const view = String(payload.view || '').trim().slice(0, 40);
                 const rating = Number.isInteger(payload.rating) ? Math.min(5, Math.max(0, payload.rating)) : 0;
@@ -74,7 +75,8 @@ function createSyncServer() {
                     body,
                     '',
                     '—',
-                    'View: ' + (view || 'unknown') + (email ? ' · Reply to: ' + email : ''),
+                    ...(name || email ? ['From: ' + [name, email ? '<' + email + '>' : ''].filter(Boolean).join(' ')] : []),
+                    'View: ' + (view || 'unknown'),
                     new Date().toLocaleString('en-GB', { timeZone: 'UTC' }) + ' UTC'
                 ].join('\n');
                 try {
