@@ -9159,7 +9159,10 @@
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify(payload)
                     });
-                    if (!res.ok) throw new Error('send failed ' + res.status);
+                    const data = await res.json().catch(() => null);
+                    /* Require explicit ok:true — an outdated relay answers unknown
+                       paths with 200 {service:...}, which must not count as sent. */
+                    if (!res.ok || !data?.ok) throw new Error('send failed ' + res.status);
                     addToast('Thank you! We will get back to you soon.', 'success');
                 } catch {
                     /* Offline or relay not configured yet: keep it on this device
@@ -20144,7 +20147,8 @@
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify(item)
                             });
-                            if (!res.ok) remaining.push(item);
+                            const data = await res.json().catch(() => null);
+                            if (!res.ok || !data?.ok) remaining.push(item);
                         } catch { remaining.push(item); }
                     }
                     try { localStorage.setItem('daily_feedback_outbox', JSON.stringify(remaining)); } catch { }
