@@ -9116,6 +9116,112 @@
             );
         }
 
+        /* ── FEEDBACK & HELP ── */
+        function FeedbackModal({ onClose, addToast, endpoint, view }) {
+            const [title, setTitle] = useState('');
+            const [body, setBody] = useState('');
+            const [email, setEmail] = useState('');
+            const [rating, setRating] = useState(0);
+            const [hover, setHover] = useState(0);
+            const [website, setWebsite] = useState(''); /* honeypot: bots fill this, humans never see it */
+            const [sending, setSending] = useState(false);
+
+            useEffect(() => {
+                document.body.style.overflow = 'hidden';
+                return () => { document.body.style.overflow = ''; };
+            }, []);
+
+            function queueOutbox(payload) {
+                try {
+                    const key = 'daily_feedback_outbox';
+                    const items = JSON.parse(localStorage.getItem(key) || '[]');
+                    items.push({ ...payload, queuedAt: Date.now() });
+                    localStorage.setItem(key, JSON.stringify(items.slice(-20)));
+                } catch { }
+            }
+
+            async function submit(e) {
+                e.preventDefault();
+                if (!title.trim() || !body.trim() || sending) return;
+                /* Honeypot filled = bot. Pretend success, send nothing. */
+                if (website.trim()) { addToast('Thanks for the feedback!', 'success'); onClose(); return; }
+                const payload = {
+                    title: title.trim(), body: body.trim(), rating,
+                    email: email.trim(), view: view || '', website,
+                    ua: (navigator.userAgent || '').slice(0, 160)
+                };
+                setSending(true);
+                try {
+                    if (!endpoint) throw new Error('no endpoint');
+                    const res = await fetch(endpoint, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    if (!res.ok) throw new Error('send failed ' + res.status);
+                    addToast('Thanks for the feedback!', 'success');
+                } catch {
+                    /* Offline or relay not configured yet: keep it on this device
+                       and flush automatically next visit. */
+                    queueOutbox(payload);
+                    addToast('Saved on this device — we will send it when we can.', 'success');
+                }
+                onClose();
+            }
+
+            const shown = hover || rating;
+            return (
+                <div className="overlay" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+                    <div className="modal" style={{ maxWidth: 420 }} onClick={e => e.stopPropagation()}>
+                        <div className="modal-hdr">
+                            <div className="modal-title">Feedback &amp; help</div>
+                            <button type="button" className="ibtn" onClick={onClose} aria-label="Close" title="Close"
+                                style={{ marginLeft: 'auto', border: 'none', width: 28, height: 28 }}><Icon name="X" size="1em" /></button>
+                        </div>
+                        <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                            <div className="modal-body">
+                                <div className="fgroup"><label className="flabel" htmlFor="fb-title">Title</label>
+                                    <input id="fb-title" className="finput" value={title} maxLength={200} autoFocus
+                                        onChange={e => setTitle(e.target.value)} placeholder="What's on your mind?" /></div>
+                                <div className="fgroup"><span className="flabel">Rate Daily</span>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 2 }} onMouseLeave={() => setHover(0)}>
+                                        {[1, 2, 3, 4, 5].map(n => (
+                                            <button key={n} type="button" aria-label={'Rate ' + n + ' star' + (n > 1 ? 's' : '')}
+                                                aria-pressed={rating === n}
+                                                onMouseEnter={() => setHover(n)} onFocus={() => setHover(n)}
+                                                onClick={() => setRating(rating === n ? 0 : n)}
+                                                style={{
+                                                    background: 'none', border: 'none', padding: 4, cursor: 'pointer', lineHeight: 0,
+                                                    color: shown >= n ? 'var(--amber)' : 'var(--text3)'
+                                                }}>
+                                                <Icon name="Star" size={24} style={{ fill: shown >= n ? 'currentColor' : 'none' }} />
+                                            </button>
+                                        ))}
+                                        <span style={{ fontSize: 12.5, color: 'var(--text3)', marginLeft: 6 }}>
+                                            {shown ? shown + '/5' : 'Tap a star'}</span>
+                                    </div>
+                                </div>
+                                <div className="fgroup"><label className="flabel" htmlFor="fb-body">Message</label>
+                                    <textarea id="fb-body" className="finput" value={body} rows={5} maxLength={4000}
+                                        onChange={e => setBody(e.target.value)} placeholder="Tell the makers — a bug, an idea, or just hello…" /></div>
+                                <div className="fgroup"><label className="flabel" htmlFor="fb-email">Email <span style={{ textTransform: 'none', letterSpacing: 0, color: 'var(--text3)' }}>(optional, for a reply)</span></label>
+                                    <input id="fb-email" className="finput" type="email" value={email} maxLength={120}
+                                        onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></div>
+                                <input value={website} onChange={e => setWebsite(e.target.value)} tabIndex={-1}
+                                    autoComplete="off" aria-hidden="true" placeholder=""
+                                    style={{ position: 'absolute', left: -9999, top: -9999, width: 1, height: 1, opacity: 0 }} />
+                            </div>
+                            <div className="modal-foot">
+                                <button type="button" className="btn" onClick={onClose}>Cancel</button>
+                                <button type="submit" className="btn primary" disabled={!title.trim() || !body.trim() || sending}>
+                                    {sending ? 'Sending…' : 'Send feedback'}</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            );
+        }
+
         /* ── CARD COMPONENT ── */
         function Card({ card, onOpen, onDragStart, onDragOver, onDropOnCard, onHoldStart, holding, onQuickMove, onHideCard, now, timer, viewers = [] }) {
             const [dragSide, setDragSide] = useState(null);
@@ -20017,6 +20123,29 @@
             const [displayName, setDisplayName] = useState(() => dailyResolveName(loadLS('daily_collab_name', 'Guest')));
             const relayRef = useRef(serverUrl);
             useEffect(() => { relayRef.current = serverUrl; }, [serverUrl]);
+            const feedbackUrl = serverUrl ? serverUrl.replace(/^ws/, 'http') + '/feedback' : null;
+            const [showFeedback, setShowFeedback] = useState(false);
+            /* Flush any feedback queued while offline / before the relay was configured. */
+            useEffect(() => {
+                if (!feedbackUrl) return;
+                let queued = [];
+                try { queued = JSON.parse(localStorage.getItem('daily_feedback_outbox') || '[]'); } catch { }
+                if (!queued.length) return;
+                (async () => {
+                    const remaining = [];
+                    for (const item of queued) {
+                        try {
+                            const res = await fetch(feedbackUrl, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify(item)
+                            });
+                            if (!res.ok) remaining.push(item);
+                        } catch { remaining.push(item); }
+                    }
+                    try { localStorage.setItem('daily_feedback_outbox', JSON.stringify(remaining)); } catch { }
+                })();
+            }, []);
             const [collaborative, setCollaborative] = useState(false);
             const [participants, setParticipants] = useState([]);
             const [remoteCursors, setRemoteCursors] = useState({});
@@ -22725,6 +22854,7 @@
                         <HeaderTool icon="NotebookPen" label="Scratch Pad" tour="scratch" active={showEditor}
                             onClick={() => setShowEditor(o => !o)} />
                         {renderFeatureCategories()}
+                        <button className="ibtn" title="Feedback & help" aria-label="Feedback and help" onClick={() => setShowFeedback(true)}><Icon name="CircleHelp" /></button>
                     </div>
                 </>
             );
@@ -22766,6 +22896,7 @@
                         <HeaderTool icon="NotebookPen" label="Scratch Pad" tour="scratch" active={showEditor}
                             onClick={() => setShowEditor(o => !o)} />
                         {renderMobileFeatureCategoryMenu()}
+                        <button className="ibtn" aria-label="Feedback and help" title="Feedback & help" onClick={() => setShowFeedback(true)}><Icon name="CircleHelp" /></button>
                     </div>
                 </>
             );
@@ -22952,6 +23083,7 @@
                     {holdMove && <HoldMoveRadial key={holdMove.id} card={holdMove.card} cols={visibleCols}
                         sourceCol={holdMove.fromCol} anchor={holdMove.rect} active={holdMove.active}
                         onPick={toCol => pickHoldTarget(toCol)} onDismiss={() => closeHoldMove()} />}
+                    {showFeedback && <FeedbackModal onClose={() => setShowFeedback(false)} addToast={addToast} endpoint={feedbackUrl} view={activeView} />}
                     {showShortcuts && <ShortcutsPanel onClose={() => setShowShortcuts(false)} onAction={id => {
                         closeFeaturePanels(); runFeature(id);
                     }} />}

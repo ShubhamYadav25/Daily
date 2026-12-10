@@ -1,7 +1,7 @@
 # Graph Report - Daily  (2026-12-10)
 
 ## Corpus Check
-- 44 files · ~320,668 words
+- 44 files · ~318,533 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 3)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `a9974a42`
+- Built from commit: `46d7bfed`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -94,16 +94,16 @@
 10. `AssetsTools()` - 29 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `peer()` --calls--> `createEngine()`  [EXTRACTED]
-  Backend/sync-engine.test.js → sync-engine.js
+- `createSyncServer()` --calls--> `createEngine()`  [EXTRACTED]
+  Backend/server.js → sync-engine.js
 - `createSyncServer()` --calls--> `mergeRecords()`  [EXTRACTED]
   Backend/server.js → sync-engine.js
 - `createSyncServer()` --calls--> `recordsEqual()`  [EXTRACTED]
   Backend/server.js → sync-engine.js
 - `createSyncServer()` --calls--> `validRecords()`  [EXTRACTED]
   Backend/server.js → sync-engine.js
-- `createSyncServer()` --calls--> `createEngine()`  [EXTRACTED]
-  Backend/server.js → sync-engine.js
+- `peer()` --calls--> `createEngine()`  [EXTRACTED]
+  Backend/sync-engine.test.js → sync-engine.js
 
 ## Import Cycles
 - None detected.
@@ -363,14 +363,14 @@ Nodes (6): assert, fs, path, source, test, vm
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `DeveloperToolkit()` connect `DeveloperToolkit` to `h`, `developer-tools.js`, `dtkIsPlainObject`, `FakeTestDataGenerator`, `ApiTester`?**
-  _High betweenness centrality (0.003) - this node is a cross-community bridge._
+  _High betweenness centrality (0.004) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `DeveloperToolkit()` (e.g. with `developer-tools.js` and `onSubfeature()`) actually correct?**
   _`DeveloperToolkit()` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `RFC-6238` to the rest of the system?**
   _1 weakly-connected nodes found - possible missing edges._
 - **Should `case-string-utilities.js` be split into smaller, more focused modules?**
   _Cohesion score 0.056910569105691054 - nodes in this community are weakly interconnected._
-- **Why does `validateFakeSchemaNode()` connect `FakeTestDataGenerator` to `fakeStringFromPattern`, `ApiTester`, `developer-tools.js`?**
+- **Why does `FakeTestDataGenerator()` connect `FakeTestDataGenerator` to `h`, `developer-tools.js`, `fakeInt`, `DeveloperToolkit`, `GeneratorTool`?**
   _High betweenness centrality (0.003) - this node is a cross-community bridge._
 - **Are the 11 inferred relationships involving `CaseStringUtilities()` (e.g. with `case-string-utilities.js` and `Btn()`) actually correct?**
   _`CaseStringUtilities()` has 11 INFERRED edges - model-reasoned connections that need verification._

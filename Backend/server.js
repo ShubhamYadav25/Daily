@@ -9,8 +9,93 @@ const { createFileSharing, iceConfiguration } = require('./file-sharing');
 
 function createSyncServer() {
     const fileSharing = createFileSharing();
+    const feedbackHits = new Map();
     const server = http.createServer((request, response) => {
         const pathname = new URL(request.url, 'http://localhost').pathname;
+        if (pathname === '/feedback') {
+            // Feedback form -> Telegram channel. Token/chat id live only in env
+            // (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID) — never in frontend code.
+            response.setHeader('Access-Control-Allow-Origin', '*');
+            response.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+            response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+            response.setHeader('Cache-Control', 'no-store');
+            if (request.method === 'OPTIONS') {
+                response.writeHead(204);
+                response.end();
+                return;
+            }
+            if (request.method !== 'POST') {
+                response.writeHead(405, { 'Content-Type': 'application/json', Allow: 'POST, OPTIONS' });
+                response.end(JSON.stringify({ error: 'Method not allowed' }));
+                return;
+            }
+            const chunks = [];
+            let size = 0;
+            let tooBig = false;
+            request.on('data', chunk => {
+                size += chunk.length;
+                if (size > 16384) { tooBig = true; chunks.length = 0; }
+                else if (!tooBig) chunks.push(chunk);
+            });
+            request.on('end', async () => {
+                const reply = (status, obj) => {
+                    response.writeHead(status, { 'Content-Type': 'application/json' });
+                    response.end(JSON.stringify(obj));
+                };
+                if (tooBig) return reply(413, { error: 'Feedback too large' });
+                let payload;
+                try { payload = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); }
+                catch { return reply(400, { error: 'Invalid JSON' }); }
+                // Honeypot: bots fill the hidden field — pretend success, drop silently.
+                if (typeof payload.website === 'string' && payload.website.trim()) return reply(200, { ok: true });
+                const title = String(payload.title || '').trim().slice(0, 200);
+                const body = String(payload.body || '').trim().slice(0, 4000);
+                const email = String(payload.email || '').trim().slice(0, 120);
+                const view = String(payload.view || '').trim().slice(0, 40);
+                const rating = Number.isInteger(payload.rating) ? Math.min(5, Math.max(0, payload.rating)) : 0;
+                if (!title || !body) return reply(400, { error: 'Title and body are required' });
+                // Light rate limit: 10 submissions per IP per hour.
+                const ip = request.socket.remoteAddress || 'unknown';
+                const now = Date.now();
+                const hits = (feedbackHits.get(ip) || []).filter(t => now - t < 3600000);
+                if (hits.length >= 10) return reply(429, { error: 'Too many submissions — please try again later' });
+                hits.push(now);
+                feedbackHits.set(ip, hits);
+                const token = process.env.TELEGRAM_BOT_TOKEN || '';
+                const chatId = process.env.TELEGRAM_CHAT_ID || '';
+                if (!token || !chatId) return reply(503, { error: 'Feedback is not configured yet' });
+                const stars = rating ? '★'.repeat(rating) + '☆'.repeat(5 - rating) + ' (' + rating + '/5)' : '—';
+                const text = [
+                    '📬 New Daily feedback',
+                    '',
+                    'Title: ' + title,
+                    'Rating: ' + stars,
+                    '',
+                    body,
+                    '',
+                    '—',
+                    'View: ' + (view || 'unknown') + (email ? ' · Reply to: ' + email : ''),
+                    new Date().toLocaleString('en-GB', { timeZone: 'UTC' }) + ' UTC'
+                ].join('\n');
+                try {
+                    const tg = await fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true })
+                    });
+                    const data = await tg.json().catch(() => ({}));
+                    if (!tg.ok || !data.ok) {
+                        console.error('Telegram send failed', tg.status, data.description || '');
+                        return reply(502, { error: 'Could not deliver feedback' });
+                    }
+                    return reply(200, { ok: true });
+                } catch (error) {
+                    console.error('Telegram send error', error);
+                    return reply(502, { error: 'Could not deliver feedback' });
+                }
+            });
+            return;
+        }
         if (pathname === '/file-sharing-config') {
             response.setHeader('Access-Control-Allow-Origin', '*');
             response.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
