@@ -249,10 +249,10 @@
                 if (!('serviceWorker' in navigator)) return;
                 try {
                     var sw = "self.addEventListener('install',e=>self.skipWaiting());"
-                        + "self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));"
+                        + "self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!=='daily-shell-v10').map(k=>caches.delete(k)))).then(()=>self.clients.claim())));"
                         + "self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).pathname==='/file-sharing-config')return;"
                         + "e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{"
-                        + "if(res&&res.ok){var c=res.clone();caches.open('daily-shell-v9').then(x=>x.put(e.request,c)).catch(()=>{});}"
+                        + "if(res&&res.ok){var c=res.clone();caches.open('daily-shell-v10').then(x=>x.put(e.request,c)).catch(()=>{});}"
                         + "return res;}).catch(()=>caches.match(e.request).then(x=>x||Response.error()))));});";
                     var url = URL.createObjectURL(new Blob([sw], { type: 'application/javascript' }));
                     navigator.serviceWorker.register(url).catch(function () { });
@@ -9126,11 +9126,58 @@
             const [hover, setHover] = useState(0);
             const [website, setWebsite] = useState(''); /* honeypot: bots fill this, humans never see it */
             const [sending, setSending] = useState(false);
+            const [pendingCount, setPendingCount] = useState(() => {
+                try { return (JSON.parse(localStorage.getItem('daily_feedback_outbox') || '[]')).length; }
+                catch { return 0; }
+            });
 
             useEffect(() => {
                 document.body.style.overflow = 'hidden';
+                /* Wake the relay now (free-tier cold start can take ~30-60s) so it
+                   is ready by the time the user hits Send — mobile browsers are
+                   the least patient with a sleeping server. */
+                if (endpoint) {
+                    const origin = endpoint.replace(/\/feedback$/, '');
+                    fetch(origin + '/', { cache: 'no-store' }).catch(() => { });
+                }
                 return () => { document.body.style.overflow = ''; };
             }, []);
+
+            async function postFeedback(payload) {
+                const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                const timer = ctrl ? setTimeout(() => ctrl.abort(), 60000) : null;
+                try {
+                    const res = await fetch(endpoint, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload),
+                        signal: ctrl ? ctrl.signal : undefined
+                    });
+                    const data = await res.json().catch(() => null);
+                    /* Require explicit ok:true — an outdated relay answers unknown
+                       paths with 200 {service:...}, which must not count as sent. */
+                    if (!res.ok || !data?.ok) {
+                        const err = new Error('send failed ' + res.status);
+                        err.status = res.status;
+                        throw err;
+                    }
+                    return data;
+                } finally {
+                    if (timer) clearTimeout(timer);
+                }
+            }
+
+            async function sendFeedback(payload) {
+                try {
+                    return await postFeedback(payload);
+                } catch (err) {
+                    /* Cold-starting relay: one retry after a pause covers most
+                       wake-up delays. Validation errors are not retried. */
+                    if (err && err.status === 400) throw err;
+                    await new Promise(r => setTimeout(r, 2000));
+                    return postFeedback(payload);
+                }
+            }
 
             function queueOutbox(payload) {
                 try {
@@ -9154,15 +9201,7 @@
                 setSending(true);
                 try {
                     if (!endpoint) throw new Error('no endpoint');
-                    const res = await fetch(endpoint, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(payload)
-                    });
-                    const data = await res.json().catch(() => null);
-                    /* Require explicit ok:true — an outdated relay answers unknown
-                       paths with 200 {service:...}, which must not count as sent. */
-                    if (!res.ok || !data?.ok) throw new Error('send failed ' + res.status);
+                    await sendFeedback(payload);
                     addToast('Thank you! We will get back to you soon.', 'success');
                 } catch {
                     /* Offline or relay not configured yet: keep it on this device
@@ -9214,6 +9253,8 @@
                                 <div className="fgroup"><label className="flabel" htmlFor="fb-email">Email <span style={{ textTransform: 'none', letterSpacing: 0, color: 'var(--text3)' }}>(optional, for a reply)</span></label>
                                     <input id="fb-email" className="finput" type="email" value={email} maxLength={120}
                                         onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></div>
+                                {pendingCount > 0 && <p style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>
+                                    {pendingCount} saved message{pendingCount > 1 ? 's' : ''} waiting to send — it sends automatically when the server responds.</p>}
                                 <input value={website} onChange={e => setWebsite(e.target.value)} tabIndex={-1}
                                     autoComplete="off" aria-hidden="true" placeholder=""
                                     style={{ position: 'absolute', left: -9999, top: -9999, width: 1, height: 1, opacity: 0 }} />
@@ -20132,13 +20173,18 @@
             useEffect(() => { relayRef.current = serverUrl; }, [serverUrl]);
             const feedbackUrl = serverUrl ? serverUrl.replace(/^ws/, 'http') + '/feedback' : null;
             const [showFeedback, setShowFeedback] = useState(false);
-            /* Flush any feedback queued while offline / before the relay was configured. */
-            useEffect(() => {
-                if (!feedbackUrl) return;
+            /* Flush feedback queued while offline / before the relay was configured.
+               Runs on mount and again whenever the app returns to the foreground —
+               important on mobile, where a cold-starting relay may have outlived
+               a single attempt. */
+            const feedbackFlushing = useRef(false);
+            async function flushFeedbackQueue() {
+                if (!feedbackUrl || feedbackFlushing.current) return;
                 let queued = [];
                 try { queued = JSON.parse(localStorage.getItem('daily_feedback_outbox') || '[]'); } catch { }
                 if (!queued.length) return;
-                (async () => {
+                feedbackFlushing.current = true;
+                try {
                     const remaining = [];
                     for (const item of queued) {
                         try {
@@ -20152,7 +20198,19 @@
                         } catch { remaining.push(item); }
                     }
                     try { localStorage.setItem('daily_feedback_outbox', JSON.stringify(remaining)); } catch { }
-                })();
+                } finally {
+                    feedbackFlushing.current = false;
+                }
+            }
+            useEffect(() => { flushFeedbackQueue(); }, []);
+            useEffect(() => {
+                const onVisible = () => { if (document.visibilityState === 'visible') flushFeedbackQueue(); };
+                document.addEventListener('visibilitychange', onVisible);
+                window.addEventListener('focus', onVisible);
+                return () => {
+                    document.removeEventListener('visibilitychange', onVisible);
+                    window.removeEventListener('focus', onVisible);
+                };
             }, []);
             const [collaborative, setCollaborative] = useState(false);
             const [participants, setParticipants] = useState([]);
