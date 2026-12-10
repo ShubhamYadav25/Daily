@@ -311,6 +311,8 @@
         install: ['install app', 'install daily', 'install'],
         tools: ['tools menu', 'tools'],
         tour: ['replay tour', 'guided tour', 'walkthrough', 'tour'],
+        'hr-survey': ['hr survey builder', 'survey builder', 'survey templates', 'analysis survey', 'hr surveys', 'surveys', 'survey'],
+        'hr-poll': ['anonymous polls', 'anonymous poll', 'poll creator', 'create poll', 'polls', 'poll'],
         shortcuts: ['keyboard shortcuts', 'shortcuts'],
         search: ['search'],
         column: ['add column', 'new column', 'column']
@@ -464,7 +466,7 @@
             return Object.assign({
                 type: 'ambiguous', action: action, query: query,
                 matches: tied,
-                message: 'Which card? Say a distinguishing word — ' + tied.slice(0, 3).map(function (m) { return '“' + m.title + '”'; }).join(', ') + '.'
+                message: 'Which card? Say a distinguishing word — ' + tied.slice(0, 3).map(function (m) { return '“' + m.title + '”' + (m.fromLabel ? ' (' + m.fromLabel + ')' : ''); }).join(', ') + '.'
             }, extra || {});
         }
         var top = matches[0];
@@ -493,7 +495,9 @@
 
         var original = String(transcript || '').trim()
             .replace(/^please[\s,]+/i, '')
-            .replace(/[\s,]+please\.?$/i, '');
+            .replace(/[\s,]+please\.?$/i, '')
+            .replace(/^(\s*(um|uh|erm|uhm|hmm|okay|ok)[\s,]+)+/i, '') /* spoken filler: "okay move …", "um create card …" */
+            .replace(/\s+/g, ' ');
         var n = normalize(original);
         if (!n) return { type: 'empty' };
 

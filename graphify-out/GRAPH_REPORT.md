@@ -1,17 +1,17 @@
 # Graph Report - Daily  (2026-12-10)
 
 ## Corpus Check
-- 42 files · ~308,513 words
+- 44 files · ~320,668 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 3)
 
 ## Summary
-- 1529 nodes · 3864 edges · 64 communities (59 shown, 5 thin omitted)
-- Extraction: 79% EXTRACTED · 21% INFERRED · 0% AMBIGUOUS · INFERRED: 798 edges (avg confidence: 0.85)
+- 1596 nodes · 4030 edges · 64 communities (61 shown, 3 thin omitted)
+- Extraction: 80% EXTRACTED · 20% INFERRED · 0% AMBIGUOUS · INFERRED: 824 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `46e82f6b`
+- Built from commit: `a9974a42`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -31,7 +31,7 @@
 - commit
 - frontend.test.js
 - canvasOf
-- fakeStringFromPattern
+- hr-tools.js
 - pdf-editor.js
 - FakeTestDataGenerator
 - DeveloperToolkit
@@ -78,8 +78,8 @@
 - voice-commands.test.js
 - ApiTester
 - voice-commands.js
-- finalBoardHarness
-- context
+- fakeStringFromPattern
+- ref_node_assert
 
 ## God Nodes (most connected - your core abstractions)
 1. `DeveloperToolkit()` - 58 edges
@@ -108,7 +108,7 @@
 ## Import Cycles
 - None detected.
 
-## Communities (64 total, 5 thin omitted)
+## Communities (64 total, 3 thin omitted)
 
 ### Community 0 - "case-string-utilities.js"
 Cohesion: 0.06
@@ -164,15 +164,15 @@ Nodes (41): addQuickOverlay(), alignRects(), applyAlign(), applyDistribute(), ap
 
 ### Community 13 - "frontend.test.js"
 Cohesion: 0.05
-Nodes (18): actionSource, assert, features, featureSource, fs, holdSource, holdTools, keySource (+10 more)
+Nodes (19): actionSource, assert, features, featureSource, fs, holdSource, holdTools, context (+11 more)
 
 ### Community 14 - "canvasOf"
 Cohesion: 0.11
 Nodes (36): addDateStamp(), applyBrushBlur(), applyCrop(), applyEffect(), applyMaskedBlur(), applyResize(), background(), bake() (+28 more)
 
-### Community 15 - "fakeStringFromPattern"
-Cohesion: 0.42
-Nodes (12): fakeStringFromPattern(), fail(), parseAlternation(), parseAtom(), parseClass(), addChar(), addPool(), parseClassChar() (+4 more)
+### Community 15 - "hr-tools.js"
+Cohesion: 0.10
+Nodes (52): analyzeSurveyResponses(), BarRow(), blankQuestion(), castVote(), copyText(), createPoll(), createSurveyTemplate(), decodePollCode() (+44 more)
 
 ### Community 16 - "pdf-editor.js"
 Cohesion: 0.09
@@ -259,8 +259,8 @@ Cohesion: 0.20
 Nodes (8): assert, fs, helpers(), loadApi(), path, source, test, vm
 
 ### Community 37 - "sync-engine.js"
-Cohesion: 0.31
-Nodes (8): merge(), replace(), flatten(), mergeRecords(), mergeRegister(), recordsEqual(), settleRecords(), validRecords()
+Cohesion: 0.24
+Nodes (9): finalBoardHarness(), merge(), replace(), flatten(), mergeRecords(), mergeRegister(), recordsEqual(), settleRecords() (+1 more)
 
 ### Community 38 - "verifySignature"
 Cohesion: 0.22
@@ -295,7 +295,7 @@ Cohesion: 0.20
 Nodes (6): assert, fs, path, source, test, vm
 
 ### Community 46 - "layout-tools.test.js"
-Cohesion: 0.20
+Cohesion: 0.22
 Nodes (6): assert, fs, path, source, test, vm
 
 ### Community 47 - "applyMarkdown"
@@ -346,24 +346,32 @@ Nodes (31): ApiTester(), applySubfeature(), generateCurl(), importCurl(), onSubf
 Cohesion: 0.21
 Nodes (25): cardResult(), cleanTitle(), columnTokenPool(), commonPrefixLen(), contentTokens(), editDistance(), featureLabel(), featurePhrases() (+17 more)
 
+### Community 62 - "fakeStringFromPattern"
+Cohesion: 0.42
+Nodes (12): fakeStringFromPattern(), fail(), parseAlternation(), parseAtom(), parseClass(), addChar(), addPool(), parseClassChar() (+4 more)
+
+### Community 63 - "ref_node_assert"
+Cohesion: 0.20
+Nodes (6): assert, fs, path, source, test, vm
+
 ## Knowledge Gaps
 - **1 isolated node(s):** `RFC-6238`
-  These have ≤1 connection - possible missing edges. (Counts symbols only; 273 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **5 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges. (Counts symbols only; 286 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **3 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `DeveloperToolkit()` connect `DeveloperToolkit` to `h`, `developer-tools.js`, `dtkIsPlainObject`, `FakeTestDataGenerator`, `ApiTester`?**
-  _High betweenness centrality (0.008) - this node is a cross-community bridge._
+  _High betweenness centrality (0.003) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `DeveloperToolkit()` (e.g. with `developer-tools.js` and `onSubfeature()`) actually correct?**
   _`DeveloperToolkit()` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `RFC-6238` to the rest of the system?**
   _1 weakly-connected nodes found - possible missing edges._
 - **Should `case-string-utilities.js` be split into smaller, more focused modules?**
   _Cohesion score 0.056910569105691054 - nodes in this community are weakly interconnected._
-- **Why does `h()` connect `DeveloperToolkit` to `h`, `developer-tools.js`, `XmlTree`, `FakeTestDataGenerator`, `GeneratorTool`, `ApiTester`?**
-  _High betweenness centrality (0.006) - this node is a cross-community bridge._
+- **Why does `validateFakeSchemaNode()` connect `FakeTestDataGenerator` to `fakeStringFromPattern`, `ApiTester`, `developer-tools.js`?**
+  _High betweenness centrality (0.003) - this node is a cross-community bridge._
 - **Are the 11 inferred relationships involving `CaseStringUtilities()` (e.g. with `case-string-utilities.js` and `Btn()`) actually correct?**
   _`CaseStringUtilities()` has 11 INFERRED edges - model-reasoned connections that need verification._
 - **Should `color-tools.js` be split into smaller, more focused modules?**

@@ -300,6 +300,7 @@
             --radius-lg: 14px;
             --shadow: 0 2px 14px rgba(0, 0, 0, .45);
             --hdr: 50px;
+            --font-home: 'Inter', 'DM Sans', system-ui, sans-serif;
             --safe-bottom: env(safe-area-inset-bottom, 0px);
             --safe-top: env(safe-area-inset-top, 0px);
         }
@@ -955,19 +956,31 @@
         }
 
         .search-inp {
-            background: var(--bg3);
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 5px 10px 5px 32px;
-            font-size: 13px;
+            background: var(--bg2);
+            border: 1px solid var(--border2);
+            border-radius: 999px;
+            padding: 7px 14px 7px 34px;
+            font-size: 13.5px;
+            font-family: var(--font-home);
             color: var(--text);
             outline: none;
             width: 150px;
-            transition: border-color .15s
+            transition: border-color .15s, box-shadow .15s, width .2s, background-color .15s
+        }
+
+        .search-inp::placeholder {
+            color: var(--text3)
+        }
+
+        .search-inp:hover {
+            border-color: var(--text3)
         }
 
         .search-inp:focus {
-            border-color: var(--blue)
+            border-color: var(--blue);
+            background: var(--bg3);
+            box-shadow: 0 0 0 3px var(--blue-dim);
+            width: 200px
         }
 
         .header-actions {
@@ -1245,6 +1258,15 @@
             align-items: stretch
         }
 
+        /* Board + cards use the same font as the home greeting — one font only.
+           !important so mono/alt-font accents inside cards can't override it. */
+        .board,
+        .board *,
+        .board *::before,
+        .board *::after {
+            font-family: var(--font-home) !important;
+        }
+
         .board::-webkit-scrollbar {
             height: 6px
         }
@@ -1320,6 +1342,13 @@
             -webkit-touch-callout: none;
             -webkit-user-drag: none;
             touch-action: none
+        }
+
+        .hold-radial-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            background: rgba(0, 0, 0, .3)
         }
 
         .hold-radial {
@@ -2507,7 +2536,8 @@
             display: flex;
             flex-direction: column;
             gap: 5px;
-            pointer-events: none
+            pointer-events: none;
+            max-width: calc(100vw - 28px)
         }
 
         .toast {
@@ -2519,7 +2549,9 @@
             background: var(--bg3);
             border: 1px solid var(--border2);
             color: var(--text);
-            pointer-events: auto
+            pointer-events: auto;
+            max-width: min(440px, calc(100vw - 28px));
+            overflow-wrap: break-word
         }
 
         .toast.success {
@@ -2532,6 +2564,13 @@
             background: var(--red-dim);
             border-color: rgba(247, 111, 111, .3);
             color: var(--red)
+        }
+
+        /* guidance notifications in the logo blue */
+        .toast.info {
+            background: var(--blue-dim);
+            border-color: rgba(79, 142, 247, .35);
+            color: var(--blue)
         }
 
         @keyframes toastin {
@@ -4504,7 +4543,71 @@
         .scratch-history-item .diff-summary { font-size: 11px; color: var(--text3); margin-top: 6px; }
         @media (max-width: 640px) {
             .md-sel-toolbar button { padding: 8px 10px; }
-            .scratch-coach { margin: 0 8px 8px; }
+            .scratch-coach { margin: 0 8px 6px; padding: 8px 10px; }
+            .scratch-coach p { font-size: 12px; }
+
+            /* Scratchpad on mobile: compact header row, compact tabs,
+               one-row editor toolbar. Nothing is removed — everything stays
+               reachable via the … menu or the active tab's actions. */
+            /* Mobile: the header row merges into the editor toolbar row (row 3) —
+               mode switch + … render there via MdEditor's extraToolbar slot. */
+            .scratch-window .fp-hdr {
+                display: none;
+            }
+
+            .scratch-hdr-backdrop {
+                position: fixed;
+                inset: 0;
+                z-index: 999;
+            }
+
+            .scratch-editor .scratch-mode-switch button.active {
+                background: var(--blue);
+                color: #fff;
+            }
+
+            .scratch-window .scratch-hdr-more button.overflow-item {
+                width: 100% !important;
+                height: auto !important;
+                min-height: 40px;
+                padding: 8px 10px !important;
+                justify-content: flex-start;
+            }
+
+            .scratch-hdr-more .overflow-item:disabled {
+                opacity: .45;
+                cursor: default;
+            }
+
+            .scratch-tabs {
+                padding: 4px 6px 0;
+                scrollbar-width: none;
+            }
+
+            .scratch-tabs::-webkit-scrollbar { display: none; }
+
+            .scratch-tab {
+                width: 118px;
+                height: 30px;
+            }
+
+            /* Per-tab actions (pin/copy/rename/close others/close) only on the
+               active tab — tap a tab to activate it, its actions appear.
+               A pinned tab keeps its pin button visible. */
+            .scratch-tab:not(.active) .scratch-tab-action:not(.is-pinned) {
+                display: none;
+            }
+
+            .scratch-editor .md-editor-toolbar {
+                flex-wrap: nowrap !important;
+                overflow-x: auto;
+                scrollbar-width: none;
+                touch-action: pan-x pan-y;
+                cursor: default;
+            }
+
+            .scratch-editor .md-editor-toolbar::-webkit-scrollbar { display: none; }
+            .scratch-editor .md-editor-toolbar button { flex-shrink: 0; }
         }
         @media (hover: none) {
             .scratch-tab-action { opacity: 1; }
@@ -4827,6 +4930,45 @@
                 max-width: 100%;
             }
 
+            /* Card editor on mobile: tighten the stacked fields and keep the
+               notes toolbar on one horizontally scrollable row instead of
+               wrapping to two, so the notes area gets the vertical room. */
+            .card-modal .fselect {
+                min-height: 36px;
+            }
+
+            .card-modal .fgroup {
+                margin-bottom: 10px;
+            }
+
+            .card-modal .frow {
+                margin-bottom: 10px;
+            }
+
+            .modal .md-editor-toolbar {
+                flex-wrap: nowrap !important;
+                overflow-x: auto;
+                scrollbar-width: none;
+            }
+
+            .modal .md-editor-toolbar::-webkit-scrollbar {
+                display: none;
+            }
+
+            .modal .md-editor-toolbar button {
+                flex-shrink: 0;
+            }
+
+            /* Card header stays on one row on mobile: title shrinks, only … and × show */
+            .card-modal .modal-hdr {
+                flex-wrap: nowrap;
+            }
+
+            .card-modal .modal-title,
+            .card-modal .modal-hdr > .finput {
+                flex-basis: auto !important;
+            }
+
             .fp-hdr button,
             .modal-hdr button,
             .btn {
@@ -5100,7 +5242,7 @@
             overflow-y: auto;
             background: var(--bg);
             color: var(--text);
-            font-family: 'Inter', 'DM Sans', system-ui, sans-serif;
+            font-family: var(--font-home);
             /* Brand accent follows the logo: ink on white + vivid blue dot (daily-icon.png) */
             --home-accent: #4f8ef7;
         }
@@ -5588,6 +5730,9 @@
             .header .ibtn .ui-icon { width: 17px; height: 17px; }
             .btn .ui-icon,
             .ibtn .ui-icon { width: 17px; height: 17px; }
+            /* Home icon must not dwarf the logo (22px on mobile): smaller box + glyph */
+            .header .header-home { width: 28px; height: 28px; min-width: 28px; min-height: 28px; }
+            .header .header-home .ui-icon { width: 15px; height: 15px; }
             .btn { min-height: 36px; font-size: 13px; padding: 7px 12px; }
             .feature-view-host .btn,
             .modal .btn { min-height: 36px; font-size: 13px; padding: 7px 12px; }
@@ -5688,6 +5833,66 @@
             .fselect { min-height: 36px; }
         }
 
+        /* ═══ MOBILE SCALE — final word on sizes ≤760px ═══
+           Earlier blocks resize the same controls at 760/640/480px, so at any
+           one phone width the header, menus and cards mixed 34/36/38/40px
+           boxes and 13/13.5/14px titles. This last block pins ONE scale for
+           every phone width. Desktop (>760px) is untouched. */
+        @media (max-width: 760px) {
+            /* Header: one box size (Home keeps its smaller 28px logo-scale box) */
+            .header .brand-home { height: 36px; }
+            .header .ibtn,
+            .header .header-tool { width: 36px; height: 36px; min-width: 36px; min-height: 36px; }
+            .header .ibtn .ui-icon,
+            .header .header-tool .ui-icon { width: 16px; height: 16px; }
+            .header .header-home { width: 28px; height: 28px; min-width: 28px; min-height: 28px; }
+            .header .header-home .ui-icon { width: 15px; height: 15px; }
+
+            /* Icon buttons outside the header: panels/modals one size */
+            .ibtn { min-width: 34px; min-height: 34px; }
+            .modal-hdr .ibtn,
+            .fp-hdr .ibtn { width: 34px; height: 34px; }
+            .fp-hdr button { width: 32px; height: 32px; }
+            .fp-hdr button .ui-icon,
+            .modal-hdr .ui-icon { width: 16px; height: 16px; }
+            .fp-actionbar button { min-width: 32px; min-height: 32px; }
+
+            /* Small card/column buttons */
+            .chbtn { width: 24px; height: 24px; }
+            .chbtn .ui-icon { width: 13px; height: 13px; }
+
+            /* Text buttons */
+            .btn { min-height: 36px; font-size: 13px; padding: 7px 12px; }
+
+            /* Drawer/menu rows: one height everywhere */
+            .overflow-item,
+            .command-item,
+            .feature-launcher-item { min-height: 40px; }
+
+            /* Board type scale: one size per role at every phone width */
+            .card-title { font-size: 13.5px; }
+            .card-meta { font-size: 11px; }
+            .col-title { font-size: 13px; }
+            .col-count { font-size: 11px; }
+            .stat-pill { font-size: 11px; padding: 3px 8px; }
+
+            /* Form fields */
+            .finput,
+            .fselect { min-height: 38px; font-size: 15px !important; }
+
+            /* Editor toolbar buttons (card modal + scratch share the scale) */
+            .md-editor-toolbar button { min-height: 28px; }
+        }
+
+        @media (max-width: 480px) {
+            /* Same scale at small widths — no jumps (logo text hide stays as-is) */
+            .header .ibtn,
+            .header .header-tool { width: 36px; height: 36px; min-width: 36px; min-height: 36px; }
+            .btn { min-height: 36px; }
+            .finput,
+            .fselect { min-height: 38px; }
+        }
+
     </style>
 </head>
 
@@ -5700,13 +5905,14 @@
         <div class="boot-sub">Preparing offline cache</div>
     </div>
     <script src="./sync-engine.js"></script>
-    <script src="./voice-commands.js?v=2"></script>
+    <script src="./voice-commands.js?v=3"></script>
     <link rel="stylesheet" href="./pdf-editor.css" />
     <script src="./pdf-editor.js"></script>
     <link rel="stylesheet" href="./image-editor.css?v=pro4" />
     <script src="./image-editor.js?v=pro4"></script>
     <script src="./developer-tools.js"></script>
     <script src="./case-string-utilities.js"></script>
+    <script src="./hr-tools.js?v=1"></script>
     <link rel="stylesheet" href="./color-tools.css" />
     <script src="./color-tools.js"></script>
     <link rel="stylesheet" href="./typography-tools.css" />
@@ -6718,14 +6924,14 @@
         function MdEditor({ value, onChange, fill = false, lineNumbers = false, ariaLabel, previewValue, allowImages = true,
             mode: controlledMode, onModeChange, hideModeSwitch = false,
             spellCheckEnabled = false, fontSize = 13, goalWords = 0, typewriter = false, onSendToCard = null,
-            cardLookup = null, onOpenIssueCard = null, tabKey = null, onCommentSelection = null }) {
+            cardLookup = null, onOpenIssueCard = null, tabKey = null, onCommentSelection = null, extraToolbar = null }) {
             const ta = useRef();
             const gutter = useRef();
             const mobile = useIsMobile();
             const [uncontrolledMode, setUncontrolledMode] = useState('write');
             const mode = controlledMode !== undefined ? controlledMode : uncontrolledMode;
             const setMode = next => { if (onModeChange) onModeChange(next); else setUncontrolledMode(next); };
-            const [edH, setEdH] = useState(isMobile() ? 160 : 220);
+            const [edH, setEdH] = useState(isMobile() ? 260 : 220);
             const resizing = useRef(false);
             const resizeStart = useRef(null);
             const [showFontMenu, setShowFontMenu] = useState(false);
@@ -7804,6 +8010,7 @@
                         borderBottom: '1px solid var(--border)', padding: '4px 6px', gap: 2, rowGap: 3,
                         flexShrink: 0
                     }}>
+                        {extraToolbar}
                         {TOOLS.map((g, gi) => (
                             <React.Fragment key={g.g}>
                                 {gi > 0 && <div style={{
@@ -8253,12 +8460,45 @@
 
         /* ── CARD COLOR PICKER ── */
         function CardColorPicker({ color, onChange }) {
+            const mobile = useIsMobile();
+            if (!mobile) {
+                return (
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                        {CARD_COLORS.map(c => (<div key={c || 'none'} title={c || 'No color'} className={`color-dot${(color || '') === (c || '') ? 'sel' : ''} ${!c ? 'none-dot' : ''}`} style={{
+                            background: c || 'transparent', width: 20,
+                            height: 20
+                        }} onClick={() => onChange(c)} />))}
+                    </div>
+                );
+            }
+            /* Mobile: native color picker only — tap the row to pick any color,
+               the × button clears it. No preset dots taking up space. */
+            const pickerValue = /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#4f8ef7';
             return (
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                    {CARD_COLORS.map(c => (<div key={c || 'none'} title={c || 'No color'} className={`color-dot${(color || '') === (c || '') ? 'sel' : ''} ${!c ? 'none-dot' : ''}`} style={{
-                        background: c || 'transparent', width: 20,
-                        height: 20
-                    }} onClick={() => onChange(c)} />))}
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <label title="Card color" style={{
+                        position: 'relative', display: 'flex', alignItems: 'center', gap: 8,
+                        flex: 1, minWidth: 0, minHeight: 38, padding: '7px 10px',
+                        background: 'var(--bg3)', border: '1px solid var(--border)',
+                        borderRadius: 8, color: 'var(--text)', fontSize: 13,
+                        cursor: 'pointer', overflow: 'hidden'
+                    }}>
+                        <span style={{
+                            width: 20, height: 20, borderRadius: '50%', flexShrink: 0,
+                            background: color || 'transparent',
+                            border: color ? '2px solid var(--border2)' : '1px dashed var(--border2)'
+                        }} />
+                        <span style={{ flex: 1, minWidth: 0 }}>{color || 'No color'}</span>
+                        <Icon name="Palette" size={16} />
+                        <input type="color" value={pickerValue} aria-label="Card color"
+                            onChange={e => onChange(e.target.value)}
+                            style={{
+                                position: 'absolute', inset: 0, opacity: 0,
+                                width: '100%', height: '100%', cursor: 'pointer', padding: 0
+                            }} />
+                    </label>
+                    {color && <button type="button" className="ibtn" title="Clear color" aria-label="Clear card color"
+                        onClick={() => onChange('')} style={{ width: 38, height: 38, flexShrink: 0 }}><Icon name="X" size={15} /></button>}
                 </div>
             );
         }
@@ -8413,6 +8653,7 @@
             const modalRef = useRef();
             const dragRef = useRef(null);
             const [pos, setPos] = useState(null);
+            const [hdrMenuOpen, setHdrMenuOpen] = useState(false);
 
             useEffect(() => {
                 if (editing && !onLiveChange) return;
@@ -8514,6 +8755,43 @@
                 return () => { document.body.style.overflow = ''; };
             }, []);
 
+            const timerProps = {
+                timer, onSet: setTimer,
+                onClear: () => setTimers(t => {
+                    const n = { ...t };
+                    delete n[card.id];
+                    saveTimers(n); return n;
+                }),
+                onStart: () => setTimers(t => {
+                    const cur = t[card.id]; if (!cur) return t; const endAt = Date.now() + cur
+                        .remaining * 1000; const n = {
+                            ...t, [card.id]: {
+                                ...cur,
+                                running: true, endAt
+                            }
+                        };
+                    saveTimers(n); return n;
+                }),
+                onStop: () => setTimers(t => {
+                    const cur = t[card.id]; if (!cur) return t; const n = {
+                        ...t, [card.id]: {
+                            ...cur, running: false
+                        }
+                    };
+                    saveTimers(n); return n;
+                })
+            };
+
+            async function deleteThisCard() {
+                const ok = await confirm({
+                    title: 'Delete this card?',
+                    message: `"${card.task}" and all of its notes will be permanently removed.`,
+                    confirmText: 'Delete',
+                    icon: '🗑️',
+                });
+                if (ok) onDelete(card.id);
+            }
+
             const fittedPos = pos ? fitPanel(pos) : null;
             const modalStyle = fittedPos && !mobile ?
                 {
@@ -8558,49 +8836,52 @@
                                     fontSize: 10, color: 'var(--text3)',
                                     marginRight: 2
                                 }}><Icon name="Clock" size="1em" /> {age}</span>}
-                                <TimerWidgetInline timer={timer} onSet={setTimer} onClear={() => setTimers(t => {
-                                    const n = { ...t };
-                                    delete n[card.id];
-                                    saveTimers(n); return n;
-                                })} onStart={() => setTimers(t => {
-                                    const cur =
-                                        t[card.id]; if (!cur) return t; const endAt = Date.now() + cur
-                                            .remaining * 1000; const n = {
-                                                ...t, [card.id]: {
-                                                    ...cur,
-                                                    running: true, endAt
-                                                }
-                                            };
-                                    saveTimers(n); return n;
-                                })} onStop={() => setTimers(t => {
-                                    const cur =
-                                        t[card.id]; if (!cur) return t; const n = {
-                                            ...t, [card.id]: {
-                                                ...cur, running: false
-                                            }
-                                        };
-                                    saveTimers(n); return n;
-                                })} />
-                                {!editing && priority !== 'None' && <span className={`priority p${priority[1]}`}>
+                                {!mobile && <TimerWidgetInline {...timerProps} />}
+                                {!mobile && !editing && priority !== 'None' && <span className={`priority p${priority[1]}`}>
                                     {priority}</span>}
-                                {!editing && <button className="ibtn" title="Edit" onClick={() => setEditing(true)}
+                                {!mobile && !editing && <button className="ibtn" title="Edit" onClick={() => setEditing(true)}
                                     style={{ width: 28, height: 28, border: 'none', fontSize: 13 }} aria-label="Edit"><Icon name="Pencil" size="1em" /></button>}
-                                {onDuplicate && <button className="ibtn" title="Duplicate card" aria-label="Duplicate card"
+                                {!mobile && onDuplicate && <button className="ibtn" title="Duplicate card" aria-label="Duplicate card"
                                     onClick={() => onDuplicate(card)} style={{ width: 28, height: 28, border: 'none', fontSize: 13 }}><Icon name="Copy" size="1em" /></button>}
-                                <button className="ibtn" title="Delete" onClick={async () => {
-                                    const ok = await confirm({
-                                        title: 'Delete this card?',
-                                        message: `"${card.task}" and all of its notes will be permanently removed.`,
-                                        confirmText: 'Delete',
-                                        icon: '🗑️',
-                                    });
-                                    if (ok) onDelete(card.id);
-                                }} style={{
+                                {!mobile && <button className="ibtn" title="Delete" onClick={deleteThisCard} style={{
                                     width: 28, height: 28, border: 'none',
                                     fontSize: 13, color: 'var(--red)'
-                                }} aria-label="Delete"><Icon name="Trash2" size="1em" /></button>
-                                {pos && <button className="ibtn" title="Reset position" onClick={() => setPos(null)}
+                                }} aria-label="Delete"><Icon name="Trash2" size="1em" /></button>}
+                                {!mobile && pos && <button className="ibtn" title="Reset position" onClick={() => setPos(null)}
                                     style={{ width: 28, height: 28, border: 'none', fontSize: 12 }} aria-label="Reset position"><Icon name="Focus" size="1em" /></button>}
+                                {mobile && (
+                                    <div style={{ position: 'relative' }}>
+                                        <button className="ibtn" title="More actions" aria-label="More actions" aria-expanded={hdrMenuOpen}
+                                            onClick={() => setHdrMenuOpen(v => !v)}
+                                            style={{ width: 28, height: 28, border: 'none', fontSize: 14 }}><Icon name="MoreHorizontal" size="1em" /></button>
+                                        {hdrMenuOpen && (
+                                            <div style={{
+                                                position: 'absolute', right: 0, top: 'calc(100% + 6px)', zIndex: 60,
+                                                minWidth: 210, background: 'var(--bg2)',
+                                                border: '1px solid var(--border2)', borderRadius: 10,
+                                                padding: 6, boxShadow: 'var(--shadow)',
+                                                display: 'flex', flexDirection: 'column', gap: 2
+                                            }}>
+                                                <div className="overflow-item" style={{ cursor: 'default' }}>
+                                                    <span style={{ flex: 1 }}>Timer</span><TimerWidgetInline {...timerProps} />
+                                                </div>
+                                                {!editing && priority !== 'None' && (
+                                                    <div className="overflow-item" style={{ cursor: 'default' }}>
+                                                        <span style={{ flex: 1 }}>Priority</span><span className={`priority p${priority[1]}`}>{priority}</span>
+                                                    </div>
+                                                )}
+                                                {!editing && <button type="button" className="overflow-item" aria-label="Edit"
+                                                    onClick={() => { setHdrMenuOpen(false); setEditing(true); }}><Icon name="Pencil" size={15} />Edit</button>}
+                                                {onDuplicate && <button type="button" className="overflow-item" aria-label="Duplicate card"
+                                                    onClick={() => { setHdrMenuOpen(false); onDuplicate(card); }}><Icon name="Copy" size={15} />Duplicate</button>}
+                                                {pos && <button type="button" className="overflow-item" aria-label="Reset position"
+                                                    onClick={() => { setHdrMenuOpen(false); setPos(null); }}><Icon name="Focus" size={15} />Reset position</button>}
+                                                <button type="button" className="overflow-item" aria-label="Delete" style={{ color: 'var(--red)' }}
+                                                    onClick={async () => { setHdrMenuOpen(false); await deleteThisCard(); }}><Icon name="Trash2" size={15} />Delete</button>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
                                 <button className="ibtn" title="Close" onClick={onClose} style={{
                                     width: 28,
                                     height: 28, border: 'none', fontSize: 14
@@ -8613,7 +8894,7 @@
                         }}>
                             {editing ? (
                                 <>
-                                    <div className="frow" style={mobile ? { gridTemplateColumns: '1fr 1fr' } :
+                                    <div className="frow" style={mobile ? { gridTemplateColumns: '1fr 1fr 1fr' } :
                                         {}}>
                                         <div><label className="flabel">Priority</label><select className="fselect"
                                             value={priority} onChange={e => editField('priority', e.target.value, setPriority)}>
@@ -8622,19 +8903,13 @@
                                             value={col} onChange={e => onMove(card.id, col, e.target.value)}>
                                             {cols.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
                                         </select></div>
-                                        {!mobile && <div><label className="flabel">Auto-delete</label><select
+                                        <div><label className="flabel">Auto-delete</label><select
                                             className="fselect" value={expiryDays ?? ''} onChange={e =>
                                                 editField('expiryDays', e.target.value ? Number(e.target
                                                     .value) : null, setExpiryDays)}><option value=''>Never</option><option
                                                         value='3'>3d</option><option value='7'>7d</option><option
-                                                            value='14'>14d</option></select></div>}
+                                                            value='14'>14d</option></select></div>
                                     </div>
-                                    {mobile && <div className="fgroup"><label className="flabel">Auto-delete</label>
-                                        <select className="fselect" value={expiryDays ?? ''} onChange={e =>
-                                            editField('expiryDays', e.target.value ? Number(e.target.value) :
-                                                null, setExpiryDays)}><option value=''>Never</option><option value='3'>3d</option>
-                                            <option value='7'>7d</option><option value='14'>14d</option></select>
-                                    </div>}
                                     <div className="fgroup"><label className="flabel">Card Color</label><
                                         CardColorPicker color={color} onChange={value => editField('color', value, setColor)} /></div>
                                     <div className="fgroup"><label className="flabel">Notes</label><MdEditor
@@ -8778,6 +9053,7 @@
         function AddColModal({ onClose, onAdd }) {
             const [label, setLabel] = useState('');
             const [color, setColor] = useState(COL_PALETTE[4]);
+            const mobile = useIsMobile();
 
             function add() {
                 if (!label.trim()) return;
@@ -8801,12 +9077,37 @@
                                 value={label} onChange={e => setLabel(e.target.value)}
                                 placeholder="e.g. Review…" autoFocus onKeyDown={e => e.key === 'Enter' &&
                                     add()} /></div>
-                            <div className="fgroup"><label className="flabel">Color</label><div style={{
-                                display: 'flex',
-                                gap: 7, flexWrap: 'wrap'
-                            }}>{COL_PALETTE.map(c => <div key={c} className={
-                                `swatch${color === c ? ' sel' : ''}`} style={{ background: c }}
-                                onClick={() => setColor(c)} />)}</div></div>
+                            <div className="fgroup"><label className="flabel">Color</label>
+                                {mobile ? (
+                                    /* Mobile: native color picker only, same as card color —
+                                       tap the row to pick any color instead of big dots. */
+                                    <label title="Column color" style={{
+                                        position: 'relative', display: 'flex', alignItems: 'center', gap: 8,
+                                        minHeight: 38, padding: '7px 10px', background: 'var(--bg3)',
+                                        border: '1px solid var(--border)', borderRadius: 8,
+                                        color: 'var(--text)', fontSize: 13, cursor: 'pointer', overflow: 'hidden'
+                                    }}>
+                                        <span style={{
+                                            width: 20, height: 20, borderRadius: '50%', flexShrink: 0,
+                                            background: color, border: '2px solid var(--border2)'
+                                        }} />
+                                        <span style={{ flex: 1, minWidth: 0 }}>{color}</span>
+                                        <Icon name="Palette" size={16} />
+                                        <input type="color" value={/^#[0-9a-f]{6}$/i.test(color || '') ? color : '#f76f6f'} aria-label="Column color"
+                                            onChange={e => setColor(e.target.value)}
+                                            style={{
+                                                position: 'absolute', inset: 0, opacity: 0,
+                                                width: '100%', height: '100%', cursor: 'pointer', padding: 0
+                                            }} />
+                                    </label>
+                                ) : (
+                                    <div style={{
+                                        display: 'flex',
+                                        gap: 7, flexWrap: 'wrap'
+                                    }}>{COL_PALETTE.map(c => <div key={c} className={
+                                        `swatch${color === c ? ' sel' : ''}`} style={{ background: c }}
+                                        onClick={() => setColor(c)} />)}</div>
+                                )}</div>
                         </div>
                         <div className="modal-foot"><button className="btn" onClick={onClose}>Cancel</button><button
                             className="btn primary" onClick={add} disabled={!label.trim()}>Create</button></div>
@@ -8836,7 +9137,7 @@
                             e.stopPropagation();
                             return;
                         }
-                        e.dataTransfer.effectAllowed = 'move';
+                        if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
                         onDragStart(card.id);
                     }}
                     onDragOver={e => {
@@ -8926,7 +9227,7 @@
                         <div className={`col-grip${colData.locked ? ' locked' : ''}`} draggable={!colData.locked}
                             onDragStart={e => {
                                 if (colData.locked) { e.preventDefault(); return; }
-                                e.dataTransfer.effectAllowed = 'move';
+                                if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
                                 onColDragStart(colData.id);
                             }}>
                             {colData.locked ?
@@ -9126,7 +9427,7 @@
             });
         }
 
-        function HoldMoveRadial({ card, cols, sourceCol, anchor, active, onPick }) {
+        function HoldMoveRadial({ card, cols, sourceCol, anchor, active, onPick, onDismiss }) {
             /* Only show destination columns — hide the column the card already lives in. */
             const destinations = cols.filter(column => column.id !== sourceCol);
             const radius = holdRadialRadius(cols.length);
@@ -9145,7 +9446,9 @@
             const cy = clamp(anchor.top + anchor.height / 2, halfSpread, vh - halfSpread);
             const positions = holdRadialPositions(destinations.length, r, side);
             return ReactDOM.createPortal(
-                <div className="hold-radial" style={{ left: cx, top: cy }}>
+                <React.Fragment>
+                    <div className="hold-radial-backdrop" onPointerDown={e => { e.stopPropagation(); if (onDismiss) onDismiss(); }} />
+                    <div className="hold-radial" style={{ left: cx, top: cy }}>
                     <div className="hold-radial-center">{card.task}<span>Move to…</span></div>
                     {destinations.map((column, index) => <button key={column.id}
                         className={'hold-radial-option' + (active === column.id ? ' active' : '')}
@@ -9157,7 +9460,8 @@
                         <span className="hold-radial-swatch" />
                         <span className="hold-radial-label">{column.label}</span>
                     </button>)}
-                </div>, document.body);
+                    </div>
+                </React.Fragment>, document.body);
         }
 
         /* ── FLOATING PANEL ── */
@@ -9214,6 +9518,9 @@
             const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
             const [commentsOpen, setCommentsOpen] = useState(false);
             const [historyOpen, setHistoryOpen] = useState(false);
+            const [hdrMoreOpen, setHdrMoreOpen] = useState(false);
+            const [hdrMorePos, setHdrMorePos] = useState({ left: 8, top: 8 });
+            const mobile = useIsMobile();
             const [commentDraft, setCommentDraft] = useState('');
             const [historyDraft, setHistoryDraft] = useState('');
             const [comments, setComments] = useState([]);
@@ -9560,12 +9867,128 @@
                 if (renamingId === item.id) setRenamingId(null);
             }
 
+            /* Mobile: mode switch + … live in the editor toolbar row (row 3)
+               instead of a separate header row. Fixed-position menu so the
+               toolbar's scroll overflow can't clip it. */
+            const mobileToolbarExtra = mobile ? (
+                <React.Fragment>
+                    <div className="scratch-mode-switch" role="group" aria-label="Editor view">
+                        {[['write', 'Pencil', 'Write notes'], ['split', 'Columns2', 'Write and preview'], ['preview', 'Eye', 'Preview notes']].map(([id, icon, label]) =>
+                            <button key={id} type="button" title={label} aria-label={label} aria-pressed={mode === id}
+                                className={mode === id ? 'active' : ''}
+                                onMouseDown={ev => ev.preventDefault()} onClick={() => setScratchMode(id)}>
+                                <Icon name={icon} size={14} /></button>)}
+                    </div>
+                    <div className="scratch-hdr-more" style={{ display: 'flex', alignItems: 'center' }}>
+                        <button title="More actions" aria-label="More Scratch actions" aria-expanded={hdrMoreOpen}
+                            onClick={e => { const r = e.currentTarget.getBoundingClientRect(); setHdrMorePos({ left: Math.max(8, Math.min(r.left, window.innerWidth - 242)), top: r.bottom + 4 }); setHdrMoreOpen(v => !v); }}><Icon name="MoreHorizontal" size={14} /></button>
+                    </div>
+                    {hdrMoreOpen && <div className="scratch-hdr-backdrop" onPointerDown={() => setHdrMoreOpen(false)} />}
+                    {hdrMoreOpen && (
+                        <div style={{
+                            position: 'fixed', left: hdrMorePos.left, top: hdrMorePos.top, zIndex: 1000,
+                            minWidth: 226, maxWidth: 'calc(100vw - 16px)', maxHeight: '62vh', overflowY: 'auto', background: 'var(--bg2)',
+                            border: '1px solid var(--border2)', borderRadius: 10, padding: 6,
+                            boxShadow: 'var(--shadow)', display: 'flex', flexDirection: 'column', gap: 2
+                        }}>
+                            <button type="button" className="overflow-item" aria-pressed={vertical}
+                                style={vertical ? { background: 'var(--blue-dim)', color: 'var(--blue)' } : undefined}
+                                onClick={() => { setHdrMoreOpen(false); togglePreference('daily_scratch_vertical', !vertical, setVertical); }}>
+                                <Icon name="PanelLeft" size={15} />Vertical tabs{vertical && <span style={{ marginLeft: 'auto', display: 'inline-flex' }}><Icon name="Check" size={14} /></span>}</button>
+                            <button type="button" className="overflow-item" aria-pressed={lineNumbers}
+                                style={lineNumbers ? { background: 'var(--blue-dim)', color: 'var(--blue)' } : undefined}
+                                onClick={() => { setHdrMoreOpen(false); togglePreference('daily_scratch_lines', !lineNumbers, setLineNumbers); }}>
+                                <Icon name="ListOrdered" size={15} />Line numbers{lineNumbers && <span style={{ marginLeft: 'auto', display: 'inline-flex' }}><Icon name="Check" size={14} /></span>}</button>
+                            <button type="button" className="overflow-item" aria-pressed={outlineOpen}
+                                style={outlineOpen ? { background: 'var(--blue-dim)', color: 'var(--blue)' } : undefined}
+                                onClick={() => { setHdrMoreOpen(false); togglePreference('daily_scratch_outline', !outlineOpen, setOutlineOpen); }}>
+                                <Icon name="List" size={15} />Outline & tasks{outlineOpen && <span style={{ marginLeft: 'auto', display: 'inline-flex' }}><Icon name="Check" size={14} /></span>}</button>
+                            <button type="button" className="overflow-item" aria-pressed={commentsOpen}
+                                style={commentsOpen ? { background: 'var(--blue-dim)', color: 'var(--blue)' } : undefined}
+                                onClick={() => { setHdrMoreOpen(false); setCommentsOpen(v => !v); if (!commentsOpen) setHistoryOpen(false); }}>
+                                <Icon name="MessageSquare" size={15} />Comments{commentsOpen && <span style={{ marginLeft: 'auto', display: 'inline-flex' }}><Icon name="Check" size={14} /></span>}</button>
+                            <button type="button" className="overflow-item" aria-pressed={historyOpen}
+                                style={historyOpen ? { background: 'var(--blue-dim)', color: 'var(--blue)' } : undefined}
+                                onClick={() => { setHdrMoreOpen(false); setHistoryOpen(v => !v); if (!historyOpen) setCommentsOpen(false); }}>
+                                <Icon name="History" size={15} />Version history{historyOpen && <span style={{ marginLeft: 'auto', display: 'inline-flex' }}><Icon name="Check" size={14} /></span>}</button>
+                            <button type="button" className="overflow-item" aria-pressed={spellOn}
+                                style={spellOn ? { background: 'var(--blue-dim)', color: 'var(--blue)' } : undefined}
+                                onClick={() => { setHdrMoreOpen(false); togglePreference('daily_scratch_spell', !spellOn, setSpellOn); }}>
+                                <Icon name="Languages" size={15} />Spellcheck{spellOn && <span style={{ marginLeft: 'auto', display: 'inline-flex' }}><Icon name="Check" size={14} /></span>}</button>
+                            <div className="overflow-item" style={{ cursor: 'default' }}>
+                                <span style={{ flex: 1 }}>Text size</span>
+                                <button type="button" title="Text size smaller" aria-label="Decrease text size" onClick={() => setFontSizeValue(fontSize - 1)} style={{ fontSize: 11, fontWeight: 700 }}>A−</button>
+                                <span title="Text size" style={{ fontSize: 10, color: 'var(--text3)', minWidth: 18, textAlign: 'center' }}>{fontSize}</span>
+                                <button type="button" title="Text size larger" aria-label="Increase text size" onClick={() => setFontSizeValue(fontSize + 1)} style={{ fontSize: 12, fontWeight: 700 }}>A+</button>
+                            </div>
+                            {goalEditing ? (
+                                <div className="overflow-item" style={{ cursor: 'default' }}>
+                                    <span style={{ flex: 1 }}>Word goal</span>
+                                    <form style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }} onSubmit={e => {
+                                        e.preventDefault();
+                                        const n = parseInt(goalDraft, 10);
+                                        const valueGoal = Number.isFinite(n) && n >= 0 ? Math.min(100000, n) : 0;
+                                        setGoalWords(valueGoal);
+                                        try { localStorage.setItem('daily_scratch_goal', String(valueGoal)); } catch { }
+                                        setGoalEditing(false);
+                                        setHdrMoreOpen(false);
+                                    }}>
+                                        <input type="number" min={0} max={100000} autoFocus value={goalDraft} aria-label="Daily word goal"
+                                            onChange={e => setGoalDraft(e.target.value)} placeholder="Goal words"
+                                            style={{ width: 84, background: 'var(--bg3)', border: '1px solid var(--border2)', borderRadius: 6, color: 'var(--text)', font: 'inherit', fontSize: 12, padding: '4px 7px' }} />
+                                        <button type="submit" title="Save word goal" aria-label="Save word goal"><Icon name="Target" size={14} /></button>
+                                    </form>
+                                </div>
+                            ) : (
+                                <button type="button" className="overflow-item" aria-pressed={goalWords > 0}
+                                    onClick={() => { setGoalDraft(goalWords ? String(goalWords) : ''); setGoalEditing(true); }}>
+                                    <Icon name="Target" size={15} />Word goal{goalWords > 0 ? ': ' + goalWords : ''}</button>
+                            )}
+                            <button type="button" className="overflow-item" aria-label="Download tab as Markdown" disabled={!selectedContent.trim()}
+                                onClick={() => { setHdrMoreOpen(false); downloadCurrentTab(); }}>
+                                <Icon name="Download" size={15} />Download tab</button>
+                            <button type="button" className="overflow-item" aria-label="Import Markdown file"
+                                onClick={() => { setHdrMoreOpen(false); importRef.current?.click(); }}>
+                                <Icon name="Upload" size={15} />Import Markdown</button>
+                            <button type="button" className="overflow-item" aria-label="Reopen closed tab" disabled={!closedTabs.length}
+                                onClick={() => { setHdrMoreOpen(false); reopenLastTab(); }}>
+                                <Icon name="History" size={15} />Reopen closed tab</button>
+                            <button type="button" className="overflow-item" aria-pressed={focusMode}
+                                style={focusMode ? { background: 'var(--blue-dim)', color: 'var(--blue)' } : undefined}
+                                onClick={() => {
+                                    setHdrMoreOpen(false);
+                                    const next = !focusMode;
+                                    setFocusMode(next);
+                                    try {
+                                        if (next) document.getElementById('scratch-fp')?.requestFullscreen?.().catch(() => { });
+                                        else if (document.fullscreenElement) document.exitFullscreen?.().catch(() => { });
+                                    } catch { }
+                                }}>
+                                <Icon name={focusMode ? 'Minimize2' : 'Maximize2'} size={15} />{focusMode ? 'Exit focus mode' : 'Focus mode'}</button>
+                            <button type="button" className="overflow-item" aria-label="Clear scratch pad" disabled={!selectedContent.trim()} style={{ color: 'var(--red)' }}
+                                onClick={async () => {
+                                    setHdrMoreOpen(false);
+                                    if (!selectedContent.trim()) return;
+                                    const ok = await confirm({
+                                        title: 'Clear scratch pad?',
+                                        message: 'All text in the current tab will be erased. This cannot be undone.',
+                                        confirmText: 'Clear',
+                                        icon: '🧹',
+                                    });
+                                    if (ok) changeContent('');
+                                }}>
+                                <Icon name="Eraser" size={15} />Clear scratch pad</button>
+                        </div>
+                    )}
+                </React.Fragment>
+            ) : null;
+
             return (
                 <div id="scratch-fp">
                     <FloatingPanel title="Scratch Pad" icon="📝" onClose={onClose} initW={560} initH={440}
                         storageKey="scratch" className="scratch-window" dragSurface minHeight={320}
                         extraHeaderContent={
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginRight: 4 }}>
+                            <div className="scratch-hdr-actions" style={{ display: 'flex', alignItems: 'center', gap: 6, marginRight: 4 }}>
                                 <div className="scratch-mode-switch" role="group" aria-label="Editor view">
                                     {[['write', 'Pencil', 'Write notes'], ['split', 'Columns2', 'Write and preview'], ['preview', 'Eye', 'Preview notes']].map(([id, icon, label]) =>
                                         <button key={id} type="button" title={label} aria-label={label} aria-pressed={mode === id}
@@ -9734,7 +10157,7 @@
                                 <div id="scratch-tab-panel" role="tabpanel" aria-labelledby={'scratch-tab-' + selectedId}
                                     style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
                                     <MdEditor key={selectedId + ':' + (tab ? (tab.label || '') : 'Scratch')} value={selectedContent} onChange={changeContent} lineNumbers={lineNumbers} fill
-                                        mode={mode} onModeChange={setScratchMode} hideModeSwitch
+                                        mode={mode} onModeChange={setScratchMode} hideModeSwitch extraToolbar={mobileToolbarExtra}
                                         spellCheckEnabled={spellOn} fontSize={fontSize} goalWords={goalWords} typewriter={focusMode}
                                         cardLookup={cardLookup} onOpenIssueCard={onOpenIssueCard}
                                         tabKey={selectedId} onCommentSelection={addCommentFromSelection}
@@ -11818,6 +12241,8 @@
             { id: 'install', key: 'u', label: 'Install App', icon: 'Smartphone', body: 'Install Daily as a standalone app when your browser supports it, or use Add to Home Screen. Board work is saved locally; online tools and collaboration still need a connection.' },
             { id: 'tools', key: 'k', label: 'Tools menu', icon: 'Wrench', body: 'All tools are also available from this menu on desktop, tablet and mobile. You do not need a keyboard to access any feature.' },
             { id: 'tour', key: 'h', label: 'Replay Tour', icon: 'CircleHelp', body: 'Replay this walkthrough whenever you need a refresher. It explains features without creating cards, changing your board or opening external services.' },
+            { id: 'hr-survey', key: '!', label: 'HR Survey Builder', icon: 'ClipboardList', body: 'Create custom analysis survey templates (rating, NPS, multiple choice, checkboxes, yes/no and text questions) or start from built-in Employee Engagement, Pulse Check, Exit Interview and Onboarding templates. Launch a run, collect anonymous responses — no names or emails are ever collected — then analyse averages, distributions and NPS on this device and export results to CSV/JSON. Everything stays local.' },
+            { id: 'hr-poll', key: '@', label: 'Anonymous Polls', icon: 'PieChart', body: 'Create anonymous polls with live results: one vote per device, changeable until you close the poll, no login or name stored. Share polls between devices with a copyable poll code or JSON export and import. Results stay on each device; there is no server and no tracking.' },
             { id: 'shortcuts', key: '?', label: 'Shortcuts', icon: 'Keyboard', body: 'Open the complete shortcut guide or tap a feature there to launch it. Letter shortcuts work from Home or the board, not while typing, editing a dialog, or while a feature is open. Escape closes the current view or dialog; arrow keys navigate this tour.' },
         ];
 
@@ -11827,6 +12252,7 @@
             { label: 'Team', icon: 'Users', ids: ['collaborate', 'team', 'drawing', 'ai', 'calendar', 'sync'] },
             { label: 'Design', icon: 'Image', ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem'] },
             { label: 'Tool', icon: 'Wrench', ids: ['scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts'] },
+            { label: 'HR', icon: 'HeartHandshake', ids: ['hr-survey', 'hr-poll'] },
         ];
 
         function useGuideFocus(ref) {
@@ -15518,6 +15944,11 @@
             useEffect(() => { try { localStorage.setItem('daily_holiday_country', holidayCountry); } catch { } }, [holidayCountry]);
             useEffect(() => { try { localStorage.setItem('daily_holidays_visible', showHolidaysOnCal ? '1' : '0'); } catch { } }, [showHolidaysOnCal]);
             useEffect(() => { try { localStorage.setItem('daily_holidays_expanded', holidaysOpen ? '1' : '0'); } catch { } }, [holidaysOpen]);
+            /* CSV import: collapsed by default; the pasted CSV itself is kept on
+               this device so it never needs re-uploading — just edit and re-add. */
+            const [calCsvOpen, setCalCsvOpen] = useState(() => { try { return localStorage.getItem('daily_calendar_csv_expanded') === '1'; } catch { return false; } });
+            const [calCsvText, setCalCsvText] = useState(() => { try { return localStorage.getItem('daily_calendar_csv_v1') || ''; } catch { return ''; } });
+            useEffect(() => { try { localStorage.setItem('daily_calendar_csv_expanded', calCsvOpen ? '1' : '0'); } catch { } }, [calCsvOpen]);
             useEffect(() => {
                 if (!holidaysOpen) return;
                 let cancelled = false;
@@ -16501,6 +16932,72 @@
                     </div>
                 );
             }
+            function loadCalCsvFile(e) {
+                const file = e.target.files && e.target.files[0];
+                if (!file) return;
+                file.text().then(t => {
+                    setCalCsvText(t);
+                    try { localStorage.setItem('daily_calendar_csv_v1', t); } catch { }
+                    if (addToast) addToast('CSV loaded — review it, then tap “Add events”.', 'info');
+                }).catch(() => { if (addToast) addToast('Could not read that file.', 'error'); });
+                e.target.value = '';
+            }
+            function applyCalCsvImport() {
+                const parsed = parseCalendarCsv(calCsvText);
+                if (!parsed.rows.length) {
+                    if (addToast) addToast('No valid rows found. Format: dd/mm/yyyy, event name, whom.', 'error');
+                    return;
+                }
+                const merged = mergeCalendarCsvRows(loadEvents(), parsed.rows, uid);
+                if (merged.added.length) {
+                    saveEvents(merged.events);
+                    setEvents(loadEvents());
+                    const firstDate = calParseDate(merged.added[0].date);
+                    if (firstDate) { setCalYear(firstDate.getFullYear()); setCalMonth(firstDate.getMonth()); setSelectedDate(merged.added[0].date); }
+                }
+                const parts = [];
+                if (merged.added.length) parts.push('added ' + merged.added.length + ' event' + (merged.added.length === 1 ? '' : 's'));
+                if (merged.duplicates) parts.push('skipped ' + merged.duplicates + ' duplicate' + (merged.duplicates === 1 ? '' : 's'));
+                if (parsed.invalid) parts.push('skipped ' + parsed.invalid + ' invalid row' + (parsed.invalid === 1 ? '' : 's'));
+                if (addToast) addToast('CSV: ' + (parts.length ? parts.join(', ') : 'nothing new') + '.', merged.added.length ? 'success' : 'info');
+            }
+            function renderCalCsvImport() {
+                return (
+                    <div>
+                        <button type="button" className="cal2-holiday-head" aria-expanded={calCsvOpen} aria-label="Import events" onClick={() => setCalCsvOpen(v => !v)}>
+                            <span className="cal2-holiday-head-title"><Icon name="FileSpreadsheet" size={13} /> Import events</span>
+                            {!calCsvOpen && <span className="cal2-holiday-next">{calCsvText.trim() ? 'saved CSV ready' : 'dd/mm/yyyy, event, whom'}</span>}
+                            <Icon name={calCsvOpen ? 'ChevronDown' : 'ChevronRight'} size={14} />
+                        </button>
+                        {calCsvOpen && (
+                            <div style={{ marginTop: 10 }}>
+                                <div className="cal2-side-note" style={{ marginTop: 0, marginBottom: 8 }}>
+                                    One event per line: <b>dd/mm/yyyy, event name, whom</b> — e.g. <b>25/12/2026, carnival, rahul</b> adds “Rahul carnival” on 25 Dec 2026. Your CSV is saved on this device, so paste it once and just edit it later. Adding again skips duplicates.
+                                </div>
+                                <textarea className="finput" value={calCsvText} rows={6} spellCheck={false} aria-label="Calendar CSV events"
+                                    placeholder={'25/12/2026, carnival, rahul\n01/01/2027, new year, shubham'}
+                                    style={{ width: '100%', fontSize: 12, resize: 'vertical', marginBottom: 8 }}
+                                    onChange={e => { setCalCsvText(e.target.value); try { localStorage.setItem('daily_calendar_csv_v1', e.target.value); } catch { } }} />
+                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                    <label className="btn" style={{ fontSize: 12, padding: '5px 12px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                                        <Icon name="Upload" size={12} /> Load .csv file
+                                        <input type="file" accept=".csv,text/csv,text/plain" aria-label="Load CSV file" style={{ display: 'none' }} onChange={loadCalCsvFile} />
+                                    </label>
+                                    <button type="button" className="btn primary" style={{ fontSize: 12, padding: '5px 13px' }} onClick={applyCalCsvImport}>
+                                        <Icon name="Plus" size={12} /> Add events
+                                    </button>
+                                    {calCsvText && (
+                                        <button type="button" className="btn" style={{ fontSize: 12, padding: '5px 12px' }}
+                                            onClick={() => { setCalCsvText(''); try { localStorage.removeItem('daily_calendar_csv_v1'); } catch { } }}>
+                                            Clear saved CSV
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                );
+            }
             function renderCal2() {
                 let periodTitle = calMonthNames[calMonth] + ' ' + calYear;
                 if (calView === 'week') {
@@ -16518,17 +17015,6 @@
                 return (
                     <div className="cal2">
                         <aside className="cal2-side">
-                            <div>
-                                <div className="cal2-side-title">Mini calendar</div>
-                                <MonthGrid
-                                    year={calYear} month={calMonth}
-                                    onPrev={prevMonth} onNext={nextMonth}
-                                    onDateClick={selectCalendarDate}
-                                    selectedDate={selectedDate}
-                                    hasDots={hasDots} getDotColor={getDotColor}
-                                    compact
-                                />
-                            </div>
                             <div>
                                 <div className="cal2-side-title">Team</div>
                                 <div className="cal2-fchips">
@@ -16656,6 +17142,7 @@
                                 </div>
                                 )}
                             </div>
+                            {renderCalCsvImport()}
                         </aside>
                         <section className="cal2-main">
                             <div className="cal2-toolbar">
@@ -17429,6 +17916,65 @@
             } catch { }
             return out;
         }
+        /* ── Calendar CSV import: dd/mm/yyyy, event name, whom ── */
+        function parseCsvLine(line) {
+            const fields = []; let cur = '', inQuotes = false;
+            const s = String(line || '');
+            for (let i = 0; i < s.length; i++) {
+                const ch = s[i];
+                if (inQuotes) {
+                    if (ch === '"') { if (s[i + 1] === '"') { cur += '"'; i++; } else inQuotes = false; }
+                    else cur += ch;
+                } else if (ch === '"') inQuotes = true;
+                else if (ch === ',') { fields.push(cur); cur = ''; }
+                else cur += ch;
+            }
+            fields.push(cur);
+            return fields.map(f => f.trim());
+        }
+        function calCsvEventTitle(whom, eventName) {
+            const w = String(whom || '').trim(), e = String(eventName || '').trim();
+            if (!w) return e;
+            return (w.charAt(0).toUpperCase() + w.slice(1)) + (e ? ' ' + e : '');
+        }
+        function parseCalendarCsv(text) {
+            const rows = []; let invalid = 0, seenFirst = false;
+            String(text || '').split(/\r\n|\r|\n/).forEach(rawLine => {
+                const line = rawLine.trim();
+                if (!line) return;
+                const fields = parseCsvLine(line);
+                const isFirst = !seenFirst; seenFirst = true;
+                if (isFirst && /date|event|whom|who/.test((fields[0] || '').toLowerCase())) return; /* header row */
+                if (fields.length < 2) { invalid++; return; }
+                let date = null;
+                const dmy = fields[0].match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+                const iso = fields[0].match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+                const parts = dmy ? [+dmy[3], +dmy[2], +dmy[1]] : iso ? [+iso[1], +iso[2], +iso[3]] : null;
+                if (parts) {
+                    const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+                    if (dt.getFullYear() === parts[0] && dt.getMonth() === parts[1] - 1 && dt.getDate() === parts[2]) {
+                        date = parts[0] + '-' + String(parts[1]).padStart(2, '0') + '-' + String(parts[2]).padStart(2, '0');
+                    }
+                }
+                if (!date) { invalid++; return; }
+                const whom = fields.length >= 3 ? fields[fields.length - 1] : '';
+                const eventName = fields.slice(1, fields.length >= 3 ? fields.length - 1 : fields.length).join(', ').trim();
+                if (!eventName) { invalid++; return; }
+                rows.push({ date: date, title: calCsvEventTitle(whom, eventName), whom: whom, eventName: eventName });
+            });
+            return { rows: rows, invalid: invalid };
+        }
+        function mergeCalendarCsvRows(existing, rows, makeId) {
+            const seen = new Set((existing || []).map(e => String(e.date || '') + '|' + String(e.title || '').trim().toLowerCase()));
+            const added = []; let duplicates = 0;
+            (rows || []).forEach(r => {
+                const key = r.date + '|' + String(r.title || '').trim().toLowerCase();
+                if (seen.has(key)) { duplicates++; return; }
+                seen.add(key);
+                added.push({ id: makeId(), title: r.title, date: r.date, time: '', endTime: '', notes: 'Imported from CSV', repeat: 'none', notifyBefore: 0 });
+            });
+            return { events: [...(existing || []), ...added], added: added, duplicates: duplicates };
+        }
         function loadEvents() {
             try { const d = localStorage.getItem('daily_events'); if (!d) return []; return JSON.parse(d); }
             catch { return []; }
@@ -18180,7 +18726,7 @@
         }
 
         /* ── Calm home screen ── */
-        const HOME_TOOL_IDS = ['fakedata', 'json', 'api', 'xml', 'yaml', 'regex', 'sql', 'encoding', 'case', 'diff', 'base64', 'ocr', 'diagrams', 'files', 'pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem', 'calendar', 'ai', 'drawing', 'scratch'];
+        const HOME_TOOL_IDS = ['fakedata', 'json', 'api', 'xml', 'yaml', 'regex', 'sql', 'encoding', 'case', 'diff', 'base64', 'ocr', 'diagrams', 'files', 'pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem', 'calendar', 'ai', 'drawing', 'scratch', 'hr-survey', 'hr-poll'];
         const HOME_CUSTOM_QUOTES = [
             'Small steps, taken daily, quietly change everything.',
             'Calm is not doing less. It is doing the right things, one at a time.',
@@ -19649,6 +20195,8 @@
             const [showEffects, setShowEffects] = useState(false);
             const [showAssets, setShowAssets] = useState(false);
             const [showDesignSystem, setShowDesignSystem] = useState(false);
+            const [showHrSurvey, setShowHrSurvey] = useState(false);
+            const [showHrPoll, setShowHrPoll] = useState(false);
             const [startView, setStartView] = useState(() => { try { return localStorage.getItem('daily_start_view') === 'board' ? 'board' : 'home'; } catch { return 'home'; } });
             useEffect(() => { try { localStorage.setItem('daily_start_view', startView); } catch { } }, [startView]);
             /* Main-area view when no feature is open: empty home or the
@@ -19668,6 +20216,11 @@
             const voiceRecRef = useRef(null);
             const voiceWantRef = useRef(false);
             const voiceExecRef = useRef(null);
+            const voiceRestartRef = useRef(null);
+            const voiceBackoffRef = useRef(250);
+            const voiceNetToastRef = useRef(false);
+            const voiceLastCmdRef = useRef(null);
+            const voicePendingRef = useRef(null);
             const [showCommandPalette, setShowCommandPalette] = useState(false);
             const [paletteRecents, setPaletteRecents] = useState(() => {
                 try { const v = JSON.parse(localStorage.getItem('daily_palette_recents') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
@@ -20755,7 +21308,7 @@
                     if (e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
                     if (quickMove || openCard || addCardCol || showAddCol || showShortcuts || showEditor || showDraw
                         || showAi || showKroki || showBase64 || showPdf || showImage || showFileSharing || showJson || showCalendar
-                        || showOcr || showDiff || showXml || showYaml || showRegex || showSql || showApi || showCase || showEncoding || showFakeData || showDevToolkit || showTeamPanelState || showCommandPalette || showColor || showTypography || showLayout || showEffects || showAssets || showDesignSystem
+                        || showOcr || showDiff || showXml || showYaml || showRegex || showSql || showApi || showCase || showEncoding || showFakeData || showDevToolkit || showTeamPanelState || showCommandPalette || showColor || showTypography || showLayout || showEffects || showAssets || showDesignSystem || showHrSurvey || showHrPoll
                         || showSyncModal || (activeRoom && conflicts.length && showConflicts) || openFeatureCategory || mobileFeatureMenuOpen) return;
                     const feature = APP_FEATURES.find(item => item.key === e.key.toLowerCase());
                     if (!feature) return;
@@ -20802,6 +21355,8 @@
                 setShowEffects(false);
                 setShowAssets(false);
                 setShowDesignSystem(false);
+                setShowHrSurvey(false);
+                setShowHrPoll(false);
                 setShowSyncModal(false);
                 setShowConflicts(false);
                 setShowOverflow(false);
@@ -20906,6 +21461,8 @@
                     install: installPwa,
                     tools: () => setShowOverflow(value => !value),
                     tour: () => { closeFeaturePanels(); setShowTour(true); },
+                    'hr-survey': () => setShowHrSurvey(true),
+                    'hr-poll': () => setShowHrPoll(true),
                     shortcuts: () => setShowShortcuts(true),
                 };
                 const action = actions[id];
@@ -21354,6 +21911,13 @@
             }
 
             function beginHoldMove(e, card) {
+                /* Sticky radial is open (tap-to-pick): tapping a card just dismisses it. */
+                if (holdRef.current?.sticky) {
+                    closeHoldMove();
+                    holdClickSuppressed.current = true;
+                    setTimeout(() => { holdClickSuppressed.current = false; }, 80);
+                    return;
+                }
                 if (holdRef.current || e.isPrimary === false || e.button !== undefined && e.button !== 0) return;
                 if (e.target.closest?.('button,input,textarea,select,a')) return;
                 if (['preparing', 'applying'].includes(commitRef.current?.phase)) return;
@@ -21362,35 +21926,72 @@
                 /* Nothing to move to when this is the only column. */
                 if (colsRef.current.filter(col => !col.hidden).length < 2) return;
                 const h = { id: card.id, card, fromCol, pointerId: e.pointerId, rect: e.currentTarget.getBoundingClientRect(),
-                    cardEl: e.currentTarget, startX: e.clientX, startY: e.clientY, opened: false, active: null, timer: null };
-                h.dragStart = event => {
-                    if (h.cardEl?.contains(event.target)) {
-                        event.preventDefault();
-                        event.stopPropagation();
+                    cardEl: e.currentTarget, startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY,
+                    opened: false, sticky: false, active: null, timer: null };
+                /* Resolve the drop target under the finger: a radial option first,
+                   then the board column under the finger (touch drag onto a column,
+                   with the usual "lands here" preview). Skips the radial backdrop. */
+                function holdTargetAt(x, y) {
+                    const els = document.elementsFromPoint ? document.elementsFromPoint(x, y) :
+                        [document.elementFromPoint(x, y)].filter(Boolean);
+                    for (const el of els) {
+                        const opt = el.closest?.('[data-radial-col]');
+                        if (opt && !opt.disabled) return opt.dataset.radialCol;
                     }
+                    for (const el of els) {
+                        const anchor = el.closest?.('[data-cursor-anchor]');
+                        const val = anchor?.getAttribute?.('data-cursor-anchor') || '';
+                        if (val.startsWith('column:')) {
+                            const cid = val.slice('column:'.length);
+                            if (cid !== h.fromCol) return cid;
+                        }
+                    }
+                    return null;
+                }
+                h.dragStart = event => {
+                    if (!h.cardEl?.contains(event.target)) return;
+                    /* Pointer already travelling = intentional drag-and-drop: don't eat
+                       the native dragstart (that silently killed mouse DnD), just
+                       abandon hold tracking and let the drag run. */
+                    if (Math.hypot(h.lastX - h.startX, h.lastY - h.startY) > 3) { closeHoldMove(); return; }
+                    event.preventDefault();
+                    event.stopPropagation();
                 };
                 /* Mobile: long-press must not open the native context menu or start scrolling. */
                 h.context = event => { event.preventDefault(); event.stopPropagation(); };
-                h.touchMove = event => { if (h.opened) event.preventDefault(); };
+                h.touchMove = event => { if (h.opened && !h.sticky) event.preventDefault(); };
                 h.move = event => {
-                    if (event.pointerId !== h.pointerId) return;
+                    if (h.sticky || event.pointerId !== h.pointerId) return;
+                    h.lastX = event.clientX; h.lastY = event.clientY;
                     if (!h.opened) {
                         if (Math.hypot(event.clientX - h.startX, event.clientY - h.startY) > HOLD_SLOP) closeHoldMove();
                         return;
                     }
-                    const option = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-radial-col]');
-                    const id = option && !option.disabled ? option.dataset.radialCol : null;
+                    const id = holdTargetAt(event.clientX, event.clientY);
                     if (id !== h.active) {
                         h.active = id;
                         setHoldMove(current => current ? { ...current, active: id } : current);
                     }
                 };
                 h.up = event => {
-                    if (event.pointerId !== h.pointerId) return;
+                    if (h.sticky || event.pointerId !== h.pointerId) return;
                     /* Re-check what's under the pointer at release (robust on touch). */
-                    const option = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-radial-col]');
-                    const id = option && !option.disabled ? option.dataset.radialCol : null;
-                    pickHoldTarget(id || h.active);
+                    const id = holdTargetAt(event.clientX, event.clientY) || h.active;
+                    if (id) { pickHoldTarget(id); return; }
+                    if (h.opened) {
+                        /* Released with no target: keep the radial open in tap-to-pick
+                           mode instead of closing — columns around the card can now
+                           be tapped. Backdrop tap, card tap, or Escape dismisses. */
+                        h.sticky = true;
+                        holdClickSuppressed.current = true;
+                        setTimeout(() => { holdClickSuppressed.current = false; }, 80);
+                        window.removeEventListener('touchmove', h.touchMove);
+                        window.removeEventListener('contextmenu', h.context, true);
+                        window.removeEventListener('dragstart', h.dragStart, true);
+                        try { h.cardEl?.releasePointerCapture?.(h.pointerId); } catch { }
+                        return;
+                    }
+                    pickHoldTarget(null);
                 };
                 h.cancel = () => closeHoldMove();
                 h.key = event => { if (event.key === 'Escape') closeHoldMove(); };
@@ -21496,21 +22097,41 @@
             function stopVoice() {
                 voiceWantRef.current = false;
                 setVoiceListening(false);
+                clearTimeout(voicePendingRef.current?.timer);
+                voicePendingRef.current = null;
+                clearTimeout(voiceRestartRef.current);
+                voiceRestartRef.current = null;
                 try { voiceRecRef.current?.abort(); } catch (e) { }
                 voiceRecRef.current = null;
             }
 
-            function executeVoiceCommand(transcript) {
+            function executeVoiceCommand(transcript, alternatives) {
+                /* Never let a voice failure break the dashboard: any throw
+                   here is caught and reported through Daily's own toast
+                   system below, keeping the board exactly as it was. */
+                try {
                 const VC = window.DailyVoiceCommands;
                 if (!VC || !String(transcript || '').trim()) return;
                 if (['preparing', 'applying'].includes(commitRef.current?.phase)) {
                     addToast('Wait for the final commit before using voice commands.', 'error');
                     return;
                 }
-                const cmd = VC.parseVoiceCommand(transcript, {
+                const cmdCtx = {
                     cols: colsRef.current, cards: cardsRef.current, features: APP_FEATURES,
                     openCard: openCardRef.current, openCardCol: openCardRef.current ? (Object.keys(cardsRef.current).find(k => (cardsRef.current[k] || []).some(x => x.id === openCardRef.current.id)) || '') : ''
-                });
+                };
+                let cmd = VC.parseVoiceCommand(transcript, cmdCtx);
+                /* Accuracy: if the recogniser's first guess doesn't parse to a
+                   real command, try its other candidate transcripts before
+                   giving up — the first actionable one wins. */
+                const STRONG = { 'move-card': 1, 'create-card': 1, 'open-card': 1, 'open-feature': 1, 'navigate': 1, 'search': 1, 'close': 1, 'stop': 1 };
+                if (!STRONG[cmd.type] && Array.isArray(alternatives)) {
+                    for (const alt of alternatives) {
+                        if (!alt || alt === transcript) continue;
+                        const altCmd = VC.parseVoiceCommand(alt, cmdCtx);
+                        if (STRONG[altCmd.type]) { cmd = altCmd; setVoiceText(alt); break; }
+                    }
+                }
                 switch (cmd.type) {
                     case 'empty': return;
                     case 'stop': stopVoice(); return;
@@ -21545,17 +22166,23 @@
                         onMoveCard(cmd.cardId, cmd.fromCol, cmd.toCol);
                         return;
                     case 'ambiguous':
-                        if (cmd.action === 'open-feature') { addToast(cmd.message, 'error'); return; }
-                        setBaseView('board'); setSearch(cmd.query || ''); setSearchOpen(true);
-                        addToast(cmd.message, 'error');
+                        /* Toast only — never touch board search: filtering the board
+                           by a guessed query hid every card (blank dashboard).
+                           Guidance, not an error: logo-blue info toast; red is for failures. */
+                        addToast(cmd.message, 'info');
                         return;
                     default:
-                        addToast(cmd.message || ('Did not understand: “' + transcript + '”'), 'error');
+                        /* unknown / clarifying / not-found: guidance, not an error */
+                        addToast(cmd.message || ('Did not understand: “' + transcript + '”'), 'info');
+                }
+                } catch (e) {
+                    try { console.error('[Daily voice] command failed:', e); } catch (err) { }
+                    try { addToast('Voice command failed — please try again.', 'error'); } catch (err) { }
                 }
             }
             useEffect(() => { voiceExecRef.current = executeVoiceCommand; });
 
-            useEffect(() => () => { voiceWantRef.current = false; try { voiceRecRef.current?.abort(); } catch (e) { } }, []);
+            useEffect(() => () => { voiceWantRef.current = false; clearTimeout(voiceRestartRef.current); try { voiceRecRef.current?.abort(); } catch (e) { } }, []);
 
             /* Ask for the microphone ONCE, then keep it: once the browser
                grant exists (or we remember an earlier grant in localStorage)
@@ -21582,6 +22209,21 @@
                         try { already = localStorage.getItem(VOICE_MIC_FLAG) === '1'; } catch (e) { }
                         if (already) return true;
                     }
+                    if (location.protocol === 'file:') {
+                        /* Browsers cannot persist mic permission for file:// pages: the
+                           prompt returns on every tap at recognition start no matter
+                           what any website does. Skip our own pre-prompt (so only ONE
+                           prompt appears) and explain once how to make it permanent:
+                           serve Daily over http://localhost or install the app — there
+                           the grant is remembered and never asks again. */
+                        let hinted = false;
+                        try { hinted = localStorage.getItem('daily_voice_file_hint') === '1'; } catch (e) { }
+                        if (!hinted) {
+                            try { localStorage.setItem('daily_voice_file_hint', '1'); } catch (e) { }
+                            try { addToast('Tip: Chrome cannot save microphone permission for local files, so it asks every time. Open Daily via http://localhost (or install the app) and it will ask only once.', 'info'); } catch (e) { }
+                        }
+                        return true;
+                    }
                     if (!navigator.mediaDevices?.getUserMedia) return true; /* let SpeechRecognition prompt itself */
                     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
                     stream.getTracks().forEach(t => t.stop());
@@ -21590,6 +22232,149 @@
                 } catch (e) {
                     forget();
                     return false;
+                }
+            }
+
+            /* One listening session = one SpeechRecognition instance.
+               Chrome ends the session after a result or a pause even with
+               continuous=true, and re-start()ing the SAME instance often
+               wedges (accepted, but no further results ever fire) — so each
+               restart creates a FRESH instance after a short backed-off
+               delay. Listening therefore stays on across as many commands
+               as the user gives, until they tap stop or say "stop listening". */
+            /* Chrome finalises a mid-sentence pause ("move Buy milk to") as a
+               complete result. Such fragments (trailing preposition/article,
+               or a lone verb) are held briefly and merged with the next final
+               instead of executing a half-heard command. */
+            function voiceLooksIncomplete(text) {
+                const VC = window.DailyVoiceCommands;
+                const words = (VC ? VC.normalize(text) : String(text || '').toLowerCase()).split(' ').filter(Boolean);
+                if (!words.length) return false;
+                const last = words[words.length - 1];
+                if (['to', 'in', 'into', 'a', 'an', 'the', 'for', 'of'].indexOf(last) !== -1) return true;
+                if (words.length === 1 && ['move', 'open', 'create', 'add', 'search', 'show'].indexOf(last) !== -1) return true;
+                return false;
+            }
+
+            function flushPendingVoice() {
+                const pending = voicePendingRef.current;
+                if (!pending) return;
+                voicePendingRef.current = null;
+                clearTimeout(pending.timer);
+                setVoiceText(pending.text);
+                voiceExecRef.current?.(pending.text, pending.alts);
+            }
+
+            function startVoiceSession() {
+                if (!voiceWantRef.current) return;
+                const VC = window.DailyVoiceCommands;
+                const Ctor = VC && VC.speechConstructor();
+                if (!Ctor) { stopVoice(); return; }
+                const scheduleRestart = delay => {
+                    clearTimeout(voiceRestartRef.current);
+                    voiceRestartRef.current = setTimeout(() => { if (voiceWantRef.current) startVoiceSession(); }, delay);
+                };
+                let rec;
+                try { rec = new Ctor(); }
+                catch (e) {
+                    /* constructor itself failed (blocked browser, wedged API):
+                       never throw out of here — retry fresh with backoff */
+                    const delay = Math.min(3000, voiceBackoffRef.current * 2);
+                    voiceBackoffRef.current = delay;
+                    scheduleRestart(delay);
+                    return;
+                }
+                rec.lang = navigator.language || 'en-US';
+                rec.continuous = true;
+                rec.interimResults = true;
+                rec.maxAlternatives = 3; /* alternatives let us pick a parseable hearing over the first guess */
+                rec.onresult = event => {
+                    try {
+                        voiceBackoffRef.current = 250; /* session is alive: reset restart delay */
+                        let interim = '';
+                        for (let i = event.resultIndex; i < event.results.length; i++) {
+                            const r = event.results[i];
+                            if (!r || !r[0]) continue;
+                            if (!r.isFinal) { interim += r[0].transcript; continue; }
+                            /* execute each final result separately (never concatenated) */
+                            const alts = [];
+                            for (let j = 0; j < r.length; j++) {
+                                const t = r[j] && r[j].transcript;
+                                if (t && t.trim()) alts.push(t.trim());
+                            }
+                            if (!alts.length) continue;
+                            /* Chrome sometimes delivers the same final twice: skip exact
+                               repeats within 1.5s so "create card X" never duplicates */
+                            const nowTs = Date.now();
+                            const lastCmd = voiceLastCmdRef.current;
+                            const dedupeKey = alts[0].toLowerCase();
+                            if (lastCmd && lastCmd.text === dedupeKey && nowTs - lastCmd.at < 1500) continue;
+                            voiceLastCmdRef.current = { text: dedupeKey, at: nowTs };
+                            /* merge a held half-command with this continuation */
+                            let runText = alts[0];
+                            let runAlts = alts.slice(1);
+                            if (voicePendingRef.current) {
+                                const pending = voicePendingRef.current;
+                                voicePendingRef.current = null;
+                                clearTimeout(pending.timer);
+                                runText = pending.text + ' ' + runText;
+                                runAlts = [];
+                            }
+                            setVoiceText(runText);
+                            if (voiceLooksIncomplete(runText)) {
+                                voicePendingRef.current = {
+                                    text: runText, alts: runAlts,
+                                    timer: setTimeout(flushPendingVoice, 1600)
+                                };
+                                continue;
+                            }
+                            voiceExecRef.current?.(runText, runAlts);
+                        }
+                        if (interim.trim()) setVoiceText(interim.trim());
+                    } catch (e) {
+                        try { console.error('[Daily voice] result handling failed:', e); } catch (err) { }
+                        try { addToast('Voice recognition had a problem — still listening, please try again.', 'error'); } catch (err) { }
+                    }
+                };
+                rec.onerror = event => {
+                    try {
+                        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+                            stopVoice();
+                            try { localStorage.removeItem(VOICE_MIC_FLAG); } catch (e) { } /* grant was revoked: forget ours too */
+                            addToast('Microphone blocked — allow microphone permission for this site (address bar mic icon → Allow), then tap the mic again. Once allowed it is remembered.', 'error');
+                        } else if (event.error === 'network') {
+                            /* transient hiccup of Chrome's free service: keep listening,
+                               onend restarts with backoff; warn only once per session */
+                            if (!voiceNetToastRef.current) {
+                                voiceNetToastRef.current = true;
+                                addToast('Connection hiccup — voice recognition needs internet (free Google speech service). Still listening, will retry…', 'error');
+                            }
+                        } else if (event.error === 'audio-capture') {
+                            stopVoice();
+                            addToast('No microphone found on this device.', 'error');
+                        }
+                        /* 'no-speech' / 'aborted': onend restarts while still wanted */
+                    } catch (e) {
+                        try { console.error('[Daily voice] error handling failed:', e); } catch (err) { }
+                    }
+                };
+                rec.onend = () => {
+                    try {
+                        if (voiceRecRef.current === rec) voiceRecRef.current = null;
+                        if (!voiceWantRef.current) { setVoiceListening(false); return; }
+                        const delay = voiceBackoffRef.current;
+                        voiceBackoffRef.current = Math.min(3000, voiceBackoffRef.current * 2);
+                        scheduleRestart(delay);
+                    } catch (e) {
+                        try { console.error('[Daily voice] restart scheduling failed:', e); } catch (err) { }
+                    }
+                };
+                voiceRecRef.current = rec;
+                try { rec.start(); }
+                catch (e) {
+                    /* wedged instance: drop it and retry with a fresh one shortly */
+                    if (voiceRecRef.current === rec) voiceRecRef.current = null;
+                    scheduleRestart(300);
                 }
             }
 
@@ -21603,54 +22388,20 @@
                 }
                 voiceWantRef.current = true; /* set before asking: a second tap cancels, double-start is blocked */
                 ensureVoicePermission().then(granted => {
-                if (!voiceWantRef.current) return; /* cancelled while the permission prompt was open */
-                if (!granted) {
+                    if (!voiceWantRef.current) return; /* cancelled while the permission prompt was open */
+                    if (!granted) {
+                        stopVoice();
+                        addToast('Microphone permission not given — tap the mic icon in the address bar and choose Allow for this site. Once allowed, it is remembered for this site address.', 'error');
+                        return;
+                    }
+                    voiceBackoffRef.current = 250;
+                    voiceNetToastRef.current = false;
+                    setVoiceListening(true);
+                    setVoiceText('');
+                    startVoiceSession();
+                }).catch(() => {
                     stopVoice();
-                    addToast('Microphone permission not given — tap the mic icon in the address bar and choose Allow for this site. Once allowed, it is remembered for this site address.', 'error');
-                    return;
-                }
-                const rec = new Ctor();
-                rec.lang = navigator.language || 'en-US';
-                rec.continuous = true;
-                rec.interimResults = true;
-                rec.maxAlternatives = 1;
-                rec.onresult = event => {
-                    let interim = '', finalText = '';
-                    for (let i = event.resultIndex; i < event.results.length; i++) {
-                        const r = event.results[i];
-                        if (!r || !r[0]) continue;
-                        if (r.isFinal) finalText += r[0].transcript;
-                        else interim += r[0].transcript;
-                    }
-                    if (interim.trim()) setVoiceText(interim.trim());
-                    if (finalText.trim()) {
-                        setVoiceText(finalText.trim());
-                        voiceExecRef.current?.(finalText.trim());
-                    }
-                };
-                rec.onerror = event => {
-                    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-                        stopVoice();
-                        try { localStorage.removeItem(VOICE_MIC_FLAG); } catch (e) { } /* grant was revoked: forget ours too */
-                        addToast('Microphone blocked — allow microphone permission for this site (address bar mic icon → Allow), then tap the mic again. Once allowed it is remembered.', 'error');
-                    } else if (event.error === 'network') {
-                        stopVoice();
-                        addToast('Chrome voice recognition needs internet (free Google speech service). You are offline.', 'error');
-                    } else if (event.error === 'audio-capture') {
-                        stopVoice();
-                        addToast('No microphone found on this device.', 'error');
-                    }
-                    /* 'no-speech' / 'aborted': onend restarts while still wanted */
-                };
-                rec.onend = () => {
-                    if (!voiceWantRef.current) { setVoiceListening(false); return; }
-                    try { rec.start(); } catch (e) { /* already running */ }
-                };
-                voiceRecRef.current = rec;
-                setVoiceListening(true);
-                setVoiceText('');
-                try { rec.start(); }
-                catch (e) { stopVoice(); }
+                    try { addToast('Voice could not start — please tap the mic again.', 'error'); } catch (e) { }
                 });
             }
 
@@ -21741,7 +22492,7 @@
                 effects: showEffects, assets: showAssets, designsystem: showDesignSystem, files: showFileSharing,
                 diagrams: showKroki, json: showJson, xml: showXml, yaml: showYaml,
                 regex: showRegex, sql: showSql, api: showApi, encoding: showEncoding, fakedata: showFakeData, devtoolkit: showDevToolkit, team: showTeamPanelState,
-                case: showCase, calendar: showCalendar,
+                case: showCase, calendar: showCalendar, 'hr-survey': showHrSurvey, 'hr-poll': showHrPoll,
             };
             const featureViewSetters = {
                 scratch: setShowEditor, drawing: setShowDraw, ai: setShowAi, ocr: setShowOcr,
@@ -21750,7 +22501,7 @@
                 effects: setShowEffects, assets: setShowAssets, designsystem: setShowDesignSystem, files: setShowFileSharing,
                 diagrams: setShowKroki, json: setShowJson, xml: setShowXml, yaml: setShowYaml,
                 regex: setShowRegex, sql: setShowSql, api: setShowApi, encoding: setShowEncoding, fakedata: setShowFakeData, devtoolkit: setShowDevToolkit, team: setShowTeamPanelState,
-                case: setShowCase, calendar: setShowCalendar,
+                case: setShowCase, calendar: setShowCalendar, 'hr-survey': setShowHrSurvey, 'hr-poll': setShowHrPoll,
             };
             const activeFeatureView = Object.keys(featureViewFlags).find(id => featureViewFlags[id]) || null;
             const activeView = activeFeatureView || baseView;
@@ -21818,6 +22569,8 @@
                 { icon: 'ArrowLeftRight', label: 'YAML ↔ JSON', action: () => setShowYaml(true) },
                 { icon: 'Regex', label: 'Regex Tester', action: () => setShowRegex(true) },
                 { icon: 'CaseSensitive', label: 'Case & String Utilities', action: () => setShowCase(true) },
+                { icon: 'ClipboardList', label: 'HR Survey Builder', action: () => runFeature('hr-survey') },
+                { icon: 'PieChart', label: 'Anonymous Polls', action: () => runFeature('hr-poll') },
                 { icon: 'Database', label: 'SQL Formatter', action: () => setShowSql(true) },
                 { icon: 'Send', label: 'API Request Tester', action: () => setShowApi(true) },
                 { icon: 'Dices', label: 'Fake Test Data Generator', action: () => setShowFakeData(true) },
@@ -22173,6 +22926,8 @@
                     {(showEffects || mountedViews.has('effects')) && <div className={'feature-view-host' + (activeFeatureView === 'effects' ? '' : ' is-hidden')}><window.DailyEffectsTools.VisualEffects Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('effects', setShowEffects)} /></div>}
                     {(showAssets || mountedViews.has('assets')) && <div className={'feature-view-host' + (activeFeatureView === 'assets' ? '' : ' is-hidden')}><window.DailyAssetsTools.AssetsTools Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('assets', setShowAssets)} /></div>}
                     {(showDesignSystem || mountedViews.has('designsystem')) && <div className={'feature-view-host' + (activeFeatureView === 'designsystem' ? '' : ' is-hidden')}><window.DailyDesignSystem.DesignSystemStudio Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('designsystem', setShowDesignSystem)} addToast={addToast} /></div>}
+                    {(showHrSurvey || mountedViews.has('hr-survey')) && <div className={'feature-view-host' + (activeFeatureView === 'hr-survey' ? '' : ' is-hidden')}><window.DailyHrTools.HrSurveys Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('hr-survey', setShowHrSurvey)} addToast={addToast} /></div>}
+                    {(showHrPoll || mountedViews.has('hr-poll')) && <div className={'feature-view-host' + (activeFeatureView === 'hr-poll' ? '' : ' is-hidden')}><window.DailyHrTools.HrPolls Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('hr-poll', setShowHrPoll)} addToast={addToast} /></div>}
                     {(showFileSharing || mountedViews.has('files')) && <div className={'feature-view-host' + (activeFeatureView === 'files' ? '' : ' is-hidden')}><window.DailyFileSharing Panel={FloatingPanel} serverUrl={serverUrl} onClose={() => unmountFeatureView('files', setShowFileSharing)} /></div>}
                     </main>
                     {!activeFeatureView && baseView === 'board' && <button className="fab" data-tour="fab" onClick={() => runFeature('card')} title="New card (N)" aria-label="New card (N)">
@@ -22196,7 +22951,7 @@
                         onClose={() => setQuickMove(null)} onMove={onQuickMove} />}
                     {holdMove && <HoldMoveRadial key={holdMove.id} card={holdMove.card} cols={visibleCols}
                         sourceCol={holdMove.fromCol} anchor={holdMove.rect} active={holdMove.active}
-                        onPick={toCol => pickHoldTarget(toCol)} />}
+                        onPick={toCol => pickHoldTarget(toCol)} onDismiss={() => closeHoldMove()} />}
                     {showShortcuts && <ShortcutsPanel onClose={() => setShowShortcuts(false)} onAction={id => {
                         closeFeaturePanels(); runFeature(id);
                     }} />}

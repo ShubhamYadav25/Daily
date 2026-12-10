@@ -265,7 +265,7 @@ function harness(overrides = {}) {
         showPdf: false, showImage: false,
         showJson: false, showCalendar: false, showOcr: false, showDiff: false,
         showXml: false, showYaml: false, showRegex: false, showSql: false, showApi: false,
-        showCase: false, showFileSharing: false, showEncoding: false, showFakeData: false, showDevToolkit: false, showTeamPanelState: false, showCommandPalette: false, baseView: 'board', showColor: false, showTypography: false, showLayout: false, showEffects: false, showAssets: false, showDesignSystem: false,
+        showCase: false, showFileSharing: false, showEncoding: false, showFakeData: false, showDevToolkit: false, showTeamPanelState: false, showCommandPalette: false, baseView: 'board', showColor: false, showTypography: false, showLayout: false, showEffects: false, showAssets: false, showDesignSystem: false, showHrSurvey: false, showHrPoll: false,
         openFeatureCategory: null, mobileFeatureMenuOpen: false,
         showSyncModal: false, showConflicts: false,
         commitRef: { current: null },
@@ -326,7 +326,7 @@ test('letter shortcuts are case-insensitive and cover every registered feature',
 test('typing, modal editing, tour, composition, repeats and browser shortcuts do not launch features', () => {
     for (const overrides of [{ showTour: true }, { openCard: {} }, { quickMove: {} }, { showEditor: true },
         { showCalendar: true }, { showDraw: true }, { showSyncModal: true }, { showShortcuts: true },
-        { showPdf: true }, { showImage: true }, { showFakeData: true }, { showDevToolkit: true }, { showColor: true }, { showTypography: true }, { showLayout: true }, { showEffects: true }, { showAssets: true }, { showDesignSystem: true }]) {
+        { showPdf: true }, { showImage: true }, { showFakeData: true }, { showDevToolkit: true }, { showColor: true }, { showTypography: true }, { showLayout: true }, { showEffects: true }, { showAssets: true }, { showDesignSystem: true }, { showHrSurvey: true }, { showHrPoll: true }]) {
         const h = harness(overrides);
         h.press('n');
         assert.deepEqual(h.calls, []);
@@ -919,12 +919,13 @@ test('feature launcher categorizes every registered feature in a scrollable drop
     const categorized = context.categories.flatMap(group => group.ids);
     assert.equal(new Set(categorized).size, categorized.length);
     assert.deepEqual([...categorized].sort(), [...context.featureIds].sort());
-    assert.equal(JSON.stringify(context.categories.map(group => group.label)), JSON.stringify(['Project Management', 'Developer', 'Team', 'Design', 'Tool']));
+    assert.equal(JSON.stringify(context.categories.map(group => group.label)), JSON.stringify(['Project Management', 'Developer', 'Team', 'Design', 'Tool', 'HR']));
     assert.equal(JSON.stringify(context.categories[0].ids), JSON.stringify(['card', 'column', 'search']));
     assert.equal(JSON.stringify(context.categories[1].ids), JSON.stringify(['diff', 'base64', 'ocr', 'diagrams', 'files', 'json', 'xml', 'yaml', 'regex', 'case', 'sql', 'api', 'encoding', 'fakedata', 'devtoolkit']));
     assert.equal(JSON.stringify(context.categories[2].ids), JSON.stringify(['collaborate', 'team', 'drawing', 'ai', 'calendar', 'sync']));
     assert.equal(JSON.stringify(context.categories[3].ids), JSON.stringify(['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem']));
     assert.equal(JSON.stringify(context.categories[4].ids), JSON.stringify(['scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts']));
+    assert.equal(JSON.stringify(context.categories[5].ids), JSON.stringify(['hr-survey', 'hr-poll']));
     assert.ok(source.includes('className="feature-launcher"'));
     assert.ok(source.includes('className="feature-launcher-scroll"'));
     assert.ok(source.includes('overflow-y: auto'));
@@ -1168,4 +1169,53 @@ test('scratch pad has find replace, slash commands, outline and tab powers', () 
     assert.ok(source.includes('diffLines'));
     assert.ok(source.includes('overflow-wrap: anywhere'));
     assert.ok(source.includes('title={colData.label}'));
+});
+
+function calCsvHarness() {
+    const context = { console };
+    vm.createContext(context);
+    const start = source.indexOf('function parseCsvLine');
+    assert.ok(start > -1);
+    vm.runInContext(source.slice(start, source.indexOf('function loadEvents', start)), context);
+    return context;
+}
+
+test('calendar CSV import parses dd/mm/yyyy,event,whom into whom+event titles', () => {
+    const h = calCsvHarness();
+    const one = h.parseCalendarCsv('25/12/2026, carnival, rahul');
+    assert.equal(JSON.stringify(one.rows), JSON.stringify([{ date: '2026-12-25', title: 'Rahul carnival', whom: 'rahul', eventName: 'carnival' }]));
+    assert.equal(one.invalid, 0);
+    const mixed = h.parseCalendarCsv('date,event,whom\r\n01/01/2027, new year, shubham\n26/12/2026, "Dinner, party", rahul\n31/02/2026, bad, x\n25/12/2026');
+    assert.equal(mixed.rows.length, 2);
+    assert.equal(mixed.rows[0].title, 'Shubham new year');
+    assert.equal(mixed.rows[1].date, '2026-12-26');
+    assert.equal(mixed.rows[1].title, 'Rahul Dinner, party');
+    assert.equal(mixed.invalid, 2);
+    const twoCol = h.parseCalendarCsv('05/06/2027, founders day');
+    assert.equal(twoCol.rows[0].title, 'founders day');
+});
+
+test('calendar CSV merge adds new events and skips duplicates', () => {
+    const h = calCsvHarness();
+    let n = 0;
+    const merged = h.mergeCalendarCsvRows(
+        [{ id: 'old', title: 'Rahul carnival', date: '2026-12-25' }],
+        h.parseCalendarCsv('25/12/2026, carnival, rahul\n01/01/2027, new year, shubham').rows,
+        () => 'id' + (++n)
+    );
+    assert.equal(merged.added.length, 1);
+    assert.equal(merged.duplicates, 1);
+    assert.equal(merged.events.length, 2);
+    assert.equal(merged.added[0].id, 'id1');
+    assert.equal(merged.added[0].title, 'Shubham new year');
+    assert.equal(merged.added[0].notes, 'Imported from CSV');
+    assert.equal(merged.added[0].repeat, 'none');
+});
+
+test('calendar exposes a collapsed CSV import that keeps the saved CSV', () => {
+    assert.ok(source.includes('daily_calendar_csv_v1'));
+    assert.ok(source.includes('daily_calendar_csv_expanded'));
+    assert.ok(source.includes('parseCalendarCsv'));
+    assert.ok(source.includes('aria-label="Import events"'));
+    assert.ok(!source.includes('>Mini calendar<'), 'mini calendar removed from the events screen sidebar');
 });

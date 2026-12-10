@@ -78,7 +78,9 @@ const FEATURES = [
     { id: 'install', label: 'Install App' },
     { id: 'tools', label: 'Tools menu' },
     { id: 'tour', label: 'Replay Tour' },
-    { id: 'shortcuts', label: 'Shortcuts' }
+    { id: 'shortcuts', label: 'Shortcuts' },
+    { id: 'hr-survey', label: 'HR Survey Builder' },
+    { id: 'hr-poll', label: 'Anonymous Polls' }
 ];
 
 function parse(text, extra) {
@@ -122,6 +124,7 @@ test('ambiguous card names are not guessed', () => {
     assert.equal(r.type, 'ambiguous');
     assert.equal(r.matches.length, 2);
     assert.equal(r.toCol, 'DONE');
+    assert.match(r.message, /\(Todo\)/); // column shown so identical titles can be told apart
 });
 
 test('unknown card / unknown column are reported, not executed', () => {
@@ -263,6 +266,8 @@ test('loose spoken names and typos still open the right tool', () => {
     assert.equal(parse('show the developer toolkit').feature, 'devtoolkit');
     assert.equal(parse('launch image editor').feature, 'image');
     assert.equal(parse('json formatter').feature, 'json');         // bare, no verb
+    assert.equal(parse('open survey builder').feature, 'hr-survey');
+    assert.equal(parse('open anonymous poll').feature, 'hr-poll');
 });
 
 test('bare generic tool words ask which tool instead of guessing', () => {
@@ -294,6 +299,12 @@ test('gibberish is unknown with helpful examples, empty stays empty', () => {
     assert.match(r.message, /JSON formatter/);
     assert.equal(parse('   ').type, 'empty');
     assert.equal(parse('').type, 'empty');
+});
+
+test('spoken filler prefixes are ignored', () => {
+    assert.equal(parse('okay move Buy milk to Done').type, 'move-card');
+    assert.equal(parse('um create card Buy milk').title, 'Buy milk');
+    assert.equal(parse('uh open JSON formatter').feature, 'json');
 });
 
 test('helpers: findColumn alias + fuzzy card matching', () => {
