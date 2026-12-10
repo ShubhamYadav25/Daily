@@ -977,6 +977,139 @@
             flex-shrink: 0
         }
 
+        /* ── VOICE COMMANDS (free Web Speech API, see voice-commands.js) ──
+           Listening UI is a Google-style pill: animated equalizer wave in
+           the logo blue (--blue), never red — red means error in Daily. */
+        .voice-btn.active {
+            background: var(--blue-dim);
+            border-color: var(--blue);
+            color: var(--blue);
+            box-shadow: 0 0 12px rgba(79, 142, 247, .35)
+        }
+
+        /* off state looks off: slashed mic (MicOff icon), muted colour */
+        .voice-btn:not(.active) {
+            color: var(--text3)
+        }
+
+        .voice-btn:not(.active):hover {
+            color: var(--text)
+        }
+
+        .voice-pill {
+            position: fixed;
+            left: 50%;
+            transform: translateX(-50%);
+            bottom: calc(18px + var(--safe-bottom));
+            z-index: 900;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            width: min(560px, calc(100vw - 24px));
+            padding: 9px 10px 9px 18px;
+            border-radius: 999px;
+            background: var(--bg2);
+            border: 1px solid var(--border2);
+            box-shadow:
+                0 18px 50px rgba(0, 0, 0, .55),
+                0 0 0 1px rgba(79, 142, 247, .12),
+                0 0 44px rgba(79, 142, 247, .20);
+            animation: voicePillIn .25s cubic-bezier(.21, .9, .35, 1.15) both;
+            pointer-events: auto;
+        }
+
+        @keyframes voicePillIn {
+            from { opacity: 0; transform: translate(-50%, 10px) scale(.97) }
+            to { opacity: 1; transform: translate(-50%, 0) scale(1) }
+        }
+
+        .voice-wave {
+            display: flex;
+            align-items: center;
+            gap: 3px;
+            height: 24px;
+            flex-shrink: 0
+        }
+
+        .voice-wave span {
+            width: 4px;
+            height: 22px;
+            border-radius: 2px;
+            background: var(--blue);
+            transform-origin: center;
+            animation: voiceWave 1.1s ease-in-out infinite
+        }
+
+        .voice-wave span:nth-child(1) { background: var(--blue); animation-delay: 0s }
+        .voice-wave span:nth-child(2) { background: var(--purple); animation-delay: .15s; animation-duration: .95s }
+        .voice-wave span:nth-child(3) { background: #7aa8ff; animation-delay: .3s; animation-duration: 1.25s }
+        .voice-wave span:nth-child(4) { background: var(--purple); animation-delay: .45s; animation-duration: .9s }
+        .voice-wave span:nth-child(5) { background: var(--blue); animation-delay: .6s; animation-duration: 1.05s }
+
+        @keyframes voiceWave {
+            0%, 100% { transform: scaleY(.25) }
+            50% { transform: scaleY(1) }
+        }
+
+        .voice-pill-text {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 1px
+        }
+
+        .voice-pill-title {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text);
+            line-height: 1.25
+        }
+
+        .voice-pill-heard {
+            font-size: 12px;
+            color: var(--text2);
+            font-style: italic;
+            line-height: 1.35;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap
+        }
+
+        .voice-pill-hint {
+            font-size: 11.5px;
+            color: var(--text3);
+            line-height: 1.45;
+            white-space: normal
+        }
+
+        .voice-pill-stop {
+            flex-shrink: 0;
+            border-radius: 999px
+        }
+
+        /* Small screens: pill sits under the header instead of the bottom —
+           bottom-right is taken by the FAB and toasts there. Hint flows
+           without the forced line break so it takes fewer lines. */
+        @media (max-width: 900px) {
+            .voice-pill {
+                top: calc(var(--hdr) + var(--safe-top) + 8px);
+                bottom: auto;
+                border-radius: 24px;
+                padding: 8px 8px 8px 14px;
+                gap: 10px
+            }
+
+            .voice-pill-hint {
+                font-size: 11px;
+                line-height: 1.4
+            }
+
+            .voice-pill-hint br {
+                display: none
+            }
+        }
+
         .sync-dot {
             width: 10px;
             height: 10px;
@@ -4289,9 +4422,14 @@
         .scratch-outline-item:hover { background: var(--bg3); color: var(--text); }
         .scratch-outline-item .sub { display: block; font-size: 11px; color: var(--text3); overflow: hidden; text-overflow: ellipsis; }
         .scratch-outline-empty { padding: 4px 7px; font-size: 12px; color: var(--text3); line-height: 1.5; }
-        .scratch-template-menu { position: absolute; bottom: calc(100% + 6px); right: 0; z-index: 30; min-width: 180px; background: var(--bg2); border: 1px solid var(--border2); border-radius: 10px; box-shadow: var(--shadow); padding: 5px; }
-        .scratch-template-menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 9px; border: none; border-radius: 6px; background: none; color: var(--text2); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+        .scratch-tab-add-wrap { display: flex; gap: 2px; flex-shrink: 0; align-items: flex-end; }
+        .scratch-tab-add.scratch-tab-add-menu { width: 20px; margin-left: 0; padding: 0; }
+        .vertical .scratch-tab-add-wrap { align-self: flex-start; margin-top: auto; }
+        .scratch-template-menu { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; background: var(--bg2); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+        .scratch-template-menu button { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--border2); border-radius: 999px; background: var(--bg3); color: var(--text2); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
         .scratch-template-menu button:hover { background: var(--bg3); color: var(--text); }
+        .vertical .scratch-template-menu { flex-direction: column; flex-wrap: nowrap; align-items: stretch; width: 190px; overflow-y: auto; border-bottom: 0; border-right: 1px solid var(--border); }
+        .vertical .scratch-template-menu button { width: 100%; }
         .md-findbar { position: absolute; top: 8px; right: 8px; z-index: 6; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: calc(100% - 16px); background: var(--bg2); border: 1px solid var(--border2); border-radius: 10px; padding: 6px; box-shadow: var(--shadow); }
         .md-findbar input { background: var(--bg3); border: 1px solid var(--border); border-radius: 7px; color: var(--text); font: inherit; font-size: 12.5px; padding: 6px 8px; width: 150px; max-width: 42vw; outline: none; }
         .md-findbar input:focus { border-color: var(--blue); }
@@ -4348,7 +4486,7 @@
         .md-render pre.with-lang { position: relative; }
         .md-render pre.with-lang::before { content: attr(data-lang); position: absolute; top: 5px; right: 10px; font-size: 10px; font-family: 'DM Mono', monospace; color: var(--text3); text-transform: uppercase; letter-spacing: .07em; pointer-events: none; }
 
-        /* Phase 1: selection toolbar, coach marks, tab filter, version diff */
+        /* Phase 1: selection toolbar, coach marks, version diff */
         .md-sel-toolbar { position: fixed; z-index: 1600; display: flex; align-items: center; gap: 2px; background: var(--bg2); border: 1px solid var(--border2); border-radius: 10px; box-shadow: var(--shadow); padding: 4px; max-width: calc(100vw - 16px); }
         .md-sel-toolbar button { display: inline-flex; align-items: center; gap: 5px; padding: 6px 9px; border: none; border-radius: 7px; background: none; color: var(--text2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
         .md-sel-toolbar button:hover { background: var(--bg3); color: var(--text); }
@@ -4358,9 +4496,6 @@
         .scratch-coach p { font-size: 12.5px; color: var(--text3); line-height: 1.55; margin: 0; flex: 1; min-width: 200px; }
         .scratch-coach button { border: 1px solid var(--border2); background: var(--bg3); color: var(--text2); font: inherit; font-size: 12px; font-weight: 600; border-radius: 8px; padding: 6px 11px; cursor: pointer; }
         .scratch-coach button:hover { color: var(--text); background: var(--bg4); }
-        .scratch-tab-filter { display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-bottom: 1px solid var(--border); background: var(--bg2); color: var(--text3); }
-        .scratch-tab-filter input { flex: 1; min-width: 0; background: var(--bg3); border: 1px solid var(--border); border-radius: 7px; color: var(--text); font: inherit; font-size: 12.5px; padding: 6px 9px; outline: none; }
-        .scratch-tab-filter input:focus { border-color: var(--blue); }
         .scratch-outline-item .to-board { margin-left: 6px; font-size: 10.5px; font-weight: 700; color: var(--blue); background: var(--blue-dim); border-radius: 4px; padding: 1px 6px; vertical-align: 1px; }
         .scratch-history-item pre.diff { margin: 8px 0 0; font-size: 11px; line-height: 1.55; font-family: 'DM Mono', monospace; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; overflow: auto; max-height: 220px; white-space: pre-wrap; word-break: break-word; }
         .scratch-history-item .diff-add { color: var(--green); }
@@ -5565,6 +5700,7 @@
         <div class="boot-sub">Preparing offline cache</div>
     </div>
     <script src="./sync-engine.js"></script>
+    <script src="./voice-commands.js?v=2"></script>
     <link rel="stylesheet" href="./pdf-editor.css" />
     <script src="./pdf-editor.js"></script>
     <link rel="stylesheet" href="./image-editor.css?v=pro4" />
@@ -9116,7 +9252,6 @@
                 setCommentsOpen(true);
                 setHistoryOpen(false);
             }
-            const [tabFilter, setTabFilter] = useState('');
             const [coachDismissed, setCoachDismissed] = useState(() => {
                 try { return localStorage.getItem('daily_scratch_coach') === 'done'; } catch { return true; }
             });
@@ -9217,9 +9352,6 @@
                 ? onTabsChange(current => current.map(item => item.id === tab.id ? { ...item, content: value, updatedAt: Date.now() } : item))
                 : onChange(value);
             const displayTabs = [...allTabs.filter(item => pinnedIds.includes(item.id)), ...allTabs.filter(item => !pinnedIds.includes(item.id))];
-            const filteredDisplayTabs = tabFilter.trim()
-                ? displayTabs.filter(item => (item.label || '').toLowerCase().includes(tabFilter.trim().toLowerCase()))
-                : displayTabs;
             const visibleCoach = !coachDismissed && !selectedContent.trim() && tabs.length < 3;
             const cardLookup = useMemo(() => {
                 const map = new Map();
@@ -9531,13 +9663,6 @@
                                     catch { addToast('Could not read ' + file.name + '.', 'error'); }
                                 }
                             }}>
-                            {!focusMode && tabs.length >= 4 && (
-                                <div className="scratch-tab-filter">
-                                    <Icon name="Search" size={13} />
-                                    <input value={tabFilter} onChange={e => setTabFilter(e.target.value)} placeholder="Filter tabs…" aria-label="Filter Scratch tabs" />
-                                    {tabFilter && <button type="button" aria-label="Clear tab filter" onClick={() => setTabFilter('')} style={{ background: 'none', border: 'none', color: 'var(--text3)', cursor: 'pointer', padding: 2 }}><Icon name="X" size={13} /></button>}
-                                </div>
-                            )}
                             {visibleCoach && (
                                 <div className="scratch-coach" role="note">
                                     <b>✦ New here?</b>
@@ -9546,7 +9671,7 @@
                                 </div>
                             )}
                             {!focusMode && <div ref={tabList} className="scratch-tabs" role="tablist" aria-label="Scratch tabs" aria-orientation={vertical ? 'vertical' : 'horizontal'}>
-                                {filteredDisplayTabs.map((item, index) => (
+                                {displayTabs.map((item, index) => (
                                     <div key={item.id} className={'scratch-tab' + (selectedId === item.id ? ' active' : '') + (pinnedIds.includes(item.id) ? ' pinned' : '')}
                                         draggable={renamingId !== item.id}
                                         onDragStart={e => { dragTabId.current = item.id; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', item.id); } catch { } }}
@@ -9587,20 +9712,24 @@
                                         </>}
                                     </div>
                                 ))}
-                                <div style={{ position: 'relative', flexShrink: 0 }}>
-                                    <button type="button" className="scratch-tab-add" title="New Scratch tab or template" aria-label="New Scratch tab or template" aria-haspopup="menu" aria-expanded={templateMenuOpen}
-                                        onClick={() => setTemplateMenuOpen(v => !v)}>
+                                <div className="scratch-tab-add-wrap">
+                                    <button type="button" className="scratch-tab-add" title="New Scratch tab" aria-label="New Scratch tab"
+                                        onClick={() => addTab('blank')}>
                                         <Icon name="Plus" size={14} />
                                     </button>
-                                    {templateMenuOpen && (
-                                        <div className="scratch-template-menu" role="menu" aria-label="New tab templates">
-                                            {SCRATCH_TEMPLATES.map(tpl => (
-                                                <button type="button" key={tpl.id} role="menuitem" onClick={() => addTab(tpl.id)}>{tpl.label}</button>
-                                            ))}
-                                        </div>
-                                    )}
+                                    <button type="button" className="scratch-tab-add scratch-tab-add-menu" title="New Scratch tab from template" aria-label="New Scratch tab from template" aria-haspopup="menu" aria-expanded={templateMenuOpen}
+                                        onClick={() => setTemplateMenuOpen(v => !v)}>
+                                        <Icon name="ChevronDown" size={12} />
+                                    </button>
                                 </div>
                             </div>}
+                            {!focusMode && templateMenuOpen && (
+                                <div className="scratch-template-menu" role="menu" aria-label="New tab templates">
+                                    {SCRATCH_TEMPLATES.map(tpl => (
+                                        <button type="button" key={tpl.id} role="menuitem" onClick={() => addTab(tpl.id)}>{tpl.label}</button>
+                                    ))}
+                                </div>
+                            )}
                             <div className="scratch-with-outline">
                                 <div id="scratch-tab-panel" role="tabpanel" aria-labelledby={'scratch-tab-' + selectedId}
                                     style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
@@ -11736,7 +11865,8 @@
                 ['Ctrl+M', 'Insert inline math'],
                 ['Ctrl+Shift+M', 'Insert block math'],
                 ['☐ checkbox', 'Click in preview to toggle'],
-                ['Swipe', 'Scroll between columns (mobile)']
+                ['Swipe', 'Scroll between columns (mobile)'],
+                ['🎙 Voice', 'Header mic button — “move <card> to Done”, “create card <title>”, “open JSON formatter”. Free via Chrome/Edge speech recognition']
             ];
             return (
                 <div className="sc-overlay" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
@@ -19531,6 +19661,13 @@
 
             /* ── Guided tour ── */
             const [showTour, setShowTour] = useState(false);
+
+            /* ── Voice commands (free browser Web Speech API; parsing in voice-commands.js) ── */
+            const [voiceListening, setVoiceListening] = useState(false);
+            const [voiceText, setVoiceText] = useState('');
+            const voiceRecRef = useRef(null);
+            const voiceWantRef = useRef(false);
+            const voiceExecRef = useRef(null);
             const [showCommandPalette, setShowCommandPalette] = useState(false);
             const [paletteRecents, setPaletteRecents] = useState(() => {
                 try { const v = JSON.parse(localStorage.getItem('daily_palette_recents') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
@@ -21350,6 +21487,173 @@
                 addToast('Card added', 'success');
             }
 
+            /* ── Voice command execution ──
+               Speech-to-text is the browser's built-in (free) Web Speech
+               API — Chrome/Edge only, no key or server. voice-commands.js
+               turns each final transcript into an intent executed here
+               through the same paths as clicks (runFeature / onAddCard /
+               onMoveCard), so edit guards, sync and toasts all apply. */
+            function stopVoice() {
+                voiceWantRef.current = false;
+                setVoiceListening(false);
+                try { voiceRecRef.current?.abort(); } catch (e) { }
+                voiceRecRef.current = null;
+            }
+
+            function executeVoiceCommand(transcript) {
+                const VC = window.DailyVoiceCommands;
+                if (!VC || !String(transcript || '').trim()) return;
+                if (['preparing', 'applying'].includes(commitRef.current?.phase)) {
+                    addToast('Wait for the final commit before using voice commands.', 'error');
+                    return;
+                }
+                const cmd = VC.parseVoiceCommand(transcript, {
+                    cols: colsRef.current, cards: cardsRef.current, features: APP_FEATURES,
+                    openCard: openCardRef.current, openCardCol: openCardRef.current ? (Object.keys(cardsRef.current).find(k => (cardsRef.current[k] || []).some(x => x.id === openCardRef.current.id)) || '') : ''
+                });
+                switch (cmd.type) {
+                    case 'empty': return;
+                    case 'stop': stopVoice(); return;
+                    case 'close': closeFeaturePanels(); addToast('Closed'); return;
+                    case 'navigate': if (cmd.view === 'home') goHome(); else goBoard(); return;
+                    case 'search':
+                        goBoard(); setSearch(cmd.query); setSearchOpen(true);
+                        setTimeout(() => searchRef.current?.focus(), 80);
+                        return;
+                    case 'open-feature':
+                        closeFeaturePanels(); runFeature(cmd.feature);
+                        addToast(cmd.message || 'Opening ' + (cmd.label || cmd.feature), 'success');
+                        return;
+                    case 'create-card': {
+                        if (!cmd.title) { runFeature('card'); return; }
+                        const allCols = colsRef.current;
+                        const col = (cmd.colId && allCols.find(c => c.id === cmd.colId))
+                            || allCols.find(c => !c.hidden) || allCols[0];
+                        if (!col) { addToast('Create a column before adding a card.', 'error'); setShowAddCol(true); return; }
+                        onAddCard(col.id, { id: uid(), task: cmd.title, priority: 'None', content: '', color: '', createdAt: new Date().toISOString(), expiryDays: null });
+                        return;
+                    }
+                    case 'open-card': {
+                        const card = (cardsRef.current[cmd.colId] || []).find(x => x.id === cmd.cardId);
+                        if (!card) { addToast('That card no longer exists.', 'error'); return; }
+                        rememberLastCard(card, cmd.colId);
+                        setBaseView('board'); setOpenCard(card); setOpenCardCol(cmd.colId);
+                        return;
+                    }
+                    case 'move-card':
+                        if (!cmd.fromCol) { addToast('Could not find that card on the board.', 'error'); return; }
+                        onMoveCard(cmd.cardId, cmd.fromCol, cmd.toCol);
+                        return;
+                    case 'ambiguous':
+                        if (cmd.action === 'open-feature') { addToast(cmd.message, 'error'); return; }
+                        setBaseView('board'); setSearch(cmd.query || ''); setSearchOpen(true);
+                        addToast(cmd.message, 'error');
+                        return;
+                    default:
+                        addToast(cmd.message || ('Did not understand: “' + transcript + '”'), 'error');
+                }
+            }
+            useEffect(() => { voiceExecRef.current = executeVoiceCommand; });
+
+            useEffect(() => () => { voiceWantRef.current = false; try { voiceRecRef.current?.abort(); } catch (e) { } }, []);
+
+            /* Ask for the microphone ONCE, then keep it: once the browser
+               grant exists (or we remember an earlier grant in localStorage)
+               later taps reuse it silently instead of prompting again.
+               Note Chrome stores the grant per site address — opening Daily
+               via a different file path / localhost port looks like a new
+               site to Chrome and legitimately asks once for that address. */
+            const VOICE_MIC_FLAG = 'daily_voice_mic_granted';
+            async function ensureVoicePermission() {
+                const remember = () => { try { localStorage.setItem(VOICE_MIC_FLAG, '1'); } catch (e) { } };
+                const forget = () => { try { localStorage.removeItem(VOICE_MIC_FLAG); } catch (e) { } };
+                try {
+                    let perm = null;
+                    if (navigator.permissions?.query) {
+                        try { perm = await navigator.permissions.query({ name: 'microphone' }); } catch (e) { perm = null; }
+                    }
+                    if (perm) {
+                        perm.onchange = () => { if (perm.state === 'granted') remember(); else forget(); };
+                        if (perm.state === 'granted') { remember(); return true; }
+                        if (perm.state === 'denied') { forget(); return false; }
+                        /* state 'prompt': granted once before on this device?
+                           Reuse the remembered grant, do not ask again. */
+                        let already = false;
+                        try { already = localStorage.getItem(VOICE_MIC_FLAG) === '1'; } catch (e) { }
+                        if (already) return true;
+                    }
+                    if (!navigator.mediaDevices?.getUserMedia) return true; /* let SpeechRecognition prompt itself */
+                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    stream.getTracks().forEach(t => t.stop());
+                    remember();
+                    return true;
+                } catch (e) {
+                    forget();
+                    return false;
+                }
+            }
+
+            function toggleVoice() {
+                if (voiceWantRef.current) { stopVoice(); return; }
+                const VC = window.DailyVoiceCommands;
+                const Ctor = VC && VC.speechConstructor();
+                if (!Ctor) {
+                    addToast('Voice commands need Chrome or Edge — their built-in free speech recognition. Firefox/Safari have no built-in speech-to-text.', 'error');
+                    return;
+                }
+                voiceWantRef.current = true; /* set before asking: a second tap cancels, double-start is blocked */
+                ensureVoicePermission().then(granted => {
+                if (!voiceWantRef.current) return; /* cancelled while the permission prompt was open */
+                if (!granted) {
+                    stopVoice();
+                    addToast('Microphone permission not given — tap the mic icon in the address bar and choose Allow for this site. Once allowed, it is remembered for this site address.', 'error');
+                    return;
+                }
+                const rec = new Ctor();
+                rec.lang = navigator.language || 'en-US';
+                rec.continuous = true;
+                rec.interimResults = true;
+                rec.maxAlternatives = 1;
+                rec.onresult = event => {
+                    let interim = '', finalText = '';
+                    for (let i = event.resultIndex; i < event.results.length; i++) {
+                        const r = event.results[i];
+                        if (!r || !r[0]) continue;
+                        if (r.isFinal) finalText += r[0].transcript;
+                        else interim += r[0].transcript;
+                    }
+                    if (interim.trim()) setVoiceText(interim.trim());
+                    if (finalText.trim()) {
+                        setVoiceText(finalText.trim());
+                        voiceExecRef.current?.(finalText.trim());
+                    }
+                };
+                rec.onerror = event => {
+                    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+                        stopVoice();
+                        try { localStorage.removeItem(VOICE_MIC_FLAG); } catch (e) { } /* grant was revoked: forget ours too */
+                        addToast('Microphone blocked — allow microphone permission for this site (address bar mic icon → Allow), then tap the mic again. Once allowed it is remembered.', 'error');
+                    } else if (event.error === 'network') {
+                        stopVoice();
+                        addToast('Chrome voice recognition needs internet (free Google speech service). You are offline.', 'error');
+                    } else if (event.error === 'audio-capture') {
+                        stopVoice();
+                        addToast('No microphone found on this device.', 'error');
+                    }
+                    /* 'no-speech' / 'aborted': onend restarts while still wanted */
+                };
+                rec.onend = () => {
+                    if (!voiceWantRef.current) { setVoiceListening(false); return; }
+                    try { rec.start(); } catch (e) { /* already running */ }
+                };
+                voiceRecRef.current = rec;
+                setVoiceListening(true);
+                setVoiceText('');
+                try { rec.start(); }
+                catch (e) { stopVoice(); }
+                });
+            }
+
             function exportJSON() {
                 const a = document.createElement('a');
                 a.href = URL.createObjectURL(new Blob([JSON.stringify({ cols, cards, scratch, scratchTabs }, null, 2)], { type: 'application/json' }));
@@ -21594,6 +21898,13 @@
                 </div>
             );
 
+            const renderVoiceButton = () => (
+                <button className={`ibtn voice-btn${voiceListening ? ' active' : ''}`}
+                    onClick={toggleVoice} aria-label={voiceListening ? 'Voice commands on — tap to stop listening' : 'Voice commands off — tap to turn microphone on'} aria-pressed={voiceListening}
+                    title={voiceListening ? 'Listening… tap to stop. Say: “move <card> to Done”, “create card <title>”, “open JSON formatter”' : 'Voice commands off — tap to turn microphone on (free, Chrome/Edge). Then say: “move <card> to Done”, “create card <title>”, “open JSON formatter”'}>
+                    <Icon name={voiceListening ? 'Mic' : 'MicOff'} /></button>
+            );
+
             const renderHiddenControl = () => (
                 <div className="hidden-wrap" style={{ position: 'relative' }}>
                     <button className={`ibtn${showHidden ? ' active' : ''}`} data-tip="Hidden"
@@ -21657,6 +21968,7 @@
                             }} aria-label="Search" title="Search (/)" data-tour="search"><Icon name="Search" /></button>
                         </div>}
                         {activeView === 'board' && renderHiddenControl()}
+                        {renderVoiceButton()}
                         <HeaderTool icon="NotebookPen" label="Scratch Pad" tour="scratch" active={showEditor}
                             onClick={() => setShowEditor(o => !o)} />
                         {renderFeatureCategories()}
@@ -21695,6 +22007,7 @@
                                 !o); if (!searchOpen) setTimeout(() => searchRef.current?.focus(), 80);
                         }}><Icon name="Search" /></button>}
                         {activeView === 'board' && renderHiddenControl()}
+                        {renderVoiceButton()}
                         <HeaderTool icon="Columns3" label="Project Management" tour="board-nav" active={activeView === 'board'}
                             onClick={() => goBoard()} />
                         <HeaderTool icon="NotebookPen" label="Scratch Pad" tour="scratch" active={showEditor}
@@ -21734,6 +22047,16 @@
                             <Icon name="GitMerge" />
                         </button>}
                     </div>
+                    {voiceListening && <div className="voice-pill" role="status" aria-live="polite">
+                        <span className="voice-wave" aria-hidden="true"><span /><span /><span /><span /><span /></span>
+                        <span className="voice-pill-text">
+                            <span className="voice-pill-title">Listening</span>
+                            {voiceText
+                                ? <span className="voice-pill-heard">“{voiceText}”</span>
+                                : <span className="voice-pill-hint">Try: “move Buy milk to Done” · “create card Buy milk”<br />“open card Buy milk” · “open JSON formatter” · “go to board”</span>}
+                        </span>
+                        <button className="ibtn voice-pill-stop" onClick={toggleVoice} aria-label="Stop listening" title="Stop listening"><Icon name="X" size={14} /></button>
+                    </div>}
                     {collaborative && <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8,
                         flexWrap: 'wrap', padding: '8px 14px', background: 'var(--green-dim)', fontSize: 12 }}>
                         <Icon name="Users" size={16} />

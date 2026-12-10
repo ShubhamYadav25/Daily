@@ -1161,7 +1161,9 @@ test('scratch pad has find replace, slash commands, outline and tab powers', () 
     assert.ok(source.includes('font-size: 11.5px; font-weight: 600;'));
     assert.ok(source.includes('smartPastedText'));
     assert.ok(source.includes('historyStoreRef'));
-    assert.ok(source.includes('scratch-tab-filter'));
+    assert.ok(!source.includes('scratch-tab-filter'), 'scratch tab filter search input removed');
+    assert.ok(!source.includes('tabFilter'), 'scratch tab filter state removed');
+    assert.ok(source.includes("onClick={() => addTab('blank')}"), 'scratch + button creates a new tab directly');
     assert.ok(source.includes('Auto snapshot'));
     assert.ok(source.includes('diffLines'));
     assert.ok(source.includes('overflow-wrap: anywhere'));

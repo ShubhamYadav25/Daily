@@ -124,9 +124,9 @@
     "semantic_hash": "5cdff78e466e14c3ca4ee2118b13bbb0"
   },
   "frontend.test.js": {
-    "mtime": 1796842493.4623783,
-    "seen": 1796842502.7497797,
-    "ast_hash": "7a8eae792032f234049122bd29b6a564",
+    "mtime": 1796873599.4786053,
+    "seen": 1796873602.9349754,
+    "ast_hash": "6514445c05ad8129df0d6804d1d96e10",
     "semantic_hash": ""
   },
   "image-editor.css": {
@@ -249,9 +249,9 @@
     "semantic_hash": ""
   },
   "index.html": {
-    "mtime": 1796842510.2590451,
-    "seen": 1796842515.527348,
-    "ast_hash": "d3391c59aaa8d235d6f0caa9ec8798e5",
+    "mtime": 1796878776.3268025,
+    "seen": 1796878784.0096269,
+    "ast_hash": "b9cc9fd15c5a768aa886a04ba2785ef7",
     "semantic_hash": ""
   },
   "daily-icon.png": {
@@ -288,6 +288,18 @@
     "mtime": 1796828781.6171124,
     "seen": 1796828785.3185542,
     "ast_hash": "70c941f4d9fa474009a9a65bed9d4174",
+    "semantic_hash": ""
+  },
+  "voice-commands.js": {
+    "mtime": 1796874447.9800563,
+    "seen": 1796874465.208117,
+    "ast_hash": "51a1fc9e8a45c1f7eff74859e31511b4",
+    "semantic_hash": ""
+  },
+  "voice-commands.test.js": {
+    "mtime": 1796874405.0223687,
+    "seen": 1796874413.1940084,
+    "ast_hash": "f54bb99132dcb414d04073db282e153c",
     "semantic_hash": ""
   },
   "Backend/package-lock.json": {
