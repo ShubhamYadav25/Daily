@@ -29,7 +29,7 @@ function pixelCanvas() {
 const context = { window: {}, Uint8Array, Uint8ClampedArray, DataView, Blob,
     document: { createElement: () => pixelCanvas() } };
 vm.createContext(context);
-vm.runInContext(fs.readFileSync(path.join(__dirname, 'image-editor.js'), 'utf8'), context);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'editors', 'image-editor.js'), 'utf8'), context);
 const tools = context.window.DailyImageTools;
 const plain = value => JSON.parse(JSON.stringify(value));
 
@@ -176,15 +176,15 @@ test('enhancer preserves alpha and does not alter constant images', () => {
 });
 
 test('image tool is wired to menu, header, shortcut, tour and close handling', () => {
-    const source = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
-    for (const expected of ['src="./image-editor.js?v=', 'href="./image-editor.css?v=', "id: 'image', key: 'z'",
+    const source = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    for (const expected of ['src="./src/editors/image-editor.js?v=', 'href="./src/editors/image-editor.css?v=', "id: 'image', key: 'z'",
         'const [showImage, setShowImage]', '|| showImage ||', 'setShowImage(false);',
         'image: () => setShowImage(true)', 'label: \'Image Editor\'', 'label: \'Image Editor\', action:',
         "(showImage || mountedViews.has('image'))", '<window.DailyImageEditor']) assert.ok(source.includes(expected), expected);
 });
 
 test('inline panel keeps canvas children mounted across responsive layouts', () => {
-    const source = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const source = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const start = source.indexOf('function FloatingPanel(');
     const panel = source.slice(start, source.indexOf('\n        function ', start + 1));
     assert.equal((panel.match(/key="content" className="fp-content"/g) || []).length, 1);
@@ -275,7 +275,7 @@ test('matched font properties keep only editable style fields', () => {
 });
 
 test('compact image UI has one command row, explicit steppers and no Apply adjustments', () => {
-    const editor = fs.readFileSync(path.join(__dirname, 'image-editor.js'), 'utf8');
+    const editor = fs.readFileSync(path.join(__dirname, '..', 'src', 'editors', 'image-editor.js'), 'utf8');
     assert.ok(editor.includes("className: 'image-commandbar'"));
     assert.ok(!editor.includes('image-topbar'));
     assert.ok(!editor.includes('Apply adjustments'));
@@ -290,7 +290,7 @@ test('compact image UI has one command row, explicit steppers and no Apply adjus
 });
 
 test('source text editing retains OCR masks and targets across undo snapshots', () => {
-    const editor = fs.readFileSync(path.join(__dirname, 'image-editor.js'), 'utf8');
+    const editor = fs.readFileSync(path.join(__dirname, '..', 'src', 'editors', 'image-editor.js'), 'utf8');
     assert.ok(editor.includes("object.toObject(['replacementMask', 'replacementTarget', 'replacementSlot', 'objectCaching', 'name', 'selectable', 'evented', 'lineData', 'locked', 'lockMovementX', 'lockMovementY', 'hasControls'])"));
     assert.ok(editor.includes('targets: value.targets'));
     assert.ok(editor.includes('value.targets = state.targets || []'));
@@ -327,7 +327,7 @@ test('font style shortcuts match PDF editor and typing does not delete layers', 
 });
 
 test('lossless export cannot silently resample or quantize', () => {
-    const source = fs.readFileSync(path.join(__dirname, 'image-editor.js'), 'utf8');
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'editors', 'image-editor.js'), 'utf8');
     assert.ok(source.includes('window.UPNG.encode([pixels.buffer], canvas.width, canvas.height, 0)'));
     assert.ok(source.includes('channel === pixels[index]'));
     assert.ok(source.includes('decoded.length !== pixels.length'));
@@ -478,7 +478,7 @@ test('stickers are self-contained SVG with the chosen fill color', () => {
 });
 
 test('creative tool tab exposes retro effects, frames, grids, splitter and meme text', () => {
-    const source = fs.readFileSync(path.join(__dirname, 'image-editor.js'), 'utf8');
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'editors', 'image-editor.js'), 'utf8');
     for (const expected of ["tab === 'effects'", "tab === 'layout'", 'Add film grain', 'Add date stamp',
         'Chromatic aberration', 'Add dust & scratches', 'Halftone', 'Pixelate', 'Polaroid frame',
         'Film strip', 'Phone frame', 'Photobooth strip', 'Create template collage', 'Split into equal slices',
@@ -562,7 +562,7 @@ test('preset links round-trip and artboard / safe-zone data is available', () =>
 });
 
 test('pro design and creator tabs expose the new tools', () => {
-    const source = fs.readFileSync(path.join(__dirname, 'image-editor.js'), 'utf8');
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'editors', 'image-editor.js'), 'utf8');
     for (const expected of ["tab === 'design'", "tab === 'layers'", "tab === 'creator'",
         'Curved text', 'Clip to top layer', 'Clear effects', 'Gradient',
         'Highlight word in selection', 'Palette from image', 'Add vertical guide', 'Save current font',
@@ -575,7 +575,7 @@ test('pro design and creator tabs expose the new tools', () => {
 });
 
 test('option controls auto-apply and keep undo as a single step', () => {
-    const source = fs.readFileSync(path.join(__dirname, 'image-editor.js'), 'utf8');
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'editors', 'image-editor.js'), 'utf8');
     assert.ok(!/button\('Apply /.test(source), 'no Apply buttons remain');
     for (const expected of [
         'const autoApply = action =>', 'const settingsRef = useRef(settings)',
@@ -588,7 +588,7 @@ test('option controls auto-apply and keep undo as a single step', () => {
 });
 
 test('OCR font workflow asks for confirmation before altering uncertain source text', () => {
-    const source = fs.readFileSync(path.join(__dirname, 'image-editor.js'), 'utf8');
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'editors', 'image-editor.js'), 'utf8');
     assert.ok(source.includes('await loadOpenFonts()'));
     assert.ok(source.includes('if (!reliableFontMatch(matched, statement))'));
     assert.ok(source.includes('Confirm font & edit'));

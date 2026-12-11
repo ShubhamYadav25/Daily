@@ -2,7 +2,7 @@ const WebSocket = require('ws');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { mergeRecords, validRecords, recordsEqual, createEngine } = require('../sync-engine');
+const { mergeRecords, validRecords, recordsEqual, createEngine } = require('../src/core/sync-engine');
 const { diffChars } = require('diff');
 const { randomUUID } = require('crypto');
 const { createFileSharing, iceConfiguration } = require('./file-sharing');
@@ -124,19 +124,24 @@ function createSyncServer() {
             response.end(JSON.stringify(iceConfiguration()));
             return;
         }
-        const assets = { '/': 'index.html', '/index.html': 'index.html', '/sync-engine.js': 'sync-engine.js',
-            '/pdf-editor.js': 'pdf-editor.js', '/pdf-editor.css': 'pdf-editor.css', '/pdf-unlock-worker.js': 'pdf-unlock-worker.js',
-            '/image-editor.js': 'image-editor.js', '/image-editor.css': 'image-editor.css',
-            '/color-tools.js': 'color-tools.js', '/color-tools.css': 'color-tools.css',
-            '/typography-tools.js': 'typography-tools.js', '/typography-tools.css': 'typography-tools.css',
-            '/layout-tools.js': 'layout-tools.js', '/layout-tools.css': 'layout-tools.css',
-            '/effects-tools.js': 'effects-tools.js', '/effects-tools.css': 'effects-tools.css',
-            '/assets-tools.js': 'assets-tools.js', '/assets-tools.css': 'assets-tools.css',
-            '/design-system.js': 'design-system.js', '/design-system.css': 'design-system.css',
-            '/file-sharing.html': 'file-sharing.html', '/file-sharing.js': 'file-sharing.js',
-            '/file-sharing-worker.js': 'file-sharing-worker.js', '/file-sharing.css': 'file-sharing.css',
-            '/invite-qr.js': 'invite-qr.js', '/invite-qr.css': 'invite-qr.css', '/vendor/qrcode.js': 'vendor/qrcode.js',
-            '/daily-icon.png': 'daily-icon.png' };
+        const assets = { '/': 'index.html', '/index.html': 'index.html',
+            '/src/core/sync-engine.js': 'src/core/sync-engine.js', '/src/core/code-highlight.js': 'src/core/code-highlight.js',
+            '/src/core/voice-commands.js': 'src/core/voice-commands.js',
+            '/src/editors/pdf-editor.js': 'src/editors/pdf-editor.js', '/src/editors/pdf-editor.css': 'src/editors/pdf-editor.css',
+            '/src/editors/pdf-unlock-worker.js': 'src/editors/pdf-unlock-worker.js',
+            '/src/editors/image-editor.js': 'src/editors/image-editor.js', '/src/editors/image-editor.css': 'src/editors/image-editor.css',
+            '/src/tools/developer-tools.js': 'src/tools/developer-tools.js', '/src/tools/case-string-utilities.js': 'src/tools/case-string-utilities.js',
+            '/src/tools/hr-tools.js': 'src/tools/hr-tools.js',
+            '/src/tools/color-tools.js': 'src/tools/color-tools.js', '/src/tools/color-tools.css': 'src/tools/color-tools.css',
+            '/src/tools/typography-tools.js': 'src/tools/typography-tools.js', '/src/tools/typography-tools.css': 'src/tools/typography-tools.css',
+            '/src/tools/layout-tools.js': 'src/tools/layout-tools.js', '/src/tools/layout-tools.css': 'src/tools/layout-tools.css',
+            '/src/tools/effects-tools.js': 'src/tools/effects-tools.js', '/src/tools/effects-tools.css': 'src/tools/effects-tools.css',
+            '/src/tools/assets-tools.js': 'src/tools/assets-tools.js', '/src/tools/assets-tools.css': 'src/tools/assets-tools.css',
+            '/src/tools/design-system.js': 'src/tools/design-system.js', '/src/tools/design-system.css': 'src/tools/design-system.css',
+            '/src/tools/file-sharing.html': 'src/tools/file-sharing.html', '/src/tools/file-sharing.js': 'src/tools/file-sharing.js',
+            '/src/tools/file-sharing-worker.js': 'src/tools/file-sharing-worker.js', '/src/tools/file-sharing.css': 'src/tools/file-sharing.css',
+            '/src/tools/invite-qr.js': 'src/tools/invite-qr.js', '/src/tools/invite-qr.css': 'src/tools/invite-qr.css',
+            '/vendor/qrcode.js': 'vendor/qrcode.js', '/daily-icon.png': 'daily-icon.png' };
         if (assets[pathname] && request.method === 'GET') {
             const type = pathname.endsWith('.js') ? 'text/javascript' : pathname.endsWith('.css') ? 'text/css' : pathname.endsWith('.png') ? 'image/png' : 'text/html';
             fs.readFile(path.join(__dirname, '..', assets[pathname]), (error, data) => {

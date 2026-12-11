@@ -32,7 +32,7 @@
         (function () {
             'use strict';
 
-            var CACHE_NAME = 'daily-offline-v10';
+            var CACHE_NAME = 'daily-offline-v11';
             var INLINE_MAX = 400 * 1024;   // skip inlining single files above this
 
             var STYLES = [
@@ -5943,34 +5943,34 @@
         <div class="boot-msg">Loading Daily…</div>
         <div class="boot-sub">Preparing offline cache</div>
     </div>
-    <script src="./code-highlight.js"></script>
-    <script src="./sync-engine.js"></script>
-    <script src="./voice-commands.js?v=3"></script>
-    <link rel="stylesheet" href="./pdf-editor.css" />
-    <script src="./pdf-editor.js"></script>
-    <link rel="stylesheet" href="./image-editor.css?v=pro4" />
-    <script src="./image-editor.js?v=pro4"></script>
-    <script src="./developer-tools.js"></script>
-    <script src="./case-string-utilities.js"></script>
-    <script src="./hr-tools.js?v=1"></script>
-    <link rel="stylesheet" href="./color-tools.css" />
-    <script src="./color-tools.js"></script>
-    <link rel="stylesheet" href="./typography-tools.css" />
-    <script src="./typography-tools.js"></script>
-    <link rel="stylesheet" href="./layout-tools.css" />
-    <script src="./layout-tools.js"></script>
-    <link rel="stylesheet" href="./effects-tools.css" />
-    <script src="./effects-tools.js"></script>
-    <link rel="stylesheet" href="./assets-tools.css" />
-    <script src="./assets-tools.js"></script>
-    <link rel="stylesheet" href="./design-system.css" />
-    <script src="./design-system.js"></script>
-    <link rel="stylesheet" href="./file-sharing.css" />
-    <script src="./file-sharing-worker.js"></script>
-    <link rel="stylesheet" href="./invite-qr.css" />
+    <script src="./src/core/code-highlight.js"></script>
+    <script src="./src/core/sync-engine.js"></script>
+    <script src="./src/core/voice-commands.js?v=3"></script>
+    <link rel="stylesheet" href="./src/editors/pdf-editor.css" />
+    <script src="./src/editors/pdf-editor.js"></script>
+    <link rel="stylesheet" href="./src/editors/image-editor.css?v=pro4" />
+    <script src="./src/editors/image-editor.js?v=pro4"></script>
+    <script src="./src/tools/developer-tools.js"></script>
+    <script src="./src/tools/case-string-utilities.js"></script>
+    <script src="./src/tools/hr-tools.js?v=1"></script>
+    <link rel="stylesheet" href="./src/tools/color-tools.css" />
+    <script src="./src/tools/color-tools.js"></script>
+    <link rel="stylesheet" href="./src/tools/typography-tools.css" />
+    <script src="./src/tools/typography-tools.js"></script>
+    <link rel="stylesheet" href="./src/tools/layout-tools.css" />
+    <script src="./src/tools/layout-tools.js"></script>
+    <link rel="stylesheet" href="./src/tools/effects-tools.css" />
+    <script src="./src/tools/effects-tools.js"></script>
+    <link rel="stylesheet" href="./src/tools/assets-tools.css" />
+    <script src="./src/tools/assets-tools.js"></script>
+    <link rel="stylesheet" href="./src/tools/design-system.css" />
+    <script src="./src/tools/design-system.js"></script>
+    <link rel="stylesheet" href="./src/tools/file-sharing.css" />
+    <script src="./src/tools/file-sharing-worker.js"></script>
+    <link rel="stylesheet" href="./src/tools/invite-qr.css" />
     <script src="./vendor/qrcode.js"></script>
-    <script src="./invite-qr.js"></script>
-    <script src="./file-sharing.js"></script>
+    <script src="./src/tools/invite-qr.js"></script>
+    <script src="./src/tools/file-sharing.js"></script>
     <script type="text/babel" data-presets="react">
         const { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } = React;
 

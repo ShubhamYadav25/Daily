@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
-const source = fs.readFileSync(path.join(__dirname, 'color-tools.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'tools', 'color-tools.js'), 'utf8');
 
 function helpers() {
     const context = { window: {}, console };
@@ -282,18 +282,18 @@ test('randomHex honours an injected rng', () => {
 /* ── Wiring ───────────────────────────────────────────────────── */
 
 test('color tools are wired into the Design header section', () => {
-    const index = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     for (const expected of [
-        'src="./color-tools.js"', 'href="./color-tools.css"',
+        'src="./src/tools/color-tools.js"', 'href="./src/tools/color-tools.css"',
         "id: 'color', key: '8'", "label: 'Color Tools'", "icon: 'Palette'",
-        "ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets']",
+        "ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem']",
         'const [showColor, setShowColor]', 'color: () => setShowColor(true)',
         'showEncoding', 'showColor', 'setShowColor(false);',
         "(showColor || mountedViews.has('color'))", '<window.DailyColorTools.ColorTools',
         "label: 'Color Tools', action: () => setShowColor(true)"
     ]) assert.ok(index.includes(expected), expected);
 
-    const css = fs.readFileSync(path.join(__dirname, 'color-tools.css'), 'utf8');
+    const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'tools', 'color-tools.css'), 'utf8');
     assert.ok(css.includes('.ct-swatch'));
     assert.ok(css.includes('@media (max-width: 640px)'));
 });

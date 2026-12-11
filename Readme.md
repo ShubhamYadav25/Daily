@@ -141,7 +141,7 @@ Design and developer tools have their own number-row shortcuts (`1`–`9`, `0`, 
 | State & sync | Custom operational-transform sync engine (`sync-engine.js`), causal records with manual conflict review |
 | Realtime | WebSocket relay (`Backend/server.js`), WebRTC for file sharing |
 | Storage | Local storage + IndexedDB on device; in-memory relay rooms |
-| Tests | Node's built-in test runner — `node --test frontend.test.js` |
+| Tests | Node's built-in test runner — `node --test tests/` (sources in `src/`, tests in `tests/`) |
 
 ---
 

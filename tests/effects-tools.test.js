@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
-const source = fs.readFileSync(path.join(__dirname, 'effects-tools.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'tools', 'effects-tools.js'), 'utf8');
 
 function helpers() {
     const context = { window: {}, console };
@@ -294,18 +294,18 @@ test('pattern presets cover all types with valid configs', () => {
 /* ── Wiring ───────────────────────────────────────────────────── */
 
 test('visual effects are wired into the Design header section', () => {
-    const index = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     for (const expected of [
-        'src="./effects-tools.js"', 'href="./effects-tools.css"',
+        'src="./src/tools/effects-tools.js"', 'href="./src/tools/effects-tools.css"',
         "id: 'effects', key: '-'", "label: 'Visual Effects'", "icon: 'Sparkles'",
-        "ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets']",
+        "ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem']",
         'const [showEffects, setShowEffects]', 'effects: () => setShowEffects(true)',
         'showLayout || showEffects', 'setShowEffects(false);',
         "(showEffects || mountedViews.has('effects'))", '<window.DailyEffectsTools.VisualEffects',
         "label: 'Visual Effects', action: () => setShowEffects(true)"
     ]) assert.ok(index.includes(expected), expected);
 
-    const css = fs.readFileSync(path.join(__dirname, 'effects-tools.css'), 'utf8');
+    const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'tools', 'effects-tools.css'), 'utf8');
     assert.ok(css.includes('.fx-shadow-stage'));
     assert.ok(css.includes('@media (max-width: 640px)'));
 });

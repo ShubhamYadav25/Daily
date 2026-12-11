@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
-const source = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 
 function jsonHarness(repair, json5) {
     const context = { window: { JSONRepair: repair ? { jsonrepair: repair } : undefined, JSON5: json5 } };
@@ -412,8 +412,8 @@ test('Device Sync and Collaborate have different launchers and keyboard shortcut
 });
 
 function finalBoardHarness(failKey) {
-    const DailySync = require('./sync-engine');
-    const { diffChars } = require('./Backend/node_modules/diff');
+    const DailySync = require('../src/core/sync-engine');
+    const { diffChars } = require('../Backend/node_modules/diff');
     const engine = DailySync.createEngine({ actor: 'test', diffChars });
     const snapshot = { cols: [{ id: 'todo', label: 'Todo' }], cards: { todo: [{ id: 'a', task: 'Agreed final value' }] }, scratch: 'Shared final scratch',
         scratchTabs: [{ id: 'notes', label: 'Final notes', content: 'Agreed second tab' }] };
@@ -441,7 +441,7 @@ test('explicit final commit persists original board, scratch and causal records 
     assert.equal(JSON.parse(h.data.get('daily_v5')).cards.todo[0].task, 'Agreed final value');
     assert.equal(h.data.get('daily_scratch'), 'Shared final scratch');
     assert.deepEqual(JSON.parse(h.data.get('daily_sync_v2')).records, JSON.parse(JSON.stringify(h.records)));
-    const engine = require('./sync-engine').createEngine({ actor: 'reload', records: JSON.parse(h.data.get('daily_sync_v2')).records });
+    const engine = require('../src/core/sync-engine').createEngine({ actor: 'reload', records: JSON.parse(h.data.get('daily_sync_v2')).records });
     assert.equal(engine.materialize().scratchTabs[0].content, 'Agreed second tab');
     assert.equal(JSON.parse(h.data.get('daily_device_commit_backup')).daily_v5, 'old board');
 });
@@ -465,11 +465,11 @@ test('one-click card destinations append, preserve details and update Done times
 });
 
 const pdfContext = { window: {} };
-vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'pdf-editor.js'), 'utf8'), pdfContext);
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'editors', 'pdf-editor.js'), 'utf8'), pdfContext);
 const pdfTools = pdfContext.window.DailyPdfTools;
 
 test('PDF manual replacement warning requires an open page and a matching pending replacement', () => {
-    const editorSource = fs.readFileSync(path.join(__dirname, 'pdf-editor.js'), 'utf8');
+    const editorSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'editors', 'pdf-editor.js'), 'utf8');
     const condition = editorSource.match(/\n\s+([^\n]+) && h\('div', \{ className: 'pdf-manual-replacement'/)[1];
     const visible = (page, manualReplacement) => !!vm.runInNewContext(condition, { page, manualReplacement });
     assert.equal(visible(undefined, null), false);
@@ -486,7 +486,7 @@ test('PDF text color detection accepts anti-aliased ink and rejects genuinely di
         scale() {}, rotate() {}, translate() {}, drawImage() {},
         getImageData: () => ({ data: pixels })
     }) }) };
-    vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'pdf-editor.js'), 'utf8'), context);
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'editors', 'pdf-editor.js'), 'utf8'), context);
     const tools = context.window.DailyPdfTools;
     const target = { x: 10, y: 10, width: 10, height: 10, angle: 0 };
     const width = 36, height = 39;
@@ -562,7 +562,7 @@ test('PDF replacement text keeps detected styling and width without bitmap objec
         IText: ObjectStub, Rect: ObjectStub, Point: class { constructor(x, y) { Object.assign(this, { x, y }); } },
         util: { transformPoint: (point, matrix) => ({ x: point.x * matrix[0] + matrix[4], y: point.y + matrix[5] }) }
     } };
-    vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'pdf-editor.js'), 'utf8'), context);
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'editors', 'pdf-editor.js'), 'utf8'), context);
     const target = { text: 'Original', x: 40, y: 80, width: 60, height: 12, angle: 0,
         fontFamily: 'Recovered', fontWeight: 'bold', fontStyle: 'italic', sourceFontExact: true, sourceFontMethod: 'embedded' };
     const { object, mask } = context.window.DailyPdfTools.replacementObjects(target, '#ddeeff', '#bb2244');
@@ -583,7 +583,7 @@ test('PDF font recovery retries converted font data and extracts embedded fonts 
     const attempts = [], added = [];
     const context = { window: {}, crypto: { randomUUID: () => String(attempts.length) },
         document: { fonts: { add: face => added.push(face) } } };
-    vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'pdf-editor.js'), 'utf8'), context);
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'editors', 'pdf-editor.js'), 'utf8'), context);
     let embeddedBytes = new Uint8Array([1]);
     const descriptor = { lookupMaybe: key => key === 'FontFile2' ? {} : undefined };
     const font = { get: () => ({ decodeText: () => 'TestFont' }),
@@ -640,7 +640,7 @@ test('Layout-preserving Markdown keeps stable block identities and rejects struc
 
 test('Layout-preserving Markdown changes only edited annotations and rejects overflow atomically', async () => {
     const context = { window: {} };
-    vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'pdf-editor.js'), 'utf8'), context);
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'editors', 'pdf-editor.js'), 'utf8'), context);
     const tools = context.window.DailyPdfTools;
     class Text {
         constructor(data) { Object.assign(this, JSON.parse(JSON.stringify(data))); this.initDimensions(); }
@@ -1224,7 +1224,7 @@ function mdHarness(withHighlighter = true) {
     const context = { window: {}, console };
     vm.createContext(context);
     if (withHighlighter) {
-        vm.runInContext(fs.readFileSync(path.join(__dirname, 'code-highlight.js'), 'utf8'), context);
+        vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'code-highlight.js'), 'utf8'), context);
     }
     const start = source.indexOf('function escH(s)');
     const end = source.indexOf('function fitPanel(size)', start);

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
-const source = fs.readFileSync(path.join(__dirname, 'layout-tools.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'tools', 'layout-tools.js'), 'utf8');
 
 function helpers() {
     const context = { window: {}, console };
@@ -276,18 +276,18 @@ test('mockDesignHtml is a responsive standalone document', () => {
 /* ── Wiring ───────────────────────────────────────────────────── */
 
 test('layout tools are wired into the Design header section', () => {
-    const index = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     for (const expected of [
-        'src="./layout-tools.js"', 'href="./layout-tools.css"',
+        'src="./src/tools/layout-tools.js"', 'href="./src/tools/layout-tools.css"',
         "id: 'layout', key: '0'", "label: 'Layout & Spacing'", "icon: 'LayoutGrid'",
-        "ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets']",
+        "ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem']",
         'const [showLayout, setShowLayout]', 'layout: () => setShowLayout(true)',
         'showTypography || showLayout', 'setShowLayout(false);',
         "(showLayout || mountedViews.has('layout'))", '<window.DailyLayoutTools.LayoutTools',
         "label: 'Layout & Spacing', action: () => setShowLayout(true)"
     ]) assert.ok(index.includes(expected), expected);
 
-    const css = fs.readFileSync(path.join(__dirname, 'layout-tools.css'), 'utf8');
+    const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'tools', 'layout-tools.css'), 'utf8');
     assert.ok(css.includes('.lt-device-grid'));
     assert.ok(css.includes('@media (max-width: 640px)'));
 });

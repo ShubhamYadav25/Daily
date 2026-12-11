@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
-const source = fs.readFileSync(path.join(__dirname, 'typography-tools.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'tools', 'typography-tools.js'), 'utf8');
 
 function helpers() {
     const context = { window: {}, console };
@@ -295,18 +295,18 @@ test('fluidCssText wraps the clamp in a utility class', () => {
 /* ── Wiring ───────────────────────────────────────────────────── */
 
 test('typography tools are wired into the Design header section', () => {
-    const index = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     for (const expected of [
-        'src="./typography-tools.js"', 'href="./typography-tools.css"',
+        'src="./src/tools/typography-tools.js"', 'href="./src/tools/typography-tools.css"',
         "id: 'typo', key: '9'", "label: 'Typography Tools'", "icon: 'Type'",
-        "ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets']",
+        "ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem']",
         'const [showTypography, setShowTypography]', 'typo: () => setShowTypography(true)',
         'showColor || showTypography', 'setShowTypography(false);',
         "(showTypography || mountedViews.has('typo'))", '<window.DailyTypographyTools.TypographyTools',
         "label: 'Typography Tools', action: () => setShowTypography(true)"
     ]) assert.ok(index.includes(expected), expected);
 
-    const css = fs.readFileSync(path.join(__dirname, 'typography-tools.css'), 'utf8');
+    const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'tools', 'typography-tools.css'), 'utf8');
     assert.ok(css.includes('.tt-pairing-grid'));
     assert.ok(css.includes('@media (max-width: 640px)'));
 });

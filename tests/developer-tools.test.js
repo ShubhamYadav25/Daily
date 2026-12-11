@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
-const source = fs.readFileSync(path.join(__dirname, 'developer-tools.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'tools', 'developer-tools.js'), 'utf8');
 
 function helpers() {
     const context = { window: {}, console, URL };

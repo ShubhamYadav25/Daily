@@ -1,10 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { diffChars } = require('diff');
-const { createEngine, settleRecords } = require('../sync-engine');
-const WebSocket = require('ws');
+const { diffChars } = require('../Backend/node_modules/diff');
+const { createEngine, settleRecords } = require('../src/core/sync-engine');
+const WebSocket = require('../Backend/node_modules/ws');
 const { once } = require('node:events');
-const { createSyncServer } = require('./server');
+const { createSyncServer } = require('../Backend/server');
 
 async function deviceRoom(context) {
     const relay = createSyncServer();
@@ -79,9 +79,9 @@ test('PDF editor and module unlock worker are served with executable MIME types'
     const relay = await deviceRoom(context);
     const origin = `http://127.0.0.1:${relay.server.address().port}`;
     for (const [asset, type, text] of [
-        ['/pdf-editor.js', 'text/javascript', 'DailyPdfTools'],
-        ['/pdf-editor.css', 'text/css', '.pdf-window'],
-        ['/pdf-unlock-worker.js', 'text/javascript', 'qpdf.decrypt']
+        ['/src/editors/pdf-editor.js', 'text/javascript', 'DailyPdfTools'],
+        ['/src/editors/pdf-editor.css', 'text/css', '.pdf-window'],
+        ['/src/editors/pdf-unlock-worker.js', 'text/javascript', 'qpdf.decrypt']
     ]) {
         const response = await fetch(origin + asset);
         assert.equal(response.status, 200);
@@ -666,7 +666,7 @@ test('shared relay hosts, joins, tracks presence, replays edits and survives all
     const frontend = await fetch(base);
     assert.equal(frontend.status, 200);
     assert.match(await frontend.text(), /window\.DAILY_RELAY/);
-    assert.match(await (await fetch(base + '/sync-engine.js')).text(), /createEngine/);
+    assert.match(await (await fetch(base + '/src/core/sync-engine.js')).text(), /createEngine/);
     async function connect(id, { host = false, room = 'board-live', records } = {}) {
         const client = new WebSocket(base.replace('http:', 'ws:') + `/?room=${room}&mode=collaborate${host ? '&host=1' : ''}`);
         clients.push(client);

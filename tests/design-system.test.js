@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
-const source = fs.readFileSync(path.join(__dirname, 'design-system.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'tools', 'design-system.js'), 'utf8');
 
 function helpers() {
     const context = { window: {}, console };
@@ -169,14 +169,14 @@ test('sanitizeKit rejects nameless kits and sanitizes foundations', () => {
 /* ── App wiring ───────────────────────────────────────────────── */
 
 test('index.html loads and registers the Design System Studio', () => {
-    const index = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
-    assert.ok(index.includes('src="./design-system.js"'));
-    assert.ok(index.includes('href="./design-system.css"'));
+    const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    assert.ok(index.includes('src="./src/tools/design-system.js"'));
+    assert.ok(index.includes('href="./src/tools/design-system.css"'));
     assert.ok(index.includes('DailyDesignSystem.DesignSystemStudio'));
     assert.ok(index.includes('showDesignSystem'));
     assert.ok(index.includes("id: 'designsystem'"));
     assert.ok(index.includes("'designsystem': showDesignSystem") || index.includes('designsystem: showDesignSystem'));
-    const server = fs.readFileSync(path.join(__dirname, 'Backend', 'server.js'), 'utf8');
-    assert.ok(server.includes("'/design-system.js': 'design-system.js'"));
-    assert.ok(server.includes("'/design-system.css': 'design-system.css'"));
+    const server = fs.readFileSync(path.join(__dirname, '..', 'Backend', 'server.js'), 'utf8');
+    assert.ok(server.includes("'/src/tools/design-system.js': 'src/tools/design-system.js'"));
+    assert.ok(server.includes("'/src/tools/design-system.css': 'src/tools/design-system.css'"));
 });

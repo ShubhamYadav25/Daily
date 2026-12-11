@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
-const source = fs.readFileSync(path.join(__dirname, 'assets-tools.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'tools', 'assets-tools.js'), 'utf8');
 
 function loadApi() {
     const context = { window: {}, console };
@@ -341,18 +341,18 @@ test('buildMockupSvg escapes the image href as an XML attribute', () => {
 /* ── Wiring ───────────────────────────────────────────────────── */
 
 test('assets tools are wired into the Design header section', () => {
-    const index = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     for (const expected of [
-        'src="./assets-tools.js"', 'href="./assets-tools.css"',
+        'src="./src/tools/assets-tools.js"', 'href="./src/tools/assets-tools.css"',
         "id: 'assets', key: '='", "label: 'Assets & Images'", "icon: 'ImagePlus'",
-        "ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets']",
+        "ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem']",
         'const [showAssets, setShowAssets]', 'assets: () => setShowAssets(true)',
         'showEffects || showAssets', 'setShowAssets(false);',
         "(showAssets || mountedViews.has('assets'))", '<window.DailyAssetsTools.AssetsTools',
         "label: 'Assets & Images', action: () => setShowAssets(true)"
     ]) assert.ok(index.includes(expected), expected);
 
-    const css = fs.readFileSync(path.join(__dirname, 'assets-tools.css'), 'utf8');
+    const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'tools', 'assets-tools.css'), 'utf8');
     assert.ok(css.includes('.at-compare'));
     assert.ok(css.includes('@media (max-width: 640px)'));
 });
