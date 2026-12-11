@@ -1,7 +1,7 @@
 # Graph Report - Daily  (2026-12-11)
 
 ## Corpus Check
-- 46 files · ~329,101 words
+- 46 files · ~332,098 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 3)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `2b143600`
+- Built from commit: `28e011f2`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -96,7 +96,7 @@
 7. `ApiTester()` - 33 edges
 8. `YamlJsonConverter()` - 31 edges
 9. `FakeTestDataGenerator()` - 30 edges
-10. `XmlFormatter()` - 29 edges
+10. `AssetsTools()` - 29 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `peer()` --calls--> `createEngine()`  [EXTRACTED]
@@ -379,15 +379,15 @@ Nodes (9): decodeHtmlText(), decodeUrlText(), EncodeDecodeTool(), encodeHtmlText
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `h()` connect `h` to `EncodeDecodeTool`, `h`, `developer-tools.js`, `XmlTree`, `FakeTestDataGenerator`, `JsonTree`, `GeneratorTool`, `ApiTester`?**
-  _High betweenness centrality (0.006) - this node is a cross-community bridge._
+- **Why does `DeveloperToolkit()` connect `h` to `h`, `developer-tools.js`, `dtkIsPlainObject`, `FakeTestDataGenerator`, `ApiTester`, `dtkPascal`?**
+  _High betweenness centrality (0.003) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `DeveloperToolkit()` (e.g. with `developer-tools.js` and `onSubfeature()`) actually correct?**
   _`DeveloperToolkit()` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `RFC-6238` to the rest of the system?**
   _1 weakly-connected nodes found - possible missing edges._
 - **Should `case-string-utilities.js` be split into smaller, more focused modules?**
   _Cohesion score 0.056910569105691054 - nodes in this community are weakly interconnected._
-- **Why does `DeveloperToolkit()` connect `h` to `h`, `developer-tools.js`, `dtkIsPlainObject`, `FakeTestDataGenerator`, `ApiTester`, `dtkPascal`?**
+- **Why does `ws` connect `package.json` to `sync-engine.test.js`, `server.js`?**
   _High betweenness centrality (0.003) - this node is a cross-community bridge._
 - **Are the 11 inferred relationships involving `CaseStringUtilities()` (e.g. with `case-string-utilities.js` and `Btn()`) actually correct?**
   _`CaseStringUtilities()` has 11 INFERRED edges - model-reasoned connections that need verification._

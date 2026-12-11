@@ -1386,3 +1386,8 @@ test('slash and language menus anchor at the caret; mobile toolbar overflows int
     assert.ok(source.includes('slashQueryRef.current !== q'), 'slash index resets only when the filter query changes');
     assert.ok(source.includes('langQueryRef.current !== q'), 'language index resets only when the filter query changes');
 });
+
+test('feedback wake ping targets /feedback with no-cors so it cannot raise a CORS error', () => {
+    assert.ok(source.includes("fetch(origin + '/feedback', { cache: 'no-store', mode: 'no-cors' })"));
+    assert.ok(!source.includes("fetch(origin + '/', { cache: 'no-store' })"));
+});

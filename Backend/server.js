@@ -11,6 +11,13 @@ function createSyncServer() {
     const fileSharing = createFileSharing();
     const feedbackHits = new Map();
     const server = http.createServer((request, response) => {
+        /* The Vercel-hosted frontend calls this relay cross-origin (feedback
+           wake ping + POST, file-sharing config). Send CORS on every response
+           — static assets and the fallback JSON included — or the browser
+           blocks the response and logs a CORS error even for 200s. */
+        response.setHeader('Access-Control-Allow-Origin', '*');
+        response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+        response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
         const pathname = new URL(request.url, 'http://localhost').pathname;
         if (pathname === '/feedback') {
             // Feedback form -> Telegram channel. Token/chat id live only in env

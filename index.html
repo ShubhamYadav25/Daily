@@ -9510,8 +9510,11 @@
                    is ready by the time the user hits Send — mobile browsers are
                    the least patient with a sleeping server. */
                 if (endpoint) {
+                    /* Ping /feedback (not /) with no-cors: the request still wakes the
+                       relay, but can never surface a CORS console error — even against
+                       an older backend build that lacks CORS headers on static routes. */
                     const origin = endpoint.replace(/\/feedback$/, '');
-                    fetch(origin + '/', { cache: 'no-store' }).catch(() => { });
+                    fetch(origin + '/feedback', { cache: 'no-store', mode: 'no-cors' }).catch(() => { });
                 }
                 return () => { document.body.style.overflow = ''; };
             }, []);

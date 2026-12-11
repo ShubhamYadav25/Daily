@@ -49,6 +49,32 @@ const snapshot = content => ({ cols: [{ id: 'TODO', label: 'Todo' }], cards: { T
 const peer = actor => createEngine({ actor, diffChars });
 const contentOf = engine => engine.materialize().cards.TODO[0].content;
 
+test('CORS headers cover the feedback preflight, root page and fallback (cross-origin Vercel frontend)', async context => {
+    const relay = await deviceRoom(context);
+    const origin = `http://127.0.0.1:${relay.server.address().port}`;
+    const crossOrigin = { Origin: 'https://daily-six-sand.vercel.app' };
+
+    const preflight = await fetch(origin + '/feedback', {
+        method: 'OPTIONS',
+        headers: { ...crossOrigin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' }
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('access-control-allow-origin'), '*');
+    assert.ok((preflight.headers.get('access-control-allow-methods') || '').includes('POST'));
+
+    const root = await fetch(origin + '/', { headers: crossOrigin });
+    assert.equal(root.status, 200);
+    assert.equal(root.headers.get('access-control-allow-origin'), '*');
+
+    const wrongMethod = await fetch(origin + '/feedback', { method: 'GET', headers: crossOrigin });
+    assert.equal(wrongMethod.status, 405);
+    assert.equal(wrongMethod.headers.get('access-control-allow-origin'), '*');
+
+    const fallback = await fetch(origin + '/no-such-path', { headers: crossOrigin });
+    assert.equal(fallback.status, 200);
+    assert.equal(fallback.headers.get('access-control-allow-origin'), '*');
+});
+
 test('PDF editor and module unlock worker are served with executable MIME types', async context => {
     const relay = await deviceRoom(context);
     const origin = `http://127.0.0.1:${relay.server.address().port}`;
