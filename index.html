@@ -296,6 +296,11 @@
             --red-dim: #3d1010;
             --purple: #a78bfa;
             --purple-dim: #251d45;
+            --tok-kw: #a78bfa; --tok-str: #3ecf8e; --tok-num: #f7c35a; --tok-com: #5f626b;
+            --tok-fn: #4f8ef7; --tok-type: #56c8d8; --tok-const: #f76f6f; --tok-prop: #e8e9eb;
+            --tok-tag: #f76f6f; --tok-attr: #f7c35a; --tok-var: #f78c6c; --tok-flag: #f7c35a;
+            --tok-url: #4f8ef7; --tok-builtin: #56c8d8; --tok-regex: #3ecf8e; --tok-deco: #f7c35a;
+            --tok-meta: #a78bfa; --tok-op: #9a9da6; --tok-add: #3ecf8e; --tok-del: #f76f6f;
             --radius: 10px;
             --radius-lg: 14px;
             --shadow: 0 2px 14px rgba(0, 0, 0, .45);
@@ -2195,6 +2200,28 @@
             line-height: 1.6
         }
 
+        /* Syntax tokens from code-highlight.js (notes code blocks + developer tools) */
+        .md-render .tok-kw, .daily-code .tok-kw { color: var(--tok-kw); font-weight: 600; }
+        .md-render .tok-str, .daily-code .tok-str { color: var(--tok-str); }
+        .md-render .tok-num, .daily-code .tok-num { color: var(--tok-num); }
+        .md-render .tok-com, .daily-code .tok-com { color: var(--tok-com); font-style: italic; }
+        .md-render .tok-fn, .daily-code .tok-fn { color: var(--tok-fn); }
+        .md-render .tok-type, .daily-code .tok-type { color: var(--tok-type); }
+        .md-render .tok-const, .daily-code .tok-const { color: var(--tok-const); }
+        .md-render .tok-prop, .daily-code .tok-prop { color: var(--tok-prop); }
+        .md-render .tok-tag, .daily-code .tok-tag { color: var(--tok-tag); }
+        .md-render .tok-attr, .daily-code .tok-attr { color: var(--tok-attr); }
+        .md-render .tok-var, .daily-code .tok-var { color: var(--tok-var); }
+        .md-render .tok-flag, .daily-code .tok-flag { color: var(--tok-flag); font-weight: 600; }
+        .md-render .tok-url, .daily-code .tok-url { color: var(--tok-url); text-decoration: underline dotted; text-underline-offset: 2px; }
+        .md-render .tok-builtin, .daily-code .tok-builtin { color: var(--tok-builtin); font-weight: 600; }
+        .md-render .tok-regex, .daily-code .tok-regex { color: var(--tok-regex); }
+        .md-render .tok-deco, .daily-code .tok-deco { color: var(--tok-deco); }
+        .md-render .tok-meta, .daily-code .tok-meta { color: var(--tok-meta); }
+        .md-render .tok-op, .daily-code .tok-op { color: var(--tok-op); }
+        .md-render .tok-add, .daily-code .tok-add { color: var(--tok-add); }
+        .md-render .tok-del, .daily-code .tok-del { color: var(--tok-del); }
+
         .md-render blockquote {
             border-left: 3px solid var(--purple);
             padding: 5px 5px 5px 12px;
@@ -2842,7 +2869,12 @@
             --green-dim: #e5f8f1;
             --amber-dim: #fef8e6;
             --red-dim: #feeaea;
-            --purple-dim: #f1efff
+            --purple-dim: #f1efff;
+            --tok-kw: #7c3aed; --tok-str: #15803d; --tok-num: #b45309; --tok-com: #9898aa;
+            --tok-fn: #2563eb; --tok-type: #0f766e; --tok-const: #dc2626; --tok-prop: #18181f;
+            --tok-tag: #dc2626; --tok-attr: #b45309; --tok-var: #c2410c; --tok-flag: #b45309;
+            --tok-url: #2563eb; --tok-builtin: #2563eb; --tok-regex: #15803d; --tok-deco: #b45309;
+            --tok-meta: #7c3aed; --tok-op: #555566; --tok-add: #15803d; --tok-del: #dc2626
         }
 
         .resizable-img-container {
@@ -4476,7 +4508,8 @@
         .md-findbar .find-btn:hover { color: var(--text); background: var(--bg4); }
         .md-findbar .find-btn[aria-pressed="true"] { color: var(--blue); border-color: var(--blue); background: var(--blue-dim); }
         .md-findbar .find-count { font-size: 11.5px; color: var(--text3); font-family: 'DM Mono', monospace; white-space: nowrap; }
-        .md-slash-menu { position: absolute; left: 12px; bottom: 44px; z-index: 7; width: min(310px, calc(100% - 24px)); max-height: 264px; overflow-y: auto; background: var(--bg2); border: 1px solid var(--border2); border-radius: 11px; box-shadow: var(--shadow); padding: 5px; }
+        .md-slash-menu { position: fixed; z-index: 1600; width: min(310px, calc(100vw - 16px)); max-height: 264px; overflow-y: auto; background: var(--bg2); border: 1px solid var(--border2); border-radius: 11px; box-shadow: var(--shadow); padding: 5px; }
+        .md-editor-toolbar::-webkit-scrollbar { display: none; height: 0; }
         .md-slash-item { display: flex; align-items: center; gap: 9px; width: 100%; padding: 8px 9px; border: none; border-radius: 7px; background: none; color: var(--text2); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
         .md-slash-item.active, .md-slash-item:hover { background: var(--bg3); color: var(--text); }
         .md-slash-item .hint { margin-left: auto; font-size: 11px; color: var(--text3); font-family: 'DM Mono', monospace; flex-shrink: 0; }
@@ -4494,6 +4527,12 @@
         .md-panel-success { border-color: var(--green); } .md-panel-success .md-panel-title { color: var(--green); }
         .md-panel-warning { border-color: var(--amber); } .md-panel-warning .md-panel-title { color: var(--amber); }
         .md-panel-error { border-color: var(--red); } .md-panel-error .md-panel-title { color: var(--red); }
+        .md-panel-expand { border-left-color: var(--purple); }
+        .md-panel-expand summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--text); }
+        .md-panel-expand summary::-webkit-details-marker { display: none; }
+        .md-panel-expand .md-expand-chevron { display: inline-flex; flex-shrink: 0; color: var(--purple); transition: transform .15s ease; }
+        .md-panel-expand[open] .md-expand-chevron { transform: rotate(90deg); }
+        .md-panel-expand .md-panel-body { margin-top: 6px; }
         .md-lozenge { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; padding: 2px 8px; border-radius: 4px; vertical-align: 1px; }
         .md-lozenge-success { background: var(--green-dim); color: var(--green); }
         .md-lozenge-warning { background: var(--amber-dim); color: var(--amber); }
@@ -5904,6 +5943,7 @@
         <div class="boot-msg">Loading Daily…</div>
         <div class="boot-sub">Preparing offline cache</div>
     </div>
+    <script src="./code-highlight.js"></script>
     <script src="./sync-engine.js"></script>
     <script src="./voice-commands.js?v=3"></script>
     <link rel="stylesheet" href="./pdf-editor.css" />
@@ -5967,7 +6007,8 @@
             inline_math: 'Sigma', block_math: 'SquareSigma', h1: 'Heading1', h2: 'Heading2', h3: 'Heading3',
             ul: 'List', ol: 'ListOrdered', check: 'ListTodo', quote: 'Quote', codeblock: 'FileCode2',
             hr: 'Minus', link: 'Link', table: 'Table', blocker: 'CircleAlert', highlight: 'Highlighter',
-            json: 'Braces', image: 'ImagePlus'
+            json: 'Braces', image: 'ImagePlus',
+            'panel-info': 'Info', 'panel-success': 'CircleCheck', 'panel-warning': 'TriangleAlert', 'panel-danger': 'CircleAlert', 'panel-note': 'Lightbulb', 'panel-expand': 'ChevronRight'
         };
 
         function Icon({ name, size = 16, className = '', style }) {
@@ -6658,14 +6699,33 @@
             while (i < lines.length) {
                 const line = lines[i];
                 if (line.startsWith('```')) {
+                    const expandFence = line.match(/^(`{3,})\s*expand(?:\s+(.*))?$/i);
+                    if (expandFence) {
+                        const fenceLen = expandFence[1].length;
+                        const closeRe = new RegExp('^`{' + fenceLen + ',}\\s*$');
+                        const expandTitle = (expandFence[2] || '').trim();
+                        i += 1;
+                        const expandBody = [];
+                        while (i < lines.length && !closeRe.test(lines[i])) { expandBody.push(lines[i]); i++; }
+                        if (i < lines.length) i++;
+                        const expandText = expandBody.join('\n').replace(/^\n+/, '').replace(/\n+$/, '');
+                        const expandBodyHtml = expandText ? `<div class="md-panel-body">${renderMd(expandText, onToggle, imageSizes, cardLookup)}</div>` : '';
+                        const expandSummary = `<summary><span class="md-expand-chevron">${iconHTML('ChevronRight')}</span>${expandTitle ? inlineRender(expandTitle) : ''}</summary>`;
+                        out.push(`<details class="md-panel md-panel-expand">${expandSummary}${expandBodyHtml}</details>`);
+                        continue;
+                    }
                     const lang = line.slice(3).trim().split(/\s+/)[0] || '';
                     i += 1;
                     const cl = [];
                     while (i < lines.length && !lines[i].startsWith('```')) {
-                        cl.push(escH(lines[i]));
+                        cl.push(lines[i]);
                         i++;
                     }
-                    const codeHtml = `<pre${lang ? ` class="with-lang" data-lang="${escH(lang)}"` : ''}><code>${cl.join('\n')}</code></pre>`;
+                    const codeText = cl.join('\n');
+                    const codeHighlighter = (typeof window !== 'undefined' && window.DailyCodeHighlight) || null;
+                    const codeBody = codeHighlighter ? codeHighlighter.highlight(codeText, lang) : escH(codeText);
+                    const codeClass = lang ? ` class="language-${escH(lang.toLowerCase().replace(/[^a-z0-9+#.-]/g, ''))}"` : '';
+                    const codeHtml = `<pre${lang ? ` class="with-lang" data-lang="${escH(lang)}"` : ''}><code${codeClass}>${codeBody}</code></pre>`;
                     if (lang === 'issue') {
                         const issueId = cl.join('\n').trim().split(/\s+/)[0] || '';
                         const found = cardLookup && issueId ? cardLookup.get(issueId) : null;
@@ -6696,17 +6756,28 @@
                     }
                     i++; continue;
                 }
-                const panelM = line.match(/^> \[!(note|success|warning|error)\]\s*(.*)$/i);
+                const panelM = line.match(/^> \[!(note|info|success|warning|error|danger|expand|details|toggle)\]\s*(.*)$/i);
                 if (panelM) {
                     const kind = panelM[1].toLowerCase();
-                    const titles = { note: 'Note', success: 'Success', warning: 'Warning', error: 'Error' };
-                    const icons = { note: 'Lightbulb', success: 'CircleCheck', warning: 'TriangleAlert', error: 'CircleAlert' };
+                    const isExpand = kind === 'expand' || kind === 'details' || kind === 'toggle';
+                    const styleKind = isExpand ? 'expand' : kind === 'info' ? 'note' : kind === 'danger' ? 'error' : kind;
+                    const icons = { note: 'Lightbulb', info: 'Info', success: 'CircleCheck', warning: 'TriangleAlert', error: 'CircleAlert', danger: 'CircleAlert' };
+                    const titleText = panelM[2].trim();
                     const bodyLines = [];
-                    if (panelM[2].trim()) bodyLines.push(panelM[2].trim());
                     i++;
-                    while (i < lines.length && lines[i].startsWith('> ')) { bodyLines.push(lines[i].slice(2)); i++; }
+                    while (i < lines.length && (lines[i] === '>' || lines[i].startsWith('> '))) { bodyLines.push(lines[i] === '>' ? '' : lines[i].slice(2)); i++; }
                     while (i < lines.length && !lines[i].trim()) i++;
-                    out.push(`<div class="md-panel md-panel-${kind}"><div class="md-panel-title">${iconHTML(icons[kind])} ${titles[kind]}</div><div class="md-panel-body">${bodyLines.map(inlineRender).join('<br/>')}</div></div>`);
+                    while (bodyLines.length && bodyLines[bodyLines.length - 1] === '') bodyLines.pop();
+                    const bodyHtml = isExpand
+                        ? (bodyLines.length && bodyLines.join('\n').trim() ? `<div class="md-panel-body">${renderMd(bodyLines.join('\n'), onToggle, imageSizes, cardLookup)}</div>` : '')
+                        : (bodyLines.length ? `<div class="md-panel-body">${bodyLines.map(inlineRender).join('<br/>')}</div>` : '');
+                    if (isExpand) {
+                        const summaryHtml = `<summary><span class="md-expand-chevron">${iconHTML('ChevronRight')}</span>${titleText ? inlineRender(titleText) : ''}</summary>`;
+                        out.push(`<details class="md-panel md-panel-expand">${summaryHtml}${bodyHtml}</details>`);
+                    } else {
+                        const titleHtml = titleText ? `<div class="md-panel-title">${iconHTML(icons[kind])} ${inlineRender(titleText)}</div>` : '';
+                        out.push(`<div class="md-panel md-panel-${styleKind}">${titleHtml}${bodyHtml}</div>`);
+                    }
                     continue;
                 }
                 const tableSep = /^ *\|? *:?-{3,}:? *(\| *:?-{2,}:? *)*\|? *$/;
@@ -6812,6 +6883,106 @@
             return result;
         }
 
+        /* ── Code-fence language suggestions + Confluence-style panels (pure helpers) ── */
+        const MD_CODE_LANGUAGES = [
+            { id: 'js', label: 'JavaScript', aliases: 'javascript node' },
+            { id: 'ts', label: 'TypeScript', aliases: 'typescript' },
+            { id: 'jsx', label: 'JSX', aliases: 'react' },
+            { id: 'tsx', label: 'TSX', aliases: 'react typescript' },
+            { id: 'python', label: 'Python', aliases: 'py' },
+            { id: 'curl', label: 'cURL', aliases: 'request http api' },
+            { id: 'bash', label: 'Bash', aliases: 'sh shell zsh terminal' },
+            { id: 'json', label: 'JSON', aliases: '' },
+            { id: 'html', label: 'HTML', aliases: '' },
+            { id: 'css', label: 'CSS', aliases: '' },
+            { id: 'sql', label: 'SQL', aliases: '' },
+            { id: 'yaml', label: 'YAML', aliases: 'yml' },
+            { id: 'toml', label: 'TOML', aliases: 'ini env' },
+            { id: 'markdown', label: 'Markdown', aliases: 'md' },
+            { id: 'diff', label: 'Diff', aliases: 'patch' },
+            { id: 'http', label: 'HTTP', aliases: 'request' },
+            { id: 'go', label: 'Go', aliases: 'golang' },
+            { id: 'rust', label: 'Rust', aliases: 'rs' },
+            { id: 'java', label: 'Java', aliases: '' },
+            { id: 'csharp', label: 'C#', aliases: 'cs dotnet' },
+            { id: 'cpp', label: 'C++', aliases: 'cc' },
+            { id: 'c', label: 'C', aliases: '' },
+            { id: 'php', label: 'PHP', aliases: '' },
+            { id: 'ruby', label: 'Ruby', aliases: 'rb' },
+            { id: 'swift', label: 'Swift', aliases: '' },
+            { id: 'kotlin', label: 'Kotlin', aliases: 'kt' },
+            { id: 'scala', label: 'Scala', aliases: '' },
+            { id: 'lua', label: 'Lua', aliases: '' },
+            { id: 'perl', label: 'Perl', aliases: 'pl' },
+            { id: 'r', label: 'R', aliases: '' },
+            { id: 'powershell', label: 'PowerShell', aliases: 'ps1 pwsh' },
+            { id: 'xml', label: 'XML', aliases: 'svg' },
+            { id: 'vue', label: 'Vue', aliases: '' },
+            { id: 'svelte', label: 'Svelte', aliases: '' },
+            { id: 'graphql', label: 'GraphQL', aliases: 'gql' },
+            { id: 'regex', label: 'Regex', aliases: 'regexp' },
+            { id: 'mermaid', label: 'Mermaid diagram', aliases: 'diagram flowchart' },
+            { id: 'issue', label: 'Issue card', aliases: 'card board link' },
+            { id: 'toc', label: 'Table of contents', aliases: 'contents outline' },
+            { id: 'timeline', label: 'Timeline', aliases: '' },
+            { id: 'text', label: 'Plain text', aliases: 'txt plain' }
+        ];
+
+        const MD_PANEL_KINDS = ['info', 'success', 'warning', 'danger', 'note', 'expand'];
+
+        function filterCodeLanguages(query) {
+            const q = String(query || '').toLowerCase();
+            if (!q) return MD_CODE_LANGUAGES.slice();
+            return MD_CODE_LANGUAGES
+                .map((lang, idx) => {
+                    const label = lang.label.toLowerCase();
+                    let rank = -1;
+                    if (lang.id === q) rank = 0;
+                    else if (lang.id.startsWith(q)) rank = 1;
+                    else if (label.startsWith(q)) rank = 2;
+                    else if ((lang.id + ' ' + label + ' ' + (lang.aliases || '')).includes(q)) rank = 3;
+                    return { lang, idx, rank };
+                })
+                .filter(entry => entry.rank >= 0)
+                .sort((a, b) => a.rank - b.rank || a.idx - b.idx)
+                .map(entry => entry.lang);
+        }
+
+        /* The ```lang being typed on the caret line, or null. Null inside an open fence (that fence is a closer). */
+        function findFenceLangQuery(text, caret) {
+            const src = String(text || '');
+            const lineStart = src.lastIndexOf('\n', caret - 1) + 1;
+            const before = src.slice(lineStart, caret);
+            const match = before.match(/^```([A-Za-z0-9+#.-]*)$/);
+            if (!match) return null;
+            let inFence = false;
+            for (const line of src.slice(0, lineStart).split('\n')) {
+                if (line.startsWith('```')) inFence = !inFence;
+            }
+            if (inFence) return null;
+            return { query: match[1], lineStart };
+        }
+
+        function applyCodeLanguageToText(text, caret, lang) {
+            const src = String(text || '');
+            const lineStart = src.lastIndexOf('\n', caret - 1) + 1;
+            if (!/^```[A-Za-z0-9+#.-]*$/.test(src.slice(lineStart, caret))) return null;
+            const rest = src.slice(caret);
+            const afterLines = rest.split('\n').slice(1);
+            const hasClose = afterLines.some(line => line.startsWith('```'));
+            let inserted = '```' + lang + '\n';
+            if (!hasClose) inserted += '\n```';
+            return {
+                value: src.slice(0, lineStart) + inserted + rest,
+                caret: lineStart + ('```' + lang + '\n').length
+            };
+        }
+
+        function panelSnippet(kind) {
+            if (kind === 'expand') return '````expand Title\nWrite the panel text.\n\n```js\n// code here\n```\n````\n';
+            return '> [!' + kind + '] Title\n> Write the panel text.\n';
+        }
+
         function fitPanel(size) {
             const viewport = window.visualViewport;
             const width = viewport ? viewport.width : window.innerWidth;
@@ -6901,7 +7072,7 @@
             { id: 'todo', label: 'Task', hint: '- [ ]', snippet: '- [ ] ' },
             { id: 'h2', label: 'Heading', hint: '## ', snippet: '## ' },
             { id: 'quote', label: 'Quote', hint: '> ', snippet: '> ' },
-            { id: 'code', label: 'Code block', hint: '```', snippet: '```\ncode\n```\n' },
+            { id: 'code', label: 'Code block', hint: '```', snippet: '```\ncode\n```\n', selectText: 'code' },
             { id: 'table', label: 'Table', hint: '| --- |', action: 'table-picker' },
             { id: 'math', label: 'Math block', hint: '$$', snippet: '$$\nE = mc^2\n$$\n' },
             { id: 'blocker', label: 'Blocker', hint: '🚫', action: 'blocker' },
@@ -6914,7 +7085,12 @@
             { id: 'image', label: 'Insert image', hint: '🖼', action: 'image' },
             { id: 'palette', label: 'Open command palette', hint: '⌘K', action: 'palette' },
             { id: 'issue', label: 'Link board card (live issue)', hint: '```issue', action: 'issue-picker' },
-            { id: 'panel', label: 'Panel (note / success / warning)', hint: '> [!note]', snippet: '> [!note] Heads up\n> Detail goes here\n' },
+            { id: 'panel-info', label: 'Panel · Info', hint: '> [!info]', snippet: panelSnippet('info'), selectText: 'Title' },
+            { id: 'panel-success', label: 'Panel · Success', hint: '> [!success]', snippet: panelSnippet('success'), selectText: 'Title' },
+            { id: 'panel-warning', label: 'Panel · Warning', hint: '> [!warning]', snippet: panelSnippet('warning'), selectText: 'Title' },
+            { id: 'panel-danger', label: 'Panel · Danger', hint: '> [!danger]', snippet: panelSnippet('danger'), selectText: 'Title' },
+            { id: 'panel-note', label: 'Panel · Note', hint: '> [!note]', snippet: panelSnippet('note'), selectText: 'Title' },
+            { id: 'panel-expand', label: 'Expandable panel', hint: '> [!expand]', snippet: panelSnippet('expand'), selectText: 'Title' },
             { id: 'toc', label: 'Table of contents', hint: '```toc', snippet: '```toc\n```\n' },
             { id: 'timeline', label: 'Timeline', hint: '```timeline', snippet: '```timeline\n2026-12-08 Shipped v1\n```\n' },
             { id: 'status', label: 'Status lozenge', hint: '{status:Done}', snippet: '{status:Done} ' },
@@ -6936,6 +7112,10 @@
             const resizeStart = useRef(null);
             const [showFontMenu, setShowFontMenu] = useState(false);
             const [showColorMenu, setShowColorMenu] = useState(false);
+            const [showToolsMenu, setShowToolsMenu] = useState(false);
+            const [caretMenuPos, setCaretMenuPos] = useState(null);
+            const slashMenuRef = useRef(null);
+            const langMenuRef = useRef(null);
             const extraToolsRef = useRef();
             const menuRef = useRef();
             const [menuPosition, setMenuPosition] = useState({ left: 8, top: 8 });
@@ -6975,6 +7155,11 @@
             const [findCurrent, setFindCurrent] = useState(0);
             const [slashQuery, setSlashQuery] = useState(null);
             const [slashIndex, setSlashIndex] = useState(0);
+            const [langQuery, setLangQuery] = useState(null);
+            const [langIndex, setLangIndex] = useState(0);
+            const langDismissRef = useRef(-1);
+            const slashQueryRef = useRef(null);
+            const langQueryRef = useRef(null);
             const [tablePicker, setTablePicker] = useState(null);
             const [issuePopup, setIssuePopup] = useState(null);
             const pendingIssueRef = useRef(null);
@@ -7009,6 +7194,7 @@
             }, [tablePicker]);
             const slashFiltered = slashQuery === null ? [] : MD_SLASH_COMMANDS.filter(c =>
                 (c.id + ' ' + c.label).toLowerCase().includes(slashQuery.toLowerCase()));
+            const langFiltered = langQuery === null ? [] : filterCodeLanguages(langQuery);
             const findMatches = useMemo(() => {
                 if (!findQuery) return [];
                 const out = [];
@@ -7191,15 +7377,84 @@
                     return;
                 }
                 const snippet = command.snippet || '';
+                if (command.selectText) {
+                    const at = snippet.indexOf(command.selectText);
+                    if (at >= 0) {
+                        commit(value.slice(0, lineStart) + snippet + value.slice(caret), lineStart + at, lineStart + at + command.selectText.length);
+                        return;
+                    }
+                }
                 commit(value.slice(0, lineStart) + snippet + value.slice(caret), lineStart + snippet.length);
             }
+            /* Viewport position just below (or above) the textarea caret, via a mirror div. */
+            function getCaretMenuPosition() {
+                const el = ta.current;
+                if (!el) return null;
+                const caret = el.selectionStart || 0;
+                const mirror = document.createElement('div');
+                const style = window.getComputedStyle(el);
+                ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'].forEach(prop => { mirror.style[prop] = style[prop]; });
+                mirror.style.boxSizing = 'border-box';
+                mirror.style.width = el.clientWidth + 'px';
+                mirror.style.whiteSpace = 'pre-wrap';
+                mirror.style.wordWrap = 'break-word';
+                mirror.style.position = 'absolute';
+                mirror.style.visibility = 'hidden';
+                mirror.style.top = '0';
+                mirror.style.left = '-9999px';
+                mirror.style.overflow = 'hidden';
+                mirror.textContent = el.value.substring(0, caret);
+                const marker = document.createElement('span');
+                marker.textContent = el.value.substring(caret) || '.';
+                mirror.appendChild(marker);
+                document.body.appendChild(mirror);
+                const cx = marker.offsetLeft, cy = marker.offsetTop;
+                document.body.removeChild(mirror);
+                const rect = el.getBoundingClientRect();
+                const lineHeightPx = parseFloat(style.lineHeight) || (fontSize || 13) * 1.7;
+                const menuW = 310, menuH = 264;
+                let left = rect.left + cx - el.scrollLeft;
+                let top = rect.top + cy - el.scrollTop + lineHeightPx;
+                left = Math.max(8, Math.min(left, window.innerWidth - menuW - 8));
+                if (top + menuH > window.innerHeight - 8) top = rect.top + cy - el.scrollTop - menuH - 4;
+                top = Math.max(8, top);
+                return { left, top };
+            }
+
             function updateSlashQuery(caret, text) {
                 const source = text === undefined ? value : text;
                 const lineStart = source.lastIndexOf('\n', caret - 1) + 1;
                 const before = source.slice(lineStart, caret);
                 const match = before.match(/^\s*\/([^\s/]*)$/);
-                setSlashQuery(match ? match[1] : null);
-                if (match) setSlashIndex(0);
+                const q = match ? match[1] : null;
+                setSlashQuery(q);
+                /* Reset to the first item only when the typed filter changes — keyup/click
+                   re-evaluations with the same query (e.g. after ArrowDown) must keep the
+                   keyboard selection where the user put it. */
+                if (match && slashQueryRef.current !== q) setSlashIndex(0);
+                slashQueryRef.current = q;
+                if (match) setCaretMenuPos(getCaretMenuPosition());
+            }
+
+            function updateLangQuery(caret, text) {
+                const source = text === undefined ? value : text;
+                const found = findFenceLangQuery(source, caret);
+                if (found && caret === langDismissRef.current) { setLangQuery(null); return; }
+                const q = found ? found.query : null;
+                setLangQuery(q);
+                if (found && langQueryRef.current !== q) setLangIndex(0);
+                langQueryRef.current = q;
+                if (found) setCaretMenuPos(getCaretMenuPosition());
+            }
+
+            function applyCodeLanguage(lang) {
+                const el = ta.current;
+                if (!el || !lang) return;
+                const res = applyCodeLanguageToText(value, el.selectionStart, lang);
+                setLangQuery(null);
+                langDismissRef.current = -1;
+                if (!res) return;
+                commit(res.value, res.caret);
             }
 
             function syncLineNumbers() {
@@ -7212,12 +7467,28 @@
                 syncLineNumbers();
             }, [lineNumbers, value, mode]);
 
+            /* Keep the keyboard-active dropdown item visible (arrow keys move the highlight,
+               the menu viewport must follow — mouse wheel already worked). */
+            function scrollMenuToActive(container) {
+                if (!container) return;
+                const item = container.querySelector('.md-slash-item.active');
+                if (!item) return;
+                const cRect = container.getBoundingClientRect();
+                const iRect = item.getBoundingClientRect();
+                if (iRect.top < cRect.top) container.scrollTop -= (cRect.top - iRect.top);
+                else if (iRect.bottom > cRect.bottom) container.scrollTop += (iRect.bottom - cRect.bottom);
+            }
+
+            useEffect(() => { scrollMenuToActive(slashMenuRef.current); }, [slashIndex, slashQuery]);
+            useEffect(() => { scrollMenuToActive(langMenuRef.current); }, [langIndex, langQuery]);
+
             useEffect(() => {
                 function onDoc(e) {
                     if (extraToolsRef.current && !extraToolsRef.current.contains(e.target) && !menuRef.current?.contains(e.target)) {
                         setShowFontMenu(
                             false);
                         setShowColorMenu(false);
+                        setShowToolsMenu(false);
                     }
                 }
                 document.addEventListener('pointerdown', onDoc);
@@ -7386,6 +7657,20 @@
                         nv = pre + '[' + p + '](url)' + post;
                         ns = s + 1;
                         ne = s + 1 + p.length; break;
+                    }
+                    case 'panel-info': case 'panel-success': case 'panel-warning': case 'panel-danger': case 'panel-note': case 'panel-expand': {
+                        const kind = type.slice('panel-'.length);
+                        if (sel.trim()) {
+                            const wrapped = sel.replace(/^\n+/, '').replace(/\n+$/, '').split('\n').map((l, idx) => (idx === 0 ? '> [!' + kind + '] ' : '> ') + l).join('\n') + '\n';
+                            nv = pre + wrapped + post;
+                            ns = s; ne = s + wrapped.length;
+                        } else {
+                            const snippet = panelSnippet(kind);
+                            nv = pre + snippet + post;
+                            const at = snippet.indexOf('Title');
+                            ns = s + at; ne = ns + 'Title'.length;
+                        }
+                        break;
                     }
                     case 'blocker': {
                         const b = '## BLOCKER\n' + (sel || 'Describe blocker') + '\n';
@@ -7642,7 +7927,13 @@
                     if (key === 'arrowdown') { e.preventDefault(); setSlashIndex(i => (i + 1) % slashFiltered.length); return; }
                     if (key === 'arrowup') { e.preventDefault(); setSlashIndex(i => (i - 1 + slashFiltered.length) % slashFiltered.length); return; }
                     if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); applySlashCommand(slashFiltered[slashIndex] || slashFiltered[0]); return; }
-                    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setSlashQuery(null); return; }
+                    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setSlashQuery(null); slashQueryRef.current = null; return; }
+                }
+                if (langQuery !== null && langFiltered.length) {
+                    if (key === 'arrowdown') { e.preventDefault(); setLangIndex(i => (i + 1) % langFiltered.length); return; }
+                    if (key === 'arrowup') { e.preventDefault(); setLangIndex(i => (i - 1 + langFiltered.length) % langFiltered.length); return; }
+                    if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); applyCodeLanguage((langFiltered[langIndex] || langFiltered[0]).id); return; }
+                    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); langDismissRef.current = el.selectionStart; setLangQuery(null); return; }
                 }
                 if (!['shift', 'alt'].includes(key) && !(e.shiftKey && e.altKey && /^arrow(left|right)$/.test(key))) expandStack.current = [];
                 if (ctrl && !e.shiftKey && !e.altKey && key === 'k') {
@@ -7918,7 +8209,13 @@
                 {
                     g: 'blk', items: [{ id: 'ul', l: '•', tip: 'Bullet' }, { id: 'ol', l: '1.', tip: 'List' },
                     { id: 'check', l: '☐', tip: 'Task' }, { id: 'quote', l: '❝', tip: 'Quote' },
-                    { id: 'codeblock', l: '</>', tip: 'Code block' }, { id: 'hr', l: '—', tip: 'HR' },
+                    { id: 'codeblock', l: '</>', tip: 'Code block' },
+                    { id: 'panel-info', l: 'i', tip: 'Panel: Info', st: { color: 'var(--blue)' } },
+                    { id: 'panel-success', l: '✓', tip: 'Panel: Success', st: { color: 'var(--green)' } },
+                    { id: 'panel-warning', l: '!', tip: 'Panel: Warning', st: { color: 'var(--amber)' } },
+                    { id: 'panel-danger', l: '✕', tip: 'Panel: Danger', st: { color: 'var(--red)' } },
+                    { id: 'panel-expand', l: '›', tip: 'Expandable panel', st: { color: 'var(--purple)' } },
+                    { id: 'hr', l: '—', tip: 'HR' },
                     { id: 'link', l: '🔗', tip: 'Link' }, { id: 'table', l: '▦', tip: 'Table' }]
                 },
                 {
@@ -7947,7 +8244,11 @@
                 },
                 {
                     g: 'blk', items: [{ id: 'ul', l: '•', tip: 'Bullet' }, { id: 'check', l: '☐', tip: 'Task' },
-                    { id: 'highlight', l: '🖍', tip: 'Highlight' }, {
+                    { id: 'highlight', l: '🖍', tip: 'Highlight' },
+                    { id: 'panel-info', l: 'i', tip: 'Panel: Info', st: { color: 'var(--blue)' } },
+                    { id: 'panel-warning', l: '!', tip: 'Panel: Warning', st: { color: 'var(--amber)' } },
+                    { id: 'panel-danger', l: '✕', tip: 'Panel: Danger', st: { color: 'var(--red)' } },
+                    { id: 'panel-expand', l: '›', tip: 'Expandable panel', st: { color: 'var(--purple)' } }, {
                         id: 'blocker', l: '🚫', tip: 'Blocker',
                         sp: true
                     }, { id: 'image', l: '🖼', tip: 'Image' }]
@@ -8006,12 +8307,12 @@
                     ...(fill ? { flex: 1, minHeight: 0, border: 'none' } : {})
                 }}>
                     <div className="md-editor-toolbar" style={{
-                        display: 'flex', alignItems: 'center', flexWrap: 'wrap', background: 'var(--bg4)',
+                        display: 'flex', alignItems: 'center', flexWrap: mobile ? 'nowrap' : 'wrap', background: 'var(--bg4)',
                         borderBottom: '1px solid var(--border)', padding: '4px 6px', gap: 2, rowGap: 3,
-                        flexShrink: 0
+                        flexShrink: 0, overflowX: mobile ? 'auto' : 'visible', scrollbarWidth: mobile ? 'none' : undefined
                     }}>
                         {extraToolbar}
-                        {TOOLS.map((g, gi) => (
+                        {(mobile ? TOOLS.slice(0, 1) : TOOLS).map((g, gi) => (
                             <React.Fragment key={g.g}>
                                 {gi > 0 && <div style={{
                                     width: 1, height: 14, background: 'var(--border2)',
@@ -8020,7 +8321,7 @@
                                 {g.items.map(t => (
                                     <button key={t.id} title={t.tip}
                                         style={{
-                                            padding: '3px 7px', borderRadius: 5, fontSize: 11,
+                                            padding: '3px 7px', borderRadius: 5, fontSize: 11, flexShrink: 0,
                                             fontWeight: 700, fontFamily: "'DM Mono',monospace",
                                             cursor: 'pointer', lineHeight: 1.5, color: t.sp ?
                                                 'var(--red)' : t.sj ? 'var(--amber)' :
@@ -8060,6 +8361,7 @@
                                         positionMenu(ev, 250, 48);
                                         setShowColorMenu(v => !v);
                                         setShowFontMenu(false);
+                                        setShowToolsMenu(false);
                                     }} aria-label="Text color"><Icon name="Palette" size="1em" /></button>
                                 {showColorMenu && renderMenu(
                                     <div ref={menuRef} style={{
@@ -8097,6 +8399,7 @@
                                         positionMenu(ev, 140, 160);
                                         setShowFontMenu(v => !v);
                                         setShowColorMenu(false);
+                                        setShowToolsMenu(false);
                                     }} aria-label="Font"><Icon name="Type" /></button>
                                 {showFontMenu && renderMenu(
                                     <div ref={menuRef} style={{
@@ -8129,6 +8432,60 @@
                                     </div>
                                 )}
                             </div>
+                            {mobile && (
+                                <div style={{ position: 'relative', flexShrink: 0 }}>
+                                    <button title="More tools" aria-label="More tools"
+                                        style={{
+                                            padding: '3px 7px', borderRadius: 5, fontSize: 13, fontWeight: 700,
+                                            cursor: 'pointer', color: 'var(--text2)', flexShrink: 0,
+                                            background: showToolsMenu ? 'var(--bg3)' : 'transparent', border: 'none', lineHeight: 1.5
+                                        }}
+                                        onMouseDown={ev => ev.preventDefault()} onClick={ev => {
+                                            positionMenu(ev, 260, 320);
+                                            setShowToolsMenu(v => !v);
+                                            setShowColorMenu(false);
+                                            setShowFontMenu(false);
+                                        }}>…</button>
+                                    {showToolsMenu && renderMenu(
+                                        <div ref={menuRef} style={{
+                                            position: fill ? 'fixed' : 'absolute', top: fill ? menuPosition.top : 'calc(100% + 4px)',
+                                            right: fill ? 'auto' : 0, left: fill ? menuPosition.left : 'auto', background: 'var(--bg2)',
+                                            border: '1px solid var(--border2)', borderRadius: 8, padding: 7, display: 'flex',
+                                            flexDirection: 'column', gap: 8, zIndex: 500, minWidth: 230, maxWidth: 'calc(100vw - 16px)',
+                                            boxShadow: 'var(--shadow)'
+                                        }}>
+                                            {TOOLS.slice(1).map(group => (
+                                                <div key={group.g}>
+                                                    <div style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.07em', color: 'var(--text3)', marginBottom: 4 }}>
+                                                        {({ fmt: 'Format', math: 'Math', hd: 'Heading', blk: 'Blocks', sp: 'Special' })[group.g] || group.g}
+                                                    </div>
+                                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                                                        {group.items.map(t => (
+                                                            <button key={t.id} type="button" title={t.tip} aria-label={t.tip}
+                                                                onMouseDown={ev => ev.preventDefault()}
+                                                                onClick={ev => {
+                                                                    setShowToolsMenu(false);
+                                                                    if (t.id === 'table') {
+                                                                        ev.preventDefault();
+                                                                        setTableHover({ rows: 3, cols: 3 });
+                                                                        setTablePicker({ source: 'button', size: { rows: 3, cols: 3 }, anchor: ev.currentTarget });
+                                                                    } else applyFmt(t.id);
+                                                                }}
+                                                                style={{
+                                                                    display: 'flex', alignItems: 'center', gap: 6, padding: '5px 9px', borderRadius: 6,
+                                                                    fontSize: 11, fontWeight: 600, cursor: 'pointer', color: 'var(--text2)',
+                                                                    background: 'var(--bg3)', border: '1px solid var(--border)', ...(t.st || {})
+                                                                }}>
+                                                                <Icon name={EDITOR_ICONS[t.id]} size={14} /><span>{t.tip}</span>
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                         </div>
                         {onSendToCard && <button type="button" title="Send selection (or unchecked tasks) to the board as cards"
                             aria-label="Send to board as cards"
@@ -8226,20 +8583,34 @@
                                 <div className="md-table-picker-hint">Click to insert · arrows + Enter · Esc closes</div>
                             </div>
                         )}
-                        {slashQuery !== null && slashFiltered.length > 0 && (
-                            <div className="md-slash-menu" role="listbox" aria-label="Insert">
+                        {slashQuery !== null && slashFiltered.length > 0 && ReactDOM.createPortal(
+                            <div ref={slashMenuRef} className="md-slash-menu" role="listbox" aria-label="Insert"
+                                style={{ left: caretMenuPos ? caretMenuPos.left : 12, top: caretMenuPos ? caretMenuPos.top : Math.max(8, window.innerHeight - 300) }}>
                                 {slashFiltered.map((command, index) => (
                                     <button type="button" key={command.id} role="option" aria-selected={index === slashIndex}
                                         className={'md-slash-item' + (index === slashIndex ? ' active' : '')}
                                         onMouseEnter={() => setSlashIndex(index)}
                                         onMouseDown={ev => { ev.preventDefault(); applySlashCommand(command); }}>
-                                        <Icon name={command.icon || 'Sparkles'} size={14} />
                                         <span>{command.label}</span>
                                         <span className="hint">{command.hint}</span>
                                     </button>
                                 ))}
                             </div>
-                        )}
+                        , document.body)}
+                        {langQuery !== null && langFiltered.length > 0 && ReactDOM.createPortal(
+                            <div ref={langMenuRef} className="md-slash-menu" role="listbox" aria-label="Code language"
+                                style={{ left: caretMenuPos ? caretMenuPos.left : 12, top: caretMenuPos ? caretMenuPos.top : Math.max(8, window.innerHeight - 300) }}>
+                                {langFiltered.map((lang, index) => (
+                                    <button type="button" key={lang.id} role="option" aria-selected={index === langIndex}
+                                        className={'md-slash-item' + (index === langIndex ? ' active' : '')}
+                                        onMouseEnter={() => setLangIndex(index)}
+                                        onMouseDown={ev => { ev.preventDefault(); applyCodeLanguage(lang.id); }}>
+                                        <span>{lang.label}</span>
+                                        <span className="hint">```{lang.id}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        , document.body)}
                         {(chord || gotoLine !== null) && <div role="status" style={{
                             position: 'absolute', right: 8, bottom: 8, zIndex: 5, maxWidth: 'calc(100% - 16px)', display: 'flex', alignItems: 'center', gap: 6,
                             background: 'var(--bg2)', border: '1px solid var(--border2)', borderRadius: 6, padding: '5px 9px',
@@ -8268,6 +8639,7 @@
                                 wrap={lineNumbers || !softWrap ? 'off' : 'soft'}
                                 onScroll={e => {
                                     syncLineNumbers();
+                                    if (slashQuery !== null || langQuery !== null) setCaretMenuPos(getCaretMenuPosition());
                                     if (mode === 'split' && previewRef.current && !scrollLock.current) {
                                         const el = e.currentTarget;
                                         const ratio = el.scrollHeight > el.clientHeight ? el.scrollTop / (el.scrollHeight - el.clientHeight) : 0;
@@ -8277,9 +8649,9 @@
                                         requestAnimationFrame(() => { scrollLock.current = false; });
                                     }
                                 }}
-                                onKeyUp={() => { centerCaret(); updateSlashQuery(ta.current?.selectionStart || 0); refreshSelToolbar(); }}
+                                onKeyUp={() => { centerCaret(); updateSlashQuery(ta.current?.selectionStart || 0); updateLangQuery(ta.current?.selectionStart || 0); refreshSelToolbar(); }}
                                 onMouseUp={() => refreshSelToolbar()}
-                                onClick={() => { centerCaret(); updateSlashQuery(ta.current?.selectionStart || 0); refreshSelToolbar(); }}
+                                onClick={() => { centerCaret(); updateSlashQuery(ta.current?.selectionStart || 0); updateLangQuery(ta.current?.selectionStart || 0); refreshSelToolbar(); }}
                                 style={{
                                     flex: 1, minWidth: 0, background: 'var(--bg3)', border: 'none',
                                     padding: '10px', fontSize: fontSize || 13,
@@ -8292,11 +8664,12 @@
                                     const v = ev.target.value;
                                     onChange(v);
                                     updateSlashQuery(ev.target.selectionStart || 0, v);
+                                    updateLangQuery(ev.target.selectionStart || 0, v);
                                     clearTimeout(historyTimer.current);
                                     historyTimer.current = setTimeout(() => pushHistory(v),
                                         400);
                                 }}
-                                placeholder={"Notes, steps, blockers...\n✦ /card /event /timer · /issue · /table\n⌕ Ctrl+F find · Ctrl+H replace\n⤴ Card → board · [[Tab]] links\n```issue cards · [!warning] panels\n{status:Done} · ```toc · ```timeline\n⌘K palette · paste 🖼 · ∑ math"}
+                                placeholder={"Notes, steps, blockers...\n✦ /card /event /timer · /issue · /table\n⌕ Ctrl+F find · Ctrl+H replace\n⤴ Card → board · [[Tab]] links\n```issue cards · /panel · ```js code\n{status:Done} · ```toc · ```timeline\n⌘K palette · paste 🖼 · ∑ math"}
                                 spellCheck={!!spellCheckEnabled} />
                             </div>
                         )}

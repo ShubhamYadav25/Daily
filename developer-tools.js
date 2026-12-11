@@ -49,6 +49,14 @@
         padding: '10px 12px', fontSize: 12, fontFamily: MONO, color: 'var(--text)',
         lineHeight: 1.65, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word'
     };
+    /* Coloured code via code-highlight.js (loaded before this file); plain text when absent. */
+    function highlightedText(text, lang) {
+        var hl = (typeof window !== 'undefined' && window.DailyCodeHighlight) || null;
+        if (!hl || !lang) return text;
+        return hl.tokenize(text, lang).map(function (tok, index) {
+            return tok.cls ? h('span', { key: index, className: 'tok-' + tok.cls }, tok.text) : tok.text;
+        });
+    }
     var INPUT = {
         background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 8,
         padding: '7px 10px', fontSize: 12, color: 'var(--text)', outline: 'none',
@@ -2325,6 +2333,16 @@
             return pretty ? prettyPayload(responseText, state.response.contentType) : responseText;
         }, [responseText, pretty, state.response]);
 
+        var displayLang = useMemo(function () {
+            var type = (state.response && state.response.contentType) || '';
+            if (/json/.test(type)) return 'json';
+            if (/xml/.test(type)) return 'xml';
+            if (/html/.test(type)) return 'html';
+            if (/javascript/.test(type)) return 'javascript';
+            if (/css/.test(type)) return 'css';
+            return '';
+        }, [state.response]);
+
         function recordHistory(entry) {
             setHistory(function (previous) {
                 var next = [entry].concat(previous).slice(0, 30);
@@ -2691,7 +2709,7 @@
                                         );
                                     })
                             )
-                            : h('pre', { style: Object.assign({}, PRE, { userSelect: 'text' }), tabIndex: 0 }, displayBody || h('span', { style: { color: 'var(--text3)' } }, '(empty response body)'))
+                            : h('pre', { style: Object.assign({}, PRE, { userSelect: 'text' }), tabIndex: 0, className: displayLang ? 'daily-code' : undefined }, displayBody ? highlightedText(displayBody, displayLang) : h('span', { style: { color: 'var(--text3)' } }, '(empty response body)'))
             ),
             h(Stats, null,
                 h('span', null, 'Request: ', h('b', { style: { color: 'var(--text2)' } }, draft.method + ' ' + (requestUrl || '—'))),
@@ -7315,7 +7333,7 @@
         function copyOut(text, label) {
             copyText(text).then(function (ok) { if (ok) markCopied(label || 'Copied'); });
         }
-        function twoPane(leftTitle, leftNode, rightTitle, result, rightMeta) {
+        function twoPane(leftTitle, leftNode, rightTitle, result, rightMeta, highlightLang) {
             /* Single stacked column (input on top, output below) — keeps one clear
                reading line on every screen size and matches the other Daily tools. */
             return h('div', {
@@ -7327,7 +7345,7 @@
                     result && result.error
                         ? h(ErrorNote, null, result.error)
                         : result && result.output
-                            ? h('pre', { style: PRE, tabIndex: 0 }, result.output)
+                            ? h('pre', { style: PRE, tabIndex: 0, className: highlightLang ? 'daily-code' : undefined }, highlightedText(result.output, highlightLang))
                             : h(EmptyHint, null, h(Icon, { name: 'Braces', size: 22 }), h('span', null, 'Output appears here.'))
                 )
             );
@@ -7355,7 +7373,7 @@
                     h(Btn, { Icon: Icon, icon: 'Copy', disabled: !codeResult.output, onClick: function () { copyOut(codeResult.output); }, title: 'Copy generated code' }, copied || 'Copy'),
                     h('span', { style: { marginLeft: 'auto', fontSize: 11, color: 'var(--text3)' } }, 'JSON → types, classes & SQL tables')
                 ),
-                twoPane('JSON input', taInput(codeInput, setCodeInput, 'Paste JSON…', 'JSON input for code generation'), 'Generated code', codeResult, codeResult.output ? formatBytes(byteLength(codeResult.output)) : '')
+                twoPane('JSON input', taInput(codeInput, setCodeInput, 'Paste JSON…', 'JSON input for code generation'), 'Generated code', codeResult, codeResult.output ? formatBytes(byteLength(codeResult.output)) : '', codeLang)
             );
         }
         function renderConvert() {
@@ -7372,7 +7390,7 @@
                         h('input', { type: 'text', value: convTable, onChange: function (e) { setConvTable(e.target.value); }, spellCheck: false, style: Object.assign({}, INPUT, { width: 120, padding: '4px 8px', fontFamily: MONO }), 'aria-label': 'SQL table name' })) : null),
                     h(Btn, { Icon: Icon, icon: 'Copy', disabled: !convResult.output, onClick: function () { copyOut(convResult.output); }, title: 'Copy converted output' }, copied || 'Copy')
                 ),
-                twoPane('Input', taInput(convText, setConvText, 'Paste CSV, JSON, or TOML…', 'Conversion input'), 'Output', convResult, convResult.output ? formatBytes(byteLength(convResult.output)) : '')
+                twoPane('Input', taInput(convText, setConvText, 'Paste CSV, JSON, or TOML…', 'Conversion input'), 'Output', convResult, convResult.output ? formatBytes(byteLength(convResult.output)) : '', ({ 'csv-json': 'json', 'json-sql': 'sql', 'json-md': 'markdown', 'toml-json': 'json', 'json-toml': 'toml' })[convMode] || '')
             );
         }
         function renderSchema() {
@@ -7461,7 +7479,7 @@
                         h('input', { type: 'text', value: jpQuery, onChange: function (e) { setJpQuery(e.target.value); }, spellCheck: false, style: Object.assign({}, INPUT, { width: 260, padding: '5px 9px', fontFamily: MONO }), 'aria-label': 'JSONPath query', placeholder: '$.store.book[*].author' })),
                     h(Btn, { Icon: Icon, icon: 'Copy', disabled: !jpResult.output, onClick: function () { copyOut(jpResult.output); }, title: 'Copy matches' }, copied || 'Copy matches')
                 ),
-                twoPane('JSON document', taInput(jpJson, setJpJson, 'Paste JSON…', 'JSON document for JSONPath'), 'Matches', jpResult, '')
+                twoPane('JSON document', taInput(jpJson, setJpJson, 'Paste JSON…', 'JSON document for JSONPath'), 'Matches', jpResult, '', 'json')
             );
         }
         function renderHashFile() {
@@ -7547,7 +7565,7 @@
                     h(Btn, { Icon: Icon, icon: 'Copy', disabled: !mockResult.output, onClick: function () { copyOut(mockResult.output, 'Code copied'); }, title: 'Copy generated server code' }, copied || 'Copy code'),
                     h(Btn, { Icon: Icon, icon: 'Download', disabled: !mockResult.output, onClick: function () { downloadText(mockResult.output, mockFormat === 'express' ? 'mock-api.js' : mockFormat === 'python' ? 'mock_api.py' : 'mock-api.html', mockFormat === 'html' ? 'text/html' : 'text/plain'); }, title: 'Download generated file' }, 'Download')
                 ),
-                twoPane('Routes (JSON array)', taInput(mockRoutesText, setMockRoutesText, '[{"method":"GET","path":"/api/users","json":{"users":[]}}]', 'Mock API routes JSON'), 'Generated server', mockResult, '')
+                twoPane('Routes (JSON array)', taInput(mockRoutesText, setMockRoutesText, '[{"method":"GET","path":"/api/users","json":{"users":[]}}]', 'Mock API routes JSON'), 'Generated server', mockResult, '', mockFormat === 'express' ? 'javascript' : mockFormat === 'python' ? 'python' : 'html')
             );
         }
         function renderHar() {

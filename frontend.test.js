@@ -1219,3 +1219,170 @@ test('calendar exposes a collapsed CSV import that keeps the saved CSV', () => {
     assert.ok(source.includes('aria-label="Import events"'));
     assert.ok(!source.includes('>Mini calendar<'), 'mini calendar removed from the events screen sidebar');
 });
+
+function mdHarness(withHighlighter = true) {
+    const context = { window: {}, console };
+    vm.createContext(context);
+    if (withHighlighter) {
+        vm.runInContext(fs.readFileSync(path.join(__dirname, 'code-highlight.js'), 'utf8'), context);
+    }
+    const start = source.indexOf('function escH(s)');
+    const end = source.indexOf('function fitPanel(size)', start);
+    vm.runInContext('var iconHTML = function () { return ""; }; var FONT_FAMILIES = {};', context);
+    vm.runInContext(source.slice(start, end), context);
+    return context;
+}
+
+test('markdown code fences are syntax-highlighted by language, including curl', () => {
+    const h = mdHarness();
+    const js = h.renderMd('```js\nconst x = "hi";\n```');
+    assert.ok(js.includes('class="language-js"'), js);
+    assert.ok(js.includes('data-lang="js"'), js);
+    assert.ok(js.includes('tok-kw">const'), js);
+    assert.ok(js.includes('tok-str">'), js);
+
+    const curl = h.renderMd("```curl\ncurl 'https://api.example.com/items' \\\n  -X POST \\\n  -H 'Accept: application/json'\n```");
+    assert.ok(curl.includes('tok-builtin">curl'), curl);
+    assert.ok(curl.includes('tok-url">https://api.example.com/items'), curl);
+    assert.ok(curl.includes('tok-flag">-X'), curl);
+    assert.ok(curl.includes('tok-kw">POST'), curl);
+    assert.ok(curl.includes('tok-prop">Accept'), curl);
+
+    /* code content stays escaped, never raw HTML */
+    const evil = h.renderMd('```js\nconst s = "<b>x</b>";\n```');
+    assert.ok(!evil.includes('<b>x</b>'), evil);
+    assert.ok(evil.includes('&lt;b&gt;'), evil);
+
+    /* special fences keep working and are not highlighted as code */
+    assert.ok(h.renderMd('```timeline\n2026-12-08 Shipped v1\n```').includes('Timeline'));
+    assert.ok(h.renderMd('```issue\nmissing-id\n```').includes('Issue not found'));
+});
+
+test('markdown code fences fall back to plain escaped text without the highlighter', () => {
+    const h = mdHarness(false);
+    const html = h.renderMd('```js\nconst x = "<b>";\n```');
+    assert.ok(html.includes('const x ='), html);
+    assert.ok(!html.includes('tok-kw'), html);
+    assert.ok(html.includes('&lt;b&gt;'), html);
+});
+
+test('code fence language suggestions filter, detect the fence line and apply cleanly', () => {
+    const h = mdHarness();
+    const ids = q => h.filterCodeLanguages(q).map(lang => lang.id);
+    assert.equal(ids('')[0], 'js');
+    assert.ok(ids('').length >= 35, ids('').join(','));
+    assert.equal(ids('js')[0], 'js');
+    assert.ok(ids('py').includes('python'), ids('py').join(','));
+    assert.ok(ids('c').includes('curl') && ids('c').includes('cpp'), ids('c').join(','));
+    assert.ok(ids('sh').includes('bash'), ids('sh').join(','));
+    assert.equal(JSON.stringify(ids('zzzz')), JSON.stringify([]));
+
+    const opening = h.findFenceLangQuery('```j', 4);
+    assert.equal(opening.query, 'j');
+    assert.equal(opening.lineStart, 0);
+    const secondBlock = h.findFenceLangQuery('intro\n```py', 11);
+    assert.equal(secondBlock.query, 'py');
+    assert.equal(secondBlock.lineStart, 6);
+    /* a closing fence (inside an open block) and mid-line backticks never suggest */
+    const closed = '```js\ncode\n```';
+    assert.equal(h.findFenceLangQuery(closed, closed.length), null);
+    assert.equal(h.findFenceLangQuery('x ```j', 6), null);
+    assert.equal(h.findFenceLangQuery('plain text', 5), null);
+
+    const applied = h.applyCodeLanguageToText('```j', 4, 'js');
+    assert.equal(applied.value, '```js\n\n```');
+    assert.equal(applied.caret, 6);
+    const withBody = h.applyCodeLanguageToText('```\ncode\n```', 3, 'python');
+    assert.equal(withBody.value, '```python\n\ncode\n```');
+    assert.equal(withBody.caret, 10);
+
+    /* editor wiring is present */
+    assert.ok(source.includes('aria-label="Code language"'));
+    assert.ok(source.includes('updateLangQuery'));
+    assert.ok(source.includes('applyCodeLanguage('));
+});
+
+test('info and danger panels render Confluence-style while legacy kinds still work', () => {
+    const h = mdHarness();
+    /* the text after [!kind] is the panel title; the kind name itself is never shown */
+    const info = h.renderMd('> [!info] Heads up\n> Detail here');
+    assert.ok(info.includes('md-panel-note'), info);
+    assert.ok(info.includes('md-panel-title'), info);
+    assert.ok(info.includes('Heads up'), info);
+    assert.ok(!info.includes('Info'), info);
+    assert.ok(info.includes('Detail here'), info);
+
+    const danger = h.renderMd('> [!danger] Backups broken\n> Fix tonight');
+    assert.ok(danger.includes('md-panel-error'), danger);
+    assert.ok(danger.includes('Backups broken'), danger);
+    assert.ok(!danger.includes('Danger'), danger);
+    assert.ok(danger.includes('Fix tonight'), danger);
+
+    const legacy = h.renderMd('> [!note] Old note\n> Body');
+    assert.ok(legacy.includes('md-panel-note') && legacy.includes('Old note') && !legacy.includes('> Note<'), legacy);
+    const warning = h.renderMd('> [!warning] Careful\n> Body');
+    assert.ok(warning.includes('md-panel-warning') && warning.includes('Careful') && !warning.includes('Warning'), warning);
+
+    /* no title written: no title row at all, body still renders */
+    const untitled = h.renderMd('> [!warning]\n> Just the body');
+    assert.ok(!untitled.includes('md-panel-title'), untitled);
+    assert.ok(untitled.includes('Just the body'), untitled);
+
+    assert.equal(h.panelSnippet('danger'), '> [!danger] Title\n> Write the panel text.\n');
+    assert.ok(source.includes('panel-info') && source.includes('panel-danger'));
+});
+
+test('expandable panel renders as a collapsed details block with the written title', () => {
+    const h = mdHarness();
+    const html = h.renderMd('> [!expand] Shipping checklist\n> Item one\n> Item two');
+    assert.ok(html.includes('<details class="md-panel md-panel-expand">'), html);
+    assert.ok(html.includes('<summary>'), html);
+    assert.ok(html.includes('md-expand-chevron'), html);
+    assert.ok(html.includes('Shipping checklist'), html);
+    assert.ok(html.includes('Item one') && html.includes('Item two'), html);
+    assert.ok(!html.includes('>Expand<') && !html.includes('open='), html);
+
+    /* aliases work the same; untitled expand still renders a clickable summary + body */
+    const alias = h.renderMd('> [!details] More info\n> Body text');
+    assert.ok(alias.includes('<details') && alias.includes('More info') && alias.includes('Body text'), alias);
+    const untitled = h.renderMd('> [!toggle]\n> Body only');
+    assert.ok(untitled.includes('<details') && untitled.includes('<summary>') && untitled.includes('Body only'), untitled);
+
+    /* `>`-prefixed body: blank `>` separators keep paragraphs apart, nested code fences render */
+    const multi = h.renderMd('> [!expand] Shubham\n> First para\n>\n> Second para\n>\n> ```js\n> const x = 1;\n> ```');
+    assert.ok(multi.includes('<details') && multi.includes('Shubham'), multi);
+    assert.ok(multi.includes('First para') && multi.includes('Second para'), multi);
+    assert.ok(multi.includes('<pre') && multi.includes('tok-kw">const'), multi);
+
+    /* free-form fence form: no `>` prefixes, body is full markdown incl. code blocks */
+    const fenced = h.renderMd('````expand Fence title\nBody **bold** text\n\n```python\nprint("hi")\n```\n````');
+    assert.ok(fenced.includes('<details') && fenced.includes('Fence title') && fenced.includes('Body'), fenced);
+    assert.ok(fenced.includes('<pre') && fenced.includes('tok-builtin">print'), fenced);
+    const simpleFence = h.renderMd('```expand Simple\nBody line\n```');
+    assert.ok(simpleFence.includes('<details') && simpleFence.includes('Body line'), simpleFence);
+    assert.ok(h.panelSnippet('expand').startsWith('````expand Title'));
+
+    /* entry points: slash command, toolbar button, applyFmt case */
+    assert.ok(source.includes("panelSnippet('expand')"));
+    assert.ok(source.includes("case 'panel-expand'"));
+    assert.ok(source.includes("'panel-expand': 'ChevronRight'"));
+});
+
+test('slash and language menus anchor at the caret; mobile toolbar overflows into a last-position menu', () => {
+    assert.ok(source.includes('getCaretMenuPosition'));
+    assert.ok(source.includes('createPortal'), 'menus escape the editor overflow clipping');
+    assert.ok(source.includes('setCaretMenuPos(getCaretMenuPosition())'));
+    assert.ok(source.includes('showToolsMenu'));
+    assert.ok(source.includes('aria-label="More tools"'));
+    assert.ok(source.includes('TOOLS.slice(0, 1)'), 'mobile shows only the primary tool group in the row');
+    assert.ok(source.includes('TOOLS.slice(1)'), 'remaining groups live in the overflow menu');
+    assert.ok(source.includes("overflowX: mobile ? 'auto' : 'visible'"));
+    /* arrow-key navigation scrolls the active item into view; dropdowns are text-only */
+    assert.ok(source.includes('scrollMenuToActive'));
+    assert.ok(source.includes('slashMenuRef') && source.includes('langMenuRef'));
+    assert.ok(!source.includes("command.icon || 'Sparkles'"), 'no sparkle/star icon in the slash dropdown');
+    assert.ok(!source.includes('<Icon name="Code" size={14} />'), 'no icon in the language dropdown');
+    /* keyup re-evaluation must not reset the selection back to the first item after ArrowDown */
+    assert.ok(source.includes('slashQueryRef.current !== q'), 'slash index resets only when the filter query changes');
+    assert.ok(source.includes('langQueryRef.current !== q'), 'language index resets only when the filter query changes');
+});

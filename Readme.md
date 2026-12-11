@@ -6,6 +6,8 @@
 
 *Plan beautifully. Think clearly. Done, daily.*
 
+**Plan beautifully. Create fearlessly. Ship together.**
+
 </div>
 
 <div align="center">
@@ -29,15 +31,13 @@ Open it and plan the day; close it and everything is still there.
 
 <div align="center">
 
-<img src="image.png" alt="Daily board" width="82%">
+<video src="demo.mp4" controls muted loop playsinline width="82%" aria-label="Daily demo video — a tour of every feature"></video>
 
-</div>
+**This is Daily.** *The launch film — 60 seconds, every section, with titles.*
 
-<div align="center">
+0:00 Daily · 0:02 Plan beautifully · 0:06 Home · 0:10 Board · 0:14 Scratchpad · 0:18 Calendar · 0:22 Team · 0:25 Collaborate · 0:27 Image Editor · 0:31 Color Studio · 0:35 Typography · 0:39 Layout & Effects · 0:43 Every tool, one launcher · 0:47 Developer Toolkit · 0:51 PDF Editor · 0:55 Private by design
 
-<img src="demo.gif" alt="Daily in motion — home to board" width="82%">
-
-*From the calm home screen to the board — Daily in motion.*
+▶ [Watch the demo](demo.mp4)
 
 </div>
 
