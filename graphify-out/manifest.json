@@ -12,9 +12,9 @@
     "semantic_hash": ""
   },
   "Backend/server.js": {
-    "mtime": 1797010703.3425682,
-    "seen": 1797010711.0217059,
-    "ast_hash": "300c244c82057c7f057afcad30e25ad7",
+    "mtime": 1797058058.4602187,
+    "seen": 1797058524.544342,
+    "ast_hash": "014d1f08d08a1dcfe7103da6c61e105a",
     "semantic_hash": ""
   },
   "AGENTS.md": {
@@ -30,9 +30,9 @@
     "semantic_hash": ""
   },
   "index.html": {
-    "mtime": 1797013995.2313552,
-    "seen": 1797014072.5283751,
-    "ast_hash": "3533f02c430a581af2bbe2f1f8707fda",
+    "mtime": 1797102359.5772195,
+    "seen": 1797102417.3517883,
+    "ast_hash": "f1d1dd4638973827201337f0a1312bb0",
     "semantic_hash": ""
   },
   "daily-icon.png": {
@@ -258,9 +258,9 @@
     "semantic_hash": ""
   },
   "tests/frontend.test.js": {
-    "mtime": 1797014048.6369064,
-    "seen": 1797014072.528349,
-    "ast_hash": "f5a59e7c5d3553f131589a99cbeef438",
+    "mtime": 1797064391.622883,
+    "seen": 1797064411.1153975,
+    "ast_hash": "860f4f8080bb83f9935ce8707677af63",
     "semantic_hash": ""
   },
   "tests/hr-tools.test.js": {
@@ -327,6 +327,18 @@
     "mtime": 1797010883.6561208,
     "seen": 1797010889.4918826,
     "ast_hash": "69d68e97680e3606e22c133db0b78ca2",
+    "semantic_hash": ""
+  },
+  "Backend/org.js": {
+    "mtime": 1797101917.406797,
+    "seen": 1797102417.351693,
+    "ast_hash": "cf5903d7134d7f7701438165548cfd3f",
+    "semantic_hash": ""
+  },
+  "tests/org-auth.test.js": {
+    "mtime": 1797101974.7478623,
+    "seen": 1797102417.3517756,
+    "ast_hash": "e29fc1f56aafc1b3c729644cce993f55",
     "semantic_hash": ""
   },
   "Backend/package-lock.json": {

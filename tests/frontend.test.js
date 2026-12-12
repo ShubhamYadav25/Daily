@@ -361,6 +361,54 @@ test('json graph layout places children right of parents without sibling overlap
     assert.equal(collapsedLayout.positions['db.opts'], undefined);
 });
 
+test('organization helpers convert relay urls and round-trip the stored session', () => {
+    const store = new Map();
+    const context = {
+        localStorage: {
+            getItem: key => (store.has(key) ? store.get(key) : null),
+            setItem: (key, value) => store.set(key, String(value)),
+            removeItem: key => store.delete(key)
+        },
+        fetch: () => Promise.reject(new Error('unused'))
+    };
+    vm.createContext(context);
+    const start = source.indexOf('function orgApiBase(');
+    vm.runInContext(source.slice(start, source.indexOf('function loadSnapshots()', start)), context);
+    assert.equal(context.orgApiBase('wss://daily-2.onrender.com'), 'https://daily-2.onrender.com');
+    assert.equal(context.orgApiBase('ws://localhost:3000/'), 'http://localhost:3000');
+    assert.equal(context.orgApiBase(''), '');
+    assert.equal(context.orgDefaultBase('https://daily-2.onrender.com', 'file:', ''), 'http://127.0.0.1:8080');
+    assert.equal(context.orgDefaultBase('https://daily-2.onrender.com', 'http:', 'http://127.0.0.1:9000/'), 'http://127.0.0.1:9000');
+    assert.equal(context.orgDefaultBase('https://daily-2.onrender.com', 'http:', ''), 'https://daily-2.onrender.com');
+    assert.equal(context.orgDefaultBase('https://daily-2.onrender.com/', 'https:', ''), 'https://daily-2.onrender.com');
+    assert.equal(context.orgSessionLoad(), null);
+    const session = { token: 'tok', org: { id: 'org-1', name: 'Acme' }, user: { id: 'user-1', role: 'owner' }, relay: 'https://relay.test' };
+    context.orgSessionSave(session);
+    assert.deepEqual(JSON.parse(JSON.stringify(context.orgSessionLoad())), session);
+    context.orgSessionSave(null);
+    assert.equal(context.orgSessionLoad(), null);
+    assert.equal(JSON.stringify(context.orgAssignableMembers([
+        { id: '1', name: 'Ada Admin', role: 'admin' },
+        { id: '2', name: 'Ollie Owner', role: 'owner' },
+        { id: '3', name: 'Mia Member', role: 'member' },
+        { id: '4', name: 'No Role' }
+    ])), JSON.stringify([
+        { id: '2', name: 'Ollie Owner' },
+        { id: '3', name: 'Mia Member' },
+        { id: '4', name: 'No Role' }
+    ]));
+    assert.equal(JSON.stringify(context.orgAssignableMembers(null)), '[]');
+    assert.equal(context.orgShareUrl('http://127.0.0.1:8080/', 'tok en'), 'http://127.0.0.1:8080/?orgShare=tok%20en');
+    assert.equal(context.orgShareUrl('https://daily-2.onrender.com', 'abc'), 'https://daily-2.onrender.com/?orgShare=abc');
+});
+
+test('share join view survives the signed-out session effect', () => {
+    assert.ok(source.includes("if (!sessionToken) { if (!shareToken) setView('choose'); return; }"),
+        'signed-out recipients of a share link must stay on the join view');
+    assert.ok(source.includes("if (!shareToken) setView('home')"));
+    assert.ok(source.includes("?orgShare=") || source.includes("get('orgShare')"));
+});
+
 const featureSource = source.slice(source.indexOf('const APP_FEATURES = ['), source.indexOf('function useGuideFocus'));
 const features = vm.runInNewContext(featureSource + '\nAPP_FEATURES');
 const actionSource = source.slice(source.indexOf('function runFeature(id)'), source.indexOf('function addToast(msg'));

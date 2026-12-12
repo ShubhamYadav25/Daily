@@ -8980,13 +8980,14 @@
             }
         }
 
-        function CardModal({ card, col, cols, onClose, onSave, onDelete, onMove, now, timers, setTimers, addToast, onLiveChange, participants = [], displayName = 'You', onCommentActivity = null, onMention = null, onDuplicate = null }) {
+        function CardModal({ card, col, cols, onClose, onSave, onDelete, onMove, now, timers, setTimers, addToast, onLiveChange, participants = [], displayName = 'You', onCommentActivity = null, onMention = null, onDuplicate = null, assignableMembers = [] }) {
             const confirm = useConfirm();
             const [editing, setEditing] = useState(!card.content);
             const [task, setTask] = useState(card.task);
             const [priority, setPriority] = useState(card.priority || 'None');
             const [content, setContent] = useState(card.content || '');
             const [expiryDays, setExpiryDays] = useState(card.expiryDays ?? null);
+            const [assigneeId, setAssigneeId] = useState(card.assigneeId || '');
             const [color, setColor] = useState(card.color || '');
             const [commentDraft, setCommentDraft] = useState('');
             const [commentsOpen, setCommentsOpen] = useState(() => { try { return typeof window === 'undefined' || !window.matchMedia || !window.matchMedia('(max-width: 760px)').matches; } catch { return true; } });
@@ -9051,6 +9052,7 @@
                 setContent(card.content || '');
                 setColor(card.color || '');
                 setExpiryDays(card.expiryDays ?? null);
+                setAssigneeId(card.assigneeId || '');
             }, [card, editing, !!onLiveChange]);
 
             function editField(field, value, setter) {
@@ -9068,7 +9070,8 @@
 
             function saveCard() {
                 if (!onLiveChange) onSave({
-                    ...card, task, priority, content, expiryDays, color, updatedAt: new Date()
+                    ...card, task, priority, content, expiryDays, color,
+                    assigneeId: assigneeId || null, updatedAt: new Date()
                         .toISOString()
                 });
                 setEditing(false);
@@ -9298,6 +9301,13 @@
                                                     .value) : null, setExpiryDays)}><option value=''>Never</option><option
                                                         value='3'>3d</option><option value='7'>7d</option><option
                                                             value='14'>14d</option></select></div>
+                                        {assignableMembers.length > 0 && (
+                                            <div><label className="flabel">Assigned to</label><select className="fselect"
+                                                value={assigneeId} onChange={e => editField('assigneeId', e.target.value || null, setAssigneeId)}>
+                                                <option value=''>Unassigned</option>
+                                                {assignableMembers.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+                                            </select></div>
+                                        )}
                                     </div>
                                     <div className="fgroup"><label className="flabel">Card Color</label><
                                         CardColorPicker color={color} onChange={value => editField('color', value, setColor)} /></div>
@@ -9311,6 +9321,7 @@
                                     if (onLiveChange) onLiveChange(card.id, { content: v });
                                     else onSave({
                                         ...card, task, priority, content: v, expiryDays, color,
+                                        assigneeId: assigneeId || null,
                                         updatedAt: new Date().toISOString()
                                     });
                                 }} imageSizes={imageSizes}
@@ -9371,6 +9382,7 @@
                             setContent(card.content);
                             setPriority(card.priority);
                             setColor(card.color || '');
+                            setAssigneeId(card.assigneeId || '');
                         }}>{onLiveChange ? 'Finish editing' : 'Cancel'}</button>{!onLiveChange && <button className="btn primary"
                             onClick={saveCard}>Save</button>}</div>}
                     </div>
@@ -9663,7 +9675,7 @@
         }
 
         /* ── CARD COMPONENT ── */
-        function Card({ card, onOpen, onDragStart, onDragOver, onDropOnCard, onHoldStart, holding, onQuickMove, onHideCard, now, timer, viewers = [] }) {
+        function Card({ card, onOpen, onDragStart, onDragOver, onDropOnCard, onHoldStart, holding, onQuickMove, onHideCard, now, timer, viewers = [], assignee = null }) {
             const [dragSide, setDragSide] = useState(null);
             const blocker = parseBlocker(card.content);
             const days = Math.floor(((now || Date.now()) - new Date(card.createdAt).getTime()) / 864e5);
@@ -9728,6 +9740,12 @@
                         <button className="chbtn" title="Hide card" aria-label={'Hide card: ' + card.task}
                             onClick={e => { e.stopPropagation(); onHideCard(card.id); }}>
                             <Icon name="EyeOff" size={14} /></button>
+                        {assignee && (
+                            <span title={'Assigned to ' + assignee.name} aria-label={'Assigned to ' + assignee.name}
+                                style={{ marginLeft: 'auto', display: 'flex' }}>
+                                {teamAvatar(assignee)}
+                            </span>
+                        )}
                     </div>
                     {blocker && <div className="card-blocker"><div className="blocker-lbl"><Icon name="CircleAlert" size="1em" /> BLOCKER</div><div
                         style={{ lineHeight: 1.35 }}>{blocker.slice(0, 120)}{blocker.length > 120 ? '…' :
@@ -9739,7 +9757,7 @@
         /* ── COLUMN ── */
         function Column({ colData, cards, allCols, onCardDrop, onCardReorder, onColDragStart, onColDrop, onColDragOver,
             onOpen, onAddCard, onDeleteCol, onToggleLock, onRenameCol, dragCardId, isColDragging, isColDropTarget, now,
-            timers, onClearCards, onQuickMoveCard, onQuickMoveColumn, onHoldStart, holdingCardId, holdTarget, holdPreview, onHideCard, onHideColumn, viewersByCard = {}, collapsed = false, onToggleCollapse = null }) {
+            timers, onClearCards, onQuickMoveCard, onQuickMoveColumn, onHoldStart, holdingCardId, holdTarget, holdPreview, onHideCard, onHideColumn, viewersByCard = {}, collapsed = false, onToggleCollapse = null, assigneesById = {} }) {
             const [renaming, setRenaming] = useState(false);
             const [renameVal, setRenameVal] = useState(colData.label);
             const [menuOpen, setMenuOpen] = useState(false);
@@ -9847,6 +9865,7 @@
                         {cards.length === 0 && !(holdTarget === colData.id && holdPreview) && <div className="col-empty"><Icon name="Inbox" size={22} /><span>Drop cards
                                     here</span></div>}
                         {cards.map(c => <Card key={c.id} card={c} now={now} timer={timers[c.id] || null} viewers={viewersByCard[c.id] || []}
+                            assignee={(c.assigneeId && assigneesById[c.assigneeId]) || null}
                             onOpen={onOpen}
                             onHoldStart={onHoldStart}
                             holding={holdingCardId === c.id}
@@ -16127,6 +16146,1087 @@
             );
         }
 
+        /* ══════════════════════════════════════════════════════════
+           ORGANIZATION ACCOUNT
+           The app always opens as Individual (localStorage only, exactly
+           as before). The header Building2 button opens this panel:
+           Individual sign-in is just a display name on this device;
+           Organization sign-in talks to /api/org on the relay and its
+           boards/members live in Postgres. Opening an organization
+           board swaps it into the main board (personal board backed up)
+           and debounced-saves every change back to the server.
+           ══════════════════════════════════════════════════════════ */
+        function OrgPanel({ onClose, relayBase, session, onSession, displayName, setDisplayName, addToast, onOpenBoard, orgBoard, onCloseOrgBoard, shareToken = '', onShareConsumed = null }) {
+            const { compact: mobile, panelRef } = usePanelLayout();
+            const confirm = useConfirm();
+            const [orgBase, setOrgBase] = useState(() => {
+                if (session && session.relay) return session.relay;
+                let stored = '';
+                try { stored = localStorage.getItem('daily_org_relay') || ''; } catch (e) { }
+                return orgDefaultBase(relayBase, typeof location !== 'undefined' ? location.protocol : '', stored);
+            });
+            const base = orgBase;
+            const [view, setView] = useState(shareToken ? 'join' : (session ? 'home' : 'choose'));
+            const [tab, setTab] = useState('boards');
+            const [busy, setBusy] = useState(false);
+            const [error, setError] = useState('');
+            const [me, setMe] = useState(session ? session.user : null);
+            const [members, setMembers] = useState([]);
+            const [candidates, setCandidates] = useState([]);
+            const [pwForId, setPwForId] = useState(null);
+            const [pwDraft, setPwDraft] = useState('');
+            const [boards, setBoards] = useState([]);
+            const [issued, setIssued] = useState([]);
+            const [copiedEmail, setCopiedEmail] = useState('');
+            const [nameDraft, setNameDraft] = useState(displayName || '');
+            const [orgName, setOrgName] = useState('');
+            const [adminName, setAdminName] = useState('');
+            const [email, setEmail] = useState('');
+            const [password, setPassword] = useState('');
+            const [memberRows, setMemberRows] = useState([{ name: '', email: '', role: 'member' }]);
+            const [newMember, setNewMember] = useState({ name: '', email: '', role: 'member', password: '' });
+            const [newBoardName, setNewBoardName] = useState('');
+            const [openBoardMembers, setOpenBoardMembers] = useState(null);
+            const [boardAddPick, setBoardAddPick] = useState({});
+            const [pwCurrent, setPwCurrent] = useState('');
+            const [pwNext, setPwNext] = useState('');
+            const [shareOpenBoard, setShareOpenBoard] = useState(null);
+            const [boardLinks, setBoardLinks] = useState({});
+            const [orgLinks, setOrgLinks] = useState([]);
+            const [freshLink, setFreshLink] = useState(null);
+            const [linkCopied, setLinkCopied] = useState(false);
+            const [joinInfo, setJoinInfo] = useState(null);
+            const [joinStep, setJoinStep] = useState('email');
+            const [joinExisting, setJoinExisting] = useState(false);
+            const [joinName, setJoinName] = useState('');
+            const [joinEmail, setJoinEmail] = useState('');
+            const [joinPassword, setJoinPassword] = useState('');
+            const [joinedBoardId, setJoinedBoardId] = useState(null);
+            const shareBase = typeof location !== 'undefined' && /^https?:$/.test(location.protocol) && location.origin !== 'null'
+                ? location.origin : base;
+            const token = session && session.token;
+            const isOwner = !!(me && (me.role === 'admin' || me.role === 'owner'));
+            const roleLabel = role => role === 'admin' ? 'Admin' : role === 'owner' ? 'Owner' : 'Member';
+            const roleOptionsForManage = me && me.role === 'admin' ? ['admin', 'owner', 'member'] : ['owner', 'member'];
+            const canManageBoard = board => !!(me && (me.role === 'admin' || board.createdBy === me.id));
+            const [loginStep, setLoginStep] = useState('email');
+            const [foundOrg, setFoundOrg] = useState(null);
+            const sessionToken = session && session.token;
+
+            async function runAction(fn) {
+                setBusy(true);
+                setError('');
+                try { return await fn(); }
+                catch (e) { setError(e.message || 'Something went wrong'); return null; }
+                finally { setBusy(false); }
+            }
+
+            async function loadData(useToken) {
+                const tk = useToken || token;
+                if (!tk) return;
+                try {
+                    const [m, b] = await Promise.all([
+                        orgApiRequest(base, '/api/org/members', { token: tk }),
+                        orgApiRequest(base, '/api/org/boards', { token: tk })
+                    ]);
+                    setMembers(m.members || []);
+                    setBoards(b.boards || []);
+                } catch (e) { setError(e.message); }
+                try {
+                    const c = await orgApiRequest(base, '/api/org/members?candidates=1', { token: tk });
+                    setCandidates(c.members || []);
+                } catch (e) { setCandidates([]); }
+            }
+
+            useEffect(() => {
+                if (!sessionToken) { if (!shareToken) setView('choose'); return; }
+                let cancelled = false;
+                (async () => {
+                    try {
+                        const meRes = await orgApiRequest(base, '/api/org/me', { token: sessionToken });
+                        if (cancelled) return;
+                        if (!meRes.user || !meRes.org) {
+                            throw Object.assign(new Error('The server at ' + base + ' did not return a profile — is it running the updated backend? Your saved session was kept.'), { status: 502 });
+                        }
+                        onSession({ ...session, user: meRes.user, org: meRes.org });
+                        setMe(meRes.user);
+                        if (!shareToken) setView('home');
+                        await loadData(sessionToken);
+                    } catch (e) {
+                        if (cancelled) return;
+                        if (e.status === 401) {
+                            onSession(null);
+                            setMe(null);
+                            if (!shareToken) setView('choose');
+                            setError('Your organization session expired. Sign in again.');
+                        } else {
+                            setError(e.message);
+                            if (!shareToken) setView('home');
+                        }
+                    }
+                })();
+                return () => { cancelled = true; };
+            }, [sessionToken]);
+
+            function enterSession(result) {
+                const s = { token: result.token, org: result.org, user: result.user, relay: base };
+                onSession(s);
+                setMe(result.user);
+                setView('home');
+                setPassword('');
+
+                loadData(result.token);
+                return s;
+            }
+
+            async function doLookup() {
+                const r = await runAction(() => orgApiRequest(base, '/api/org/lookup', { method: 'POST', body: { email } }));
+                if (!r) return;
+                setFoundOrg(r.org);
+                setLoginStep('password');
+            }
+
+            async function doLogin() {
+                const r = await runAction(() => orgApiRequest(base, '/api/org/login', { method: 'POST', body: { email, password } }));
+                if (r) enterSession(r);
+            }
+
+            async function doSignup() {
+                const r = await runAction(() => orgApiRequest(base, '/api/org/signup', {
+                    method: 'POST',
+                    body: {
+                        orgName, adminName, email, password,
+                        members: memberRows
+                            .filter(row => row.name.trim() || row.email.trim())
+                            .map(row => ({ name: row.name, email: row.email, role: row.role }))
+                    }
+                }));
+                if (!r) return;
+                enterSession(r);
+                setIssued(Object.entries(r.tempPasswords || {}).map(([em, pw]) => ({ email: em, password: pw })));
+                addToast('Organization created ✓ Share the temporary passwords with your team.', 'success');
+            }
+
+            async function doAddMember() {
+                const r = await runAction(() => orgApiRequest(base, '/api/org/members', {
+                    method: 'POST', token,
+                    body: { name: newMember.name, email: newMember.email, role: newMember.role, password: newMember.password || undefined }
+                }));
+                if (!r) return;
+                if (r.tempPassword) setIssued(prev => [...prev, { email: r.member.email, password: r.tempPassword }]);
+                setNewMember({ name: '', email: '', role: 'member', password: '' });
+                await loadData();
+                addToast((r.member.name) + ' added to ' + (session && session.org ? session.org.name : 'the organization') + ' ✓', 'success');
+            }
+
+            async function applyMemberRole(member, role) {
+                if (role === member.role) return;
+                const r = await runAction(() => orgApiRequest(base, '/api/org/members/' + member.id, { method: 'PATCH', token, body: { role } }));
+                if (r) await loadData();
+            }
+
+            async function removeMember(member) {
+                const ok = await confirm({
+                    title: 'Remove team member?',
+                    message: member.name + ' (' + member.email + ') will lose access to this organization and all of its boards.',
+                    confirmText: 'Remove',
+                    icon: '👤'
+                });
+                if (!ok) return;
+                const r = await runAction(() => orgApiRequest(base, '/api/org/members/' + member.id, { method: 'DELETE', token }));
+                if (r) { await loadData(); addToast(member.name + ' removed.'); }
+            }
+
+            async function doCreateBoard() {
+                const r = await runAction(() => orgApiRequest(base, '/api/org/boards', {
+                    method: 'POST', token, body: { name: newBoardName, boardData: defaultData() }
+                }));
+                if (!r) return;
+                setNewBoardName('');
+                await loadData();
+                addToast('Board “' + r.name + '” created ✓', 'success');
+            }
+
+            async function doDeleteBoard(board) {
+                const ok = await confirm({
+                    title: 'Delete board?',
+                    message: '“' + board.name + '” and all of its cards will be permanently deleted for everyone.',
+                    confirmText: 'Delete board',
+                    icon: '🗑️'
+                });
+                if (!ok) return;
+                if (orgBoard && orgBoard.id === board.id) {
+                    const closed = await onCloseOrgBoard();
+                    if (!closed) return;
+                }
+                const r = await runAction(() => orgApiRequest(base, '/api/org/boards/' + board.id, { method: 'DELETE', token }));
+                if (r) await loadData();
+            }
+
+            async function addBoardMember(board, userId) {
+                const r = await runAction(() => orgApiRequest(base, '/api/org/boards/' + board.id + '/members', { method: 'POST', token, body: { userId } }));
+                if (r) await loadData();
+            }
+
+            async function removeBoardMember(board, userId) {
+                const r = await runAction(() => orgApiRequest(base, '/api/org/boards/' + board.id + '/members/' + userId, { method: 'DELETE', token }));
+                if (r) await loadData();
+            }
+
+            async function doChangePassword() {
+                const r = await runAction(() => orgApiRequest(base, '/api/org/change-password', {
+                    method: 'POST', token, body: { currentPassword: pwCurrent, newPassword: pwNext }
+                }));
+                if (!r) return;
+                setPwCurrent(''); setPwNext('');
+                const updated = { ...me, mustChangePassword: false };
+                setMe(updated);
+                onSession({ ...session, user: updated });
+                addToast('Password changed ✓', 'success');
+            }
+
+            async function loadBoardLinks(boardId) {
+                const r = await runAction(() => orgApiRequest(base, '/api/org/share-links?boardId=' + encodeURIComponent(boardId), { token }));
+                if (r) setBoardLinks(prev => ({ ...prev, [boardId]: r.links || [] }));
+            }
+
+            async function loadOrgLinks() {
+                const r = await runAction(() => orgApiRequest(base, '/api/org/share-links', { token }));
+                if (r) setOrgLinks(r.links || []);
+            }
+
+            async function createBoardShareLink(board) {
+                const r = await runAction(() => orgApiRequest(base, '/api/org/share-link', {
+                    method: 'POST', token, body: { kind: 'board', boardId: board.id }
+                }));
+                if (!r) return;
+                setFreshLink({ boardId: board.id, url: orgShareUrl(shareBase, r.token) });
+                await loadBoardLinks(board.id);
+            }
+
+            async function createOrgShareLink() {
+                const r = await runAction(() => orgApiRequest(base, '/api/org/share-link', {
+                    method: 'POST', token, body: { kind: 'org' }
+                }));
+                if (!r) return;
+                setFreshLink({ boardId: null, url: orgShareUrl(shareBase, r.token) });
+                await loadOrgLinks();
+            }
+
+            async function revokeLink(link, boardId) {
+                const r = await runAction(() => orgApiRequest(base, '/api/org/share-links/' + link.id, { method: 'DELETE', token }));
+                if (!r) return;
+                if (boardId) await loadBoardLinks(boardId);
+                else await loadOrgLinks();
+            }
+
+            async function copyShareUrl(url) {
+                try {
+                    await navigator.clipboard.writeText(url);
+                    setLinkCopied(true);
+                    setTimeout(() => setLinkCopied(false), 2000);
+                } catch (e) { setError('Copy failed — select the link text manually.'); }
+            }
+
+            useEffect(() => {
+                if (!shareToken) return;
+                setView('join');
+                setJoinStep('email');
+                setJoinExisting(false);
+                let cancelled = false;
+                (async () => {
+                    try {
+                        const r = await orgApiRequest(base, '/api/org/share-info', { method: 'POST', body: { token: shareToken } });
+                        if (!cancelled) setJoinInfo(r);
+                    } catch (e) {
+                        if (!cancelled) setError(e.message);
+                    }
+                })();
+                return () => { cancelled = true; };
+            }, [shareToken]);
+
+            useEffect(() => {
+                if (tab === 'members' && me && me.role === 'admin') loadOrgLinks();
+            }, [tab, me && me.role]);
+
+            async function probeJoinEmail() {
+                setBusy(true);
+                setError('');
+                try {
+                    await orgApiRequest(base, '/api/org/lookup', { method: 'POST', body: { email: joinEmail } });
+                    setJoinExisting(true);
+                } catch (e) {
+                    if (e.status === 404) setJoinExisting(false);
+                    else { setError(e.message); setBusy(false); return; }
+                }
+                setBusy(false);
+                setJoinStep('details');
+            }
+
+            async function doJoinCreateAccount() {
+                const r = await runAction(() => orgApiRequest(base, '/api/org/join', {
+                    method: 'POST',
+                    body: { token: shareToken, name: joinExisting ? undefined : joinName, email: joinEmail, password: joinPassword }
+                }));
+                if (!r) return;
+                enterSession(r);
+                if (onShareConsumed) onShareConsumed();
+                setJoinedBoardId(r.joinedBoardId || null);
+                setView('join-done');
+            }
+
+            async function doJoinAuthed() {
+                const r = await runAction(() => orgApiRequest(base, '/api/org/join-auth', {
+                    method: 'POST', token, body: { token: shareToken }
+                }));
+                if (!r) return;
+                enterSession(r);
+                if (onShareConsumed) onShareConsumed();
+                setJoinedBoardId(r.joinedBoardId || null);
+                setView('join-done');
+            }
+
+            async function doAdminResetPassword(member) {
+                const r = await runAction(() => orgApiRequest(base, '/api/org/members/' + member.id + '/password', {
+                    method: 'POST', token, body: { newPassword: pwDraft }
+                }));
+                if (!r) return;
+                setPwForId(null);
+                setPwDraft('');
+                addToast('Password reset for ' + member.name + ' — share it now; they must change it at next sign-in.', 'success');
+            }
+
+            async function signOut() {
+                if (orgBoard) {
+                    const closed = await onCloseOrgBoard();
+                    if (!closed) return;
+                }
+                try { await orgApiRequest(base, '/api/org/logout', { method: 'POST', token, body: {} }); } catch (e) { }
+                onSession(null);
+                setMe(null);
+                setMembers([]); setBoards([]); setIssued([]);
+                setView('choose');
+            }
+
+            function saveIndividual() {
+                const n = nameDraft.trim();
+                if (!n) { setError('Enter your name to continue as Individual.'); return; }
+                setDisplayName(n);
+                addToast('Signed in as Individual.', 'success');
+                onClose();
+            }
+
+            async function copyIssued(entry) {
+                try {
+                    await navigator.clipboard.writeText(entry.email + ' / ' + entry.password);
+                    setCopiedEmail(entry.email);
+                    setTimeout(() => setCopiedEmail(''), 2000);
+                } catch (e) { setError('Copy failed — select the text manually.'); }
+            }
+
+            const inputStyle = {
+                width: '100%', padding: '7px 10px', borderRadius: 7, fontSize: 13,
+                background: 'var(--bg3)', border: '1px solid var(--border)', color: 'var(--text)', outline: 'none'
+            };
+            const labelStyle = { display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--text2)', marginBottom: 4 };
+            const memberById = {};
+            members.forEach(m => { memberById[m.id] = m; });
+            candidates.forEach(m => { memberById[m.id] = m; });
+            const pickerMembers = candidates.length ? candidates : members;
+
+            const panelContent = (
+                <>
+                    {error && (
+                        <div role="alert" style={{
+                            margin: '10px 14px 0', padding: '8px 12px', borderRadius: 8, fontSize: 12,
+                            background: 'var(--red-dim)', border: '1px solid rgba(247,111,111,.35)', color: 'var(--red)'
+                        }}>{error}</div>
+                    )}
+                    {me && me.mustChangePassword && view === 'home' && (
+                        <div style={{
+                            margin: '10px 14px 0', padding: '8px 12px', borderRadius: 8, fontSize: 12,
+                            background: 'var(--amber-dim)', border: '1px solid rgba(247,195,90,.4)', color: 'var(--amber)'
+                        }}>
+                            You signed in with a temporary password — set your own in the Account tab.
+                        </div>
+                    )}
+                    {orgBoard && (
+                        <div style={{
+                            margin: '10px 14px 0', padding: '8px 12px', borderRadius: 8, fontSize: 12,
+                            display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap',
+                            background: 'var(--blue-dim)', border: '1px solid var(--blue)', color: 'var(--text)'
+                        }}>
+                            <span>Organization board <strong>“{orgBoard.name}”</strong> is open on your main board — edits save to the server automatically.</span>
+                            <button className="btn" style={{ padding: '3px 10px', fontSize: 11 }} disabled={busy}
+                                onClick={async () => { if (await onCloseOrgBoard()) setView('home'); }}>
+                                Close board
+                            </button>
+                        </div>
+                    )}
+
+                    <div style={{ flex: 1, overflowY: 'auto', padding: 14, minHeight: 0 }}>
+                        {view === 'join' && (
+                            <div style={{ maxWidth: 460, margin: mobile ? undefined : '12px auto 0' }}>
+                                {!joinInfo ? (
+                                    <p style={{ fontSize: 13, color: 'var(--text3)' }}>{error ? '' : 'Checking your invite link…'}</p>
+                                ) : (
+                                    <>
+                                        <div style={{
+                                            display: 'flex', gap: 12, alignItems: 'center', padding: 16, marginBottom: 14,
+                                            border: '1px solid var(--border)', borderRadius: 12, background: 'var(--bg3)'
+                                        }}>
+                                            {teamAvatar(joinInfo.org, true)}
+                                            <div>
+                                                <div style={{ fontWeight: 700, fontSize: 16 }}>{joinInfo.org.name}</div>
+                                                <div style={{ fontSize: 11, color: 'var(--text3)' }}>invited you to Daily</div>
+                                            </div>
+                                        </div>
+                                        <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 6 }}>
+                                            {joinInfo.board ? 'Join board “' + joinInfo.board.name + '”' : 'Join organization'}
+                                        </div>
+                                        <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, marginTop: 0 }}>
+                                            {joinInfo.board
+                                                ? 'You will first join ' + joinInfo.org.name + ' as a member, then gain access to this board.'
+                                                : 'You will join ' + joinInfo.org.name + ' as a member. Boards appear here once an owner or admin adds you.'}
+                                        </p>
+                                        {session && me ? (
+                                            <div>
+                                                <p style={{ fontSize: 12, color: 'var(--text2)' }}>
+                                                    Signed in as <strong>{me.name}</strong> ({me.email}).
+                                                </p>
+                                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                                    <button className="btn primary" style={{ padding: '6px 16px', fontSize: 12 }} disabled={busy} onClick={doJoinAuthed}>
+                                                        {busy ? 'Joining…' : (joinInfo.board ? 'Join board with this account' : 'Join organization with this account')}
+                                                    </button>
+                                                    <button className="btn" style={{ padding: '6px 14px', fontSize: 12 }}
+                                                        onClick={() => { onSession(null); setMe(null); }}>
+                                                        Use a different email
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ) : (
+                                            <div>
+                                                {joinStep === 'email' ? (
+                                                    <>
+                                                        <label style={labelStyle}>Your email</label>
+                                                        <input style={inputStyle} type="email" autoComplete="username" value={joinEmail} placeholder="you@company.com" autoFocus
+                                                            onChange={e => setJoinEmail(e.target.value)}
+                                                            onKeyDown={e => { if (e.key === 'Enter' && !busy && joinEmail.trim()) probeJoinEmail(); }} />
+                                                        <div style={{ display: 'flex', gap: 6, marginTop: 12, flexWrap: 'wrap' }}>
+                                                            <button className="btn primary" style={{ padding: '6px 16px', fontSize: 12 }}
+                                                                disabled={busy || !joinEmail.trim()} onClick={probeJoinEmail}>
+                                                                {busy ? 'Checking…' : 'Continue'}
+                                                            </button>
+                                                            <button className="btn" style={{ padding: '6px 14px', fontSize: 12 }}
+                                                                onClick={() => setView('login')}>
+                                                                I already have an account
+                                                            </button>
+                                                        </div>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, margin: '0 0 10px' }}>
+                                                            {joinExisting
+                                                                ? 'You already have an account — enter your password to join. No new account will be created.'
+                                                                : 'Create your account to join.'}
+                                                        </p>
+                                                        {!joinExisting && (
+                                                            <>
+                                                                <label style={labelStyle}>Your name</label>
+                                                                <input style={inputStyle} value={joinName} maxLength={80} placeholder="e.g. Alex Morgan"
+                                                                    onChange={e => setJoinName(e.target.value)} />
+                                                            </>
+                                                        )}
+                                                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', ...(!joinExisting ? { marginTop: 10 } : {}) }}>
+                                                            <span style={{ fontSize: 13, fontWeight: 600 }}>{joinEmail}</span>
+                                                            <button type="button" className="btn" style={{ padding: '2px 8px', fontSize: 10 }}
+                                                                onClick={() => { setJoinStep('email'); setJoinPassword(''); }}>
+                                                                Change
+                                                            </button>
+                                                        </div>
+                                                        <label style={{ ...labelStyle, marginTop: 10 }}>
+                                                            {joinExisting ? 'Your password' : 'Create a password'}
+                                                        </label>
+                                                        <input style={inputStyle} type="password" autoComplete={joinExisting ? 'current-password' : 'new-password'} value={joinPassword}
+                                                            placeholder={joinExisting ? 'Your account password' : 'At least 8 characters'} autoFocus
+                                                            onChange={e => setJoinPassword(e.target.value)}
+                                                            onKeyDown={e => { if (e.key === 'Enter' && !busy && joinPassword && (joinExisting || joinName.trim())) doJoinCreateAccount(); }} />
+                                                        <div style={{ display: 'flex', gap: 6, marginTop: 12, flexWrap: 'wrap' }}>
+                                                            <button className="btn primary" style={{ padding: '6px 16px', fontSize: 12 }}
+                                                                disabled={busy || !joinPassword || (!joinExisting && !joinName.trim())}
+                                                                onClick={doJoinCreateAccount}>
+                                                                {busy ? 'Joining…' : (joinExisting
+                                                                    ? (joinInfo.board ? 'Join board' : 'Join organization')
+                                                                    : (joinInfo.board ? 'Create account & join board' : 'Create account & join'))}
+                                                            </button>
+                                                            <button className="btn" style={{ padding: '6px 14px', fontSize: 12 }}
+                                                                onClick={() => { setJoinStep('email'); setJoinPassword(''); }}>
+                                                                Back
+                                                            </button>
+                                                        </div>
+                                                    </>
+                                                )}
+                                            </div>
+                                        )}
+                                    </>
+                                )}
+                            </div>
+                        )}
+
+                        {view === 'join-done' && (
+                            <div style={{ maxWidth: 460, margin: mobile ? undefined : '24px auto 0', textAlign: 'center' }}>
+                                <div style={{ fontSize: 40, color: 'var(--green)' }}><Icon name="CircleCheck" size={40} /></div>
+                                <div style={{ fontWeight: 700, fontSize: 17, margin: '8px 0 6px' }}>
+                                    {joinedBoardId ? 'You are on the board ✓' : 'Welcome to ' + ((session && session.org && session.org.name) || (joinInfo && joinInfo.org.name) || 'your organization') + ' ✓'}
+                                </div>
+                                <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
+                                    {joinedBoardId
+                                        ? 'Organization membership first, board access second — both are saved on your account now.'
+                                        : 'Your account is a member now. Boards shared with you by owners or admins will appear under Boards.'}
+                                </p>
+                                <div style={{ display: 'flex', gap: 6, justifyContent: 'center', flexWrap: 'wrap', marginTop: 12 }}>
+                                    {joinedBoardId && (
+                                        <button className="btn primary" style={{ padding: '6px 16px', fontSize: 12 }}
+                                            onClick={() => onOpenBoard(joinedBoardId)}>
+                                            Open board
+                                        </button>
+                                    )}
+                                    <button className="btn" style={{ padding: '6px 14px', fontSize: 12 }} onClick={() => setView('home')}>
+                                        View my boards
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        {view === 'choose' && (
+                            <div style={{ display: 'grid', gridTemplateColumns: mobile ? '1fr' : '1fr 1fr', gap: 12 }}>
+                                <div style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 18, background: 'var(--bg3)' }}>
+                                    <div style={{ fontSize: 22, marginBottom: 6 }}><Icon name="User" size={22} /></div>
+                                    <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6 }}>Individual</div>
+                                    <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, margin: '0 0 14px' }}>
+                                        A personal workspace for your boards, notes and tools. Sign in with your name —
+                                        no account or password required.
+                                    </p>
+                                    <button className="btn primary" style={{ padding: '6px 14px', fontSize: 12 }} onClick={() => { setError(''); setView('individual'); }}>
+                                        Continue as Individual
+                                    </button>
+                                </div>
+                                <div style={{ border: '1px solid var(--blue)', borderRadius: 12, padding: 18, background: 'var(--bg3)' }}>
+                                    <div style={{ fontSize: 22, marginBottom: 6 }}><Icon name="Building2" size={22} /></div>
+                                    <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6 }}>Organization</div>
+                                    <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, margin: '0 0 14px' }}>
+                                        For teams and companies. Boards, members and assignments are shared securely
+                                        across your organization.
+                                    </p>
+                                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                        <button className="btn primary" style={{ padding: '6px 14px', fontSize: 12 }} onClick={() => { setError(''); setLoginStep('email'); setFoundOrg(null); setView('login'); }}>
+                                            Sign in
+                                        </button>
+                                        <button className="btn" style={{ padding: '6px 14px', fontSize: 12 }} onClick={() => { setError(''); setView('signup'); }}>
+                                            Create organization
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {view === 'individual' && (
+                            <div style={{ maxWidth: 420, margin: mobile ? undefined : '12px auto 0' }}>
+                                <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6 }}>Individual sign-in</div>
+                                <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
+                                    Your name is used on your comments and shared boards. No password required.
+                                </p>
+                                <label style={labelStyle}>Your name</label>
+                                <input style={inputStyle} value={nameDraft} onChange={e => setNameDraft(e.target.value)}
+                                    placeholder="e.g. Alex" maxLength={60}
+                                    onKeyDown={e => { if (e.key === 'Enter') saveIndividual(); }} />
+                                <div style={{ display: 'flex', gap: 6, marginTop: 12 }}>
+                                    <button className="btn primary" style={{ padding: '6px 14px', fontSize: 12 }} onClick={saveIndividual}>Use Daily as Individual</button>
+                                    <button className="btn" style={{ padding: '6px 14px', fontSize: 12 }} onClick={() => setView('choose')}>Back</button>
+                                </div>
+                            </div>
+                        )}
+
+                        {view === 'login' && (loginStep === 'email' ? (
+                            <div style={{ maxWidth: 420, margin: mobile ? undefined : '12px auto 0' }}>
+                                <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 6 }}>Sign in to your organization</div>
+                                <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, marginTop: 0 }}>
+                                    Enter your work email to continue.
+                                </p>
+                                <label style={labelStyle}>Work email</label>
+                                <input style={inputStyle} type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@company.com"
+                                    onKeyDown={e => { if (e.key === 'Enter' && !busy && email.trim()) doLookup(); }} />
+                                <div style={{ display: 'flex', gap: 6, marginTop: 12, flexWrap: 'wrap' }}>
+                                    <button className="btn primary" style={{ padding: '6px 16px', fontSize: 12 }} disabled={busy || !email.trim()} onClick={doLookup}>
+                                        {busy ? 'Looking up…' : 'Continue'}
+                                    </button>
+                                    <button className="btn" style={{ padding: '6px 14px', fontSize: 12 }} onClick={() => setView('choose')}>Back</button>
+                                    <button className="btn" style={{ padding: '6px 14px', fontSize: 12 }} onClick={() => setView('signup')}>Create organization</button>
+                                </div>
+                            </div>
+                        ) : (
+                            <div style={{ maxWidth: 420, margin: mobile ? undefined : '12px auto 0' }}>
+                                <div style={{
+                                    display: 'flex', gap: 12, alignItems: 'center', padding: 14, marginBottom: 14,
+                                    border: '1px solid var(--border)', borderRadius: 12, background: 'var(--bg3)'
+                                }}>
+                                    {foundOrg && teamAvatar(foundOrg, true)}
+                                    <div>
+                                        <div style={{ fontWeight: 700, fontSize: 16 }}>{foundOrg ? foundOrg.name : 'Organization'}</div>
+                                        <div style={{ fontSize: 11, color: 'var(--text3)' }}>Member sign-in</div>
+                                    </div>
+                                </div>
+                                <label style={labelStyle}>Password for {email}</label>
+                                <input style={inputStyle} type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} autoFocus
+                                    onKeyDown={e => { if (e.key === 'Enter' && !busy && password) doLogin(); }} />
+                                <div style={{ display: 'flex', gap: 6, marginTop: 12, flexWrap: 'wrap' }}>
+                                    <button className="btn primary" style={{ padding: '6px 16px', fontSize: 12 }} disabled={busy || !password} onClick={doLogin}>
+                                        {busy ? 'Signing in…' : 'Sign in to ' + (foundOrg ? foundOrg.name : 'organization')}
+                                    </button>
+                                    <button className="btn" style={{ padding: '6px 14px', fontSize: 12 }}
+                                        onClick={() => { setLoginStep('email'); setFoundOrg(null); setPassword(''); }}>
+                                        Different email
+                                    </button>
+                                </div>
+                            </div>
+                        ))}
+
+                        {view === 'signup' && (
+                            <div style={{ maxWidth: 560, margin: mobile ? undefined : '0 auto' }}>
+                                <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6 }}>Create your organization</div>
+                                <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
+                                    Your email becomes the organization administrator. Add your team to generate
+                                    sign-in credentials for each member; they will set their own password at first sign-in.
+                                </p>
+                                <div style={{ display: 'grid', gridTemplateColumns: mobile ? '1fr' : '1fr 1fr', gap: 10, marginTop: 10 }}>
+                                    <div>
+                                        <label style={labelStyle}>Organization name</label>
+                                        <input style={inputStyle} value={orgName} onChange={e => setOrgName(e.target.value)} placeholder="Acme Logistics" maxLength={80} />
+                                    </div>
+                                    <div>
+                                        <label style={labelStyle}>Your name</label>
+                                        <input style={inputStyle} value={adminName} onChange={e => setAdminName(e.target.value)} placeholder="e.g. Ada Admin" maxLength={80} />
+                                    </div>
+                                    <div>
+                                        <label style={labelStyle}>Admin email</label>
+                                        <input style={inputStyle} type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@company.com" />
+                                    </div>
+                                    <div>
+                                        <label style={labelStyle}>Admin password</label>
+                                        <input style={inputStyle} type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters" />
+                                    </div>
+                                </div>
+                                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text2)', margin: '16px 0 6px' }}>Team members</div>
+                                {memberRows.map((row, index) => (
+                                    <div key={index} style={{ display: 'flex', gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
+                                        <input style={{ ...inputStyle, flex: '1 1 140px' }} value={row.name} placeholder="Full name"
+                                            onChange={e => setMemberRows(prev => prev.map((r, i) => i === index ? { ...r, name: e.target.value } : r))} />
+                                        <input style={{ ...inputStyle, flex: '1 1 160px' }} type="email" value={row.email} placeholder="email@company.com"
+                                            onChange={e => setMemberRows(prev => prev.map((r, i) => i === index ? { ...r, email: e.target.value } : r))} />
+                                        <select className="fselect" style={{ width: 120 }} value={row.role}
+                                            onChange={e => setMemberRows(prev => prev.map((r, i) => i === index ? { ...r, role: e.target.value } : r))}>
+                                            <option value="member">Member</option>
+                                            <option value="owner">Owner</option>
+                                            <option value="admin">Admin</option>
+                                        </select>
+                                        <button className="btn" style={{ padding: '4px 9px', fontSize: 11 }} aria-label="Remove member row"
+                                            disabled={memberRows.length <= 1}
+                                            onClick={() => setMemberRows(prev => prev.filter((_, i) => i !== index))}>
+                                            <Icon name="X" size="1em" />
+                                        </button>
+                                    </div>
+                                ))}
+                                <button className="btn" style={{ padding: '4px 10px', fontSize: 11 }} onClick={() => setMemberRows(prev => [...prev, { name: '', email: '', role: 'member' }])}>
+                                    <Icon name="Plus" size="1em" /> Add team member
+                                </button>
+                                <div style={{ display: 'flex', gap: 6, marginTop: 16, flexWrap: 'wrap' }}>
+                                    <button className="btn primary" style={{ padding: '6px 14px', fontSize: 12 }} disabled={busy} onClick={doSignup}>
+                                        {busy ? 'Creating…' : 'Create organization'}
+                                    </button>
+                                    <button className="btn" style={{ padding: '6px 14px', fontSize: 12 }} onClick={() => setView('choose')}>Back</button>
+                                </div>
+                            </div>
+                        )}
+
+                        {view === 'home' && (
+                            <div>
+                                <div style={{ display: 'flex', gap: 4, marginBottom: 14, flexWrap: 'wrap' }}>
+                                    {[['boards', 'Boards'], ['members', 'Members'], ['account', 'Account']].map(([id, label]) => (
+                                        <button key={id} type="button" onClick={() => setTab(id)}
+                                            style={{
+                                                padding: '4px 12px', borderRadius: 6, fontSize: 12, cursor: 'pointer',
+                                                border: '1px solid ' + (tab === id ? 'var(--blue)' : 'var(--border)'),
+                                                background: tab === id ? 'var(--blue-dim)' : 'transparent',
+                                                color: tab === id ? 'var(--blue)' : 'var(--text2)', fontWeight: tab === id ? 600 : 400
+                                            }}>{label}</button>
+                                    ))}
+                                    <button className="btn" style={{ padding: '4px 10px', fontSize: 11, marginLeft: 'auto' }} disabled={busy}
+                                        onClick={async () => { setError(''); await loadData(); }}>
+                                        <Icon name="RefreshCw" size="1em" /> Refresh
+                                    </button>
+                                </div>
+
+                                {issued.length > 0 && (
+                                    <div style={{ border: '1px solid var(--amber)', borderRadius: 10, padding: 12, marginBottom: 12, background: 'var(--amber-dim)' }}>
+                                        <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>
+                                            New temporary passwords — share them now, they are shown only once:
+                                        </div>
+                                        {issued.map(entry => (
+                                            <div key={entry.email} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, marginBottom: 4, flexWrap: 'wrap' }}>
+                                                <code>{entry.email}</code><span>·</span><code>{entry.password}</code>
+                                                <button className="btn" style={{ padding: '2px 8px', fontSize: 10 }}
+                                                    onClick={() => copyIssued(entry)}>
+                                                    {copiedEmail === entry.email ? '✓ Copied' : 'Copy'}
+                                                </button>
+                                            </div>
+                                        ))}
+                                        <button className="btn" style={{ padding: '3px 9px', fontSize: 11, marginTop: 4 }}
+                                            onClick={() => setIssued([])}>
+                                            Done — hide passwords
+                                        </button>
+                                    </div>
+                                )}
+
+                                {tab === 'boards' && (
+                                    <div>
+                                        {isOwner && (
+                                            <div style={{ display: 'flex', gap: 6, marginBottom: 14, flexWrap: 'wrap' }}>
+                                                <input style={{ ...inputStyle, flex: '1 1 200px' }} value={newBoardName} maxLength={120}
+                                                    placeholder="New board name — e.g. Shipments 2026"
+                                                    onChange={e => setNewBoardName(e.target.value)}
+                                                    onKeyDown={e => { if (e.key === 'Enter' && !busy && newBoardName.trim()) doCreateBoard(); }} />
+                                                <button className="btn primary" style={{ padding: '6px 14px', fontSize: 12 }} disabled={busy || !newBoardName.trim()} onClick={doCreateBoard}>
+                                                    <Icon name="Plus" size="1em" /> Create board
+                                                </button>
+                                            </div>
+                                        )}
+                                        {!isOwner && (
+                                            <p style={{ fontSize: 12, color: 'var(--text2)', marginTop: 0 }}>
+                                                Only admins and owners can create boards. Boards shared with you appear below.
+                                            </p>
+                                        )}
+                                        {boards.length === 0 ? (
+                                            <div style={{ color: 'var(--text3)', fontSize: 13, padding: '18px 0', textAlign: 'center' }}>
+                                                {isOwner ? 'No boards yet — create your first board above.' : 'No boards have been shared with you yet.'}
+                                            </div>
+                                        ) : boards.map(board => (
+                                            <div key={board.id} style={{ border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px', marginBottom: 8, background: 'var(--bg3)' }}>
+                                                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                                                    <strong style={{ fontSize: 13 }}>{board.name}</strong>
+                                                    <span style={{ fontSize: 10, color: 'var(--text3)' }}>
+                                                        {orgBoard && orgBoard.id === board.id ? 'open now' : 'updated ' + new Date(board.updatedAt).toLocaleDateString()}
+                                                    </span>
+                                                    <span style={{ display: 'flex', gap: 2, marginLeft: 'auto' }}>
+                                                        {(board.memberIds || []).slice(0, 5).map(id => memberById[id] && (
+                                                            <span key={id} title={memberById[id].name}>{teamAvatar(memberById[id])}</span>
+                                                        ))}
+                                                        {(board.memberIds || []).length > 5 && (
+                                                            <span style={{ fontSize: 10, color: 'var(--text3)' }}>+{(board.memberIds || []).length - 5}</span>
+                                                        )}
+                                                    </span>
+                                                    {orgBoard && orgBoard.id === board.id ? (
+                                                        <button className="btn" style={{ padding: '4px 10px', fontSize: 11 }} disabled={busy}
+                                                            onClick={async () => { await onCloseOrgBoard(); }}>
+                                                            Close board
+                                                        </button>
+                                                    ) : (
+                                                        <button className="btn primary" style={{ padding: '4px 10px', fontSize: 11 }} disabled={busy}
+                                                            onClick={() => onOpenBoard(board.id)}>
+                                                            Open
+                                                        </button>
+                                                    )}
+                                                    {canManageBoard(board) && (
+                                                        <>
+                                                            <button className="btn" style={{ padding: '4px 10px', fontSize: 11 }}
+                                                                onClick={() => setOpenBoardMembers(openBoardMembers === board.id ? null : board.id)}>
+                                                                <Icon name="Users" size="1em" /> Members
+                                                            </button>
+                                                            <button className="btn" style={{ padding: '4px 10px', fontSize: 11 }}
+                                                                onClick={() => {
+                                                                    const opening = shareOpenBoard !== board.id;
+                                                                    setShareOpenBoard(opening ? board.id : null);
+                                                                    if (opening) loadBoardLinks(board.id);
+                                                                }}>
+                                                                <Icon name="Share2" size="1em" /> Share
+                                                            </button>
+                                                            <button className="btn" style={{ padding: '4px 9px', fontSize: 11, color: 'var(--red)' }}
+                                                                aria-label="Delete board" title="Delete board" onClick={() => doDeleteBoard(board)}>
+                                                                <Icon name="Trash2" size="1em" />
+                                                            </button>
+                                                        </>
+                                                    )}
+                                                </div>
+                                                {canManageBoard(board) && openBoardMembers === board.id && (
+                                                    <div style={{ marginTop: 10, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+                                                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+                                                            {(board.memberIds || []).map(id => memberById[id] && (
+                                                                <span key={id} style={{
+                                                                    display: 'inline-flex', gap: 5, alignItems: 'center', fontSize: 11,
+                                                                    padding: '2px 4px 2px 8px', borderRadius: 12,
+                                                                    border: '1px solid var(--border)', background: 'var(--bg4)'
+                                                                }}>
+                                                                    {teamAvatar(memberById[id])} {memberById[id].name}
+                                                                    <button type="button" aria-label={'Remove ' + memberById[id].name + ' from board'}
+                                                                        title="Remove from board"
+                                                                        style={{ border: 'none', background: 'transparent', color: 'var(--red)', cursor: 'pointer', padding: 0, display: 'flex' }}
+                                                                        onClick={() => removeBoardMember(board, id)}>
+                                                                        <Icon name="X" size="1em" />
+                                                                    </button>
+                                                                </span>
+                                                            ))}
+                                                        </div>
+                                                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                                            <select className="fselect" style={{ flex: '1 1 180px' }}
+                                                                value={boardAddPick[board.id] || ''}
+                                                                onChange={e => setBoardAddPick(prev => ({ ...prev, [board.id]: e.target.value }))}>
+                                                                <option value="">Choose a team member…</option>
+                                                                {pickerMembers.filter(m => !(board.memberIds || []).includes(m.id))
+                                                                    .map(m => <option key={m.id} value={m.id}>{m.name} ({m.email})</option>)}
+                                                            </select>
+                                                            <button className="btn" style={{ padding: '4px 10px', fontSize: 11 }}
+                                                                disabled={busy || !boardAddPick[board.id]}
+                                                                onClick={() => boardAddPick[board.id] && addBoardMember(board, boardAddPick[board.id])}>
+                                                                <Icon name="UserPlus" size="1em" /> Add to board
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                )}
+                                                {canManageBoard(board) && shareOpenBoard === board.id && (
+                                                    <div style={{ marginTop: 10, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+                                                        <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 4 }}>Share this board</div>
+                                                        <p style={{ fontSize: 11, color: 'var(--text3)', lineHeight: 1.5, margin: '0 0 8px' }}>
+                                                            Anyone with the link first becomes a member of {session && session.org ? session.org.name : 'your organization'},
+                                                            then gets access to this board. Links expire after 30 days.
+                                                        </p>
+                                                        <button className="btn primary" style={{ padding: '4px 12px', fontSize: 11 }} disabled={busy}
+                                                            onClick={() => createBoardShareLink(board)}>
+                                                            <Icon name="Share2" size="1em" /> Create share link
+                                                        </button>
+                                                        {freshLink && freshLink.boardId === board.id && (
+                                                            <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                                                                <input style={{ ...inputStyle, flex: 1 }} readOnly value={freshLink.url} />
+                                                                <button className="btn" style={{ padding: '4px 10px', fontSize: 11 }} onClick={() => copyShareUrl(freshLink.url)}>
+                                                                    {linkCopied ? '✓ Copied' : 'Copy link'}
+                                                                </button>
+                                                            </div>
+                                                        )}
+                                                        {(boardLinks[board.id] || []).map(link => (
+                                                            <div key={link.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 11, marginTop: 6, flexWrap: 'wrap' }}>
+                                                                <span style={{ color: 'var(--text3)' }}>
+                                                                    Created {new Date(link.createdAt).toLocaleDateString()} · expires {new Date(link.expiresAt).toLocaleDateString()}
+                                                                </span>
+                                                                {link.revoked
+                                                                    ? <span style={{ color: 'var(--red)', fontWeight: 600 }}>Revoked</span>
+                                                                    : (
+                                                                        <button className="btn" style={{ padding: '2px 8px', fontSize: 10, color: 'var(--red)' }} disabled={busy}
+                                                                            onClick={() => revokeLink(link, board.id)}>
+                                                                            Revoke
+                                                                        </button>
+                                                                    )}
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+
+                                {tab === 'members' && (
+                                    <div>
+                                        {me && me.role === 'admin' && (
+                                            <div style={{ border: '1px dashed var(--border)', borderRadius: 10, padding: 12, marginBottom: 12 }}>
+                                                <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 4 }}>Invite by link</div>
+                                                <p style={{ fontSize: 11, color: 'var(--text3)', lineHeight: 1.5, margin: '0 0 8px' }}>
+                                                    Share this link — anyone opening it creates their account and joins{' '}
+                                                    {session && session.org ? session.org.name : 'your organization'} as a member.
+                                                    They only see boards an owner or admin adds them to. Expires in 30 days.
+                                                </p>
+                                                <button className="btn primary" style={{ padding: '4px 12px', fontSize: 11 }} disabled={busy} onClick={createOrgShareLink}>
+                                                    <Icon name="Share2" size="1em" /> Create organization invite link
+                                                </button>
+                                                {freshLink && !freshLink.boardId && (
+                                                    <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                                                        <input style={{ ...inputStyle, flex: 1 }} readOnly value={freshLink.url} />
+                                                        <button className="btn" style={{ padding: '4px 10px', fontSize: 11 }} onClick={() => copyShareUrl(freshLink.url)}>
+                                                            {linkCopied ? '✓ Copied' : 'Copy link'}
+                                                        </button>
+                                                    </div>
+                                                )}
+                                                {orgLinks.map(link => (
+                                                    <div key={link.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 11, marginTop: 6, flexWrap: 'wrap' }}>
+                                                        <span style={{ color: 'var(--text3)' }}>
+                                                            Created {new Date(link.createdAt).toLocaleDateString()} · expires {new Date(link.expiresAt).toLocaleDateString()}
+                                                        </span>
+                                                        {link.revoked
+                                                            ? <span style={{ color: 'var(--red)', fontWeight: 600 }}>Revoked</span>
+                                                            : (
+                                                                <button className="btn" style={{ padding: '2px 8px', fontSize: 10, color: 'var(--red)' }} disabled={busy}
+                                                                    onClick={() => revokeLink(link, null)}>
+                                                                    Revoke
+                                                                </button>
+                                                            )}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                        {members.map(member => (
+                                            <div key={member.id} style={{
+                                                display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap',
+                                                border: '1px solid var(--border)', borderRadius: 10, padding: '8px 12px',
+                                                marginBottom: 6, background: 'var(--bg3)'
+                                            }}>
+                                                {teamAvatar(member)}
+                                                <span>
+                                                    <strong style={{ fontSize: 13 }}>{member.name}</strong>{' '}
+                                                    <span style={{ fontSize: 11, color: 'var(--text3)' }}>{member.email}</span>
+                                                </span>
+                                                <span style={{
+                                                    fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 10,
+                                                    background: member.role !== 'member' ? 'var(--blue-dim)' : 'var(--bg4)',
+                                                    color: member.role !== 'member' ? 'var(--blue)' : 'var(--text3)',
+                                                    border: '1px solid ' + (member.role !== 'member' ? 'var(--blue)' : 'var(--border)')
+                                                }}>{roleLabel(member.role)}</span>
+                                                {member.id === (me && me.id) && <span style={{ fontSize: 10, color: 'var(--text3)' }}>(you)</span>}
+                                                {isOwner && member.id !== (me && me.id) && roleOptionsForManage.includes(member.role) && (
+                                                    <span style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
+                                                        <select className="fselect" style={{ width: 115 }} value={member.role} disabled={busy}
+                                                            title="Change role" aria-label={'Role for ' + member.name}
+                                                            onChange={e => applyMemberRole(member, e.target.value)}>
+                                                            {roleOptionsForManage.map(r => <option key={r} value={r}>{roleLabel(r)}</option>)}
+                                                        </select>
+                                                        {me && me.role === 'admin' && (
+                                                            <button className="btn" style={{ padding: '3px 9px', fontSize: 11 }} disabled={busy}
+                                                                onClick={() => { setPwForId(pwForId === member.id ? null : member.id); setPwDraft(''); }}>
+                                                                <Icon name="KeyRound" size="1em" /> Set password
+                                                            </button>
+                                                        )}
+                                                        <button className="btn" style={{ padding: '3px 9px', fontSize: 11, color: 'var(--red)' }} disabled={busy} onClick={() => removeMember(member)}>
+                                                            Remove
+                                                        </button>
+                                                    </span>
+                                                )}
+                                                {pwForId === member.id && (
+                                                    <div style={{ flexBasis: '100%', display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                                                        <input style={{ ...inputStyle, flex: '1 1 200px' }} type="text" value={pwDraft}
+                                                            placeholder="New temporary password (min. 8 characters)"
+                                                            onChange={e => setPwDraft(e.target.value)}
+                                                            onKeyDown={e => { if (e.key === 'Enter' && !busy && pwDraft.length >= 8) doAdminResetPassword(member); }} />
+                                                        <button className="btn primary" style={{ padding: '4px 12px', fontSize: 11 }}
+                                                            disabled={busy || pwDraft.length < 8} onClick={() => doAdminResetPassword(member)}>
+                                                            Reset password
+                                                        </button>
+                                                        <button className="btn" style={{ padding: '4px 10px', fontSize: 11 }} onClick={() => setPwForId(null)}>
+                                                            Cancel
+                                                        </button>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        ))}
+                                        {isOwner && (
+                                            <div style={{ border: '1px dashed var(--border)', borderRadius: 10, padding: 12, marginTop: 14 }}>
+                                                <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8 }}>Add team member</div>
+                                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                                    <input style={{ ...inputStyle, flex: '1 1 140px' }} value={newMember.name} placeholder="Full name" maxLength={80}
+                                                        onChange={e => setNewMember(prev => ({ ...prev, name: e.target.value }))} />
+                                                    <input style={{ ...inputStyle, flex: '1 1 170px' }} type="email" value={newMember.email} placeholder="email@company.com"
+                                                        onChange={e => setNewMember(prev => ({ ...prev, email: e.target.value }))} />
+                                                    <select className="fselect" style={{ width: 120 }} value={newMember.role}
+                                                        onChange={e => setNewMember(prev => ({ ...prev, role: e.target.value }))}>
+                                                        {roleOptionsForManage.map(r => <option key={r} value={r}>{roleLabel(r)}</option>)}
+                                                    </select>
+                                                    <input style={{ ...inputStyle, flex: '1 1 160px' }} type="text" value={newMember.password}
+                                                        placeholder="Temp password (blank = auto-generate)"
+                                                        onChange={e => setNewMember(prev => ({ ...prev, password: e.target.value }))} />
+                                                    <button className="btn primary" style={{ padding: '6px 14px', fontSize: 12 }}
+                                                        disabled={busy || !newMember.name.trim() || !newMember.email.trim()}
+                                                        onClick={doAddMember}>
+                                                        <Icon name="UserPlus" size="1em" /> Add member
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+
+                                {tab === 'account' && (
+                                    <div style={{ maxWidth: 420, margin: mobile ? undefined : '0 auto' }}>
+                                        <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 6 }}>
+                                            {me && teamAvatar(me, true)}
+                                            <div>
+                                                <div style={{ fontWeight: 700, fontSize: 14 }}>{me && me.name}</div>
+                                                <div style={{ fontSize: 11, color: 'var(--text3)' }}>{me && me.email} · {session && session.org ? session.org.name : ''} · {me && roleLabel(me.role)}</div>
+                                            </div>
+                                        </div>
+                                        <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
+                                            Organization boards, members and assignments are managed centrally.
+                                            Your personal board, JSON tools and Scratch Pad remain private to this browser.
+                                        </p>
+                                        <label style={{ ...labelStyle, marginTop: 12 }}>Current password</label>
+                                        <input style={inputStyle} type="password" autoComplete="current-password" value={pwCurrent} onChange={e => setPwCurrent(e.target.value)} />
+                                        <label style={{ ...labelStyle, marginTop: 10 }}>New password</label>
+                                        <input style={inputStyle} type="password" autoComplete="new-password" value={pwNext} placeholder="At least 8 characters"
+                                            onChange={e => setPwNext(e.target.value)}
+                                            onKeyDown={e => { if (e.key === 'Enter' && !busy && pwCurrent && pwNext) doChangePassword(); }} />
+                                        <div style={{ display: 'flex', gap: 6, marginTop: 12, flexWrap: 'wrap' }}>
+                                            <button className="btn primary" style={{ padding: '6px 14px', fontSize: 12 }}
+                                                disabled={busy || !pwCurrent || !pwNext} onClick={doChangePassword}>
+                                                <Icon name="KeyRound" size="1em" /> Change password
+                                            </button>
+                                            <button className="btn" style={{ padding: '6px 14px', fontSize: 12, color: 'var(--red)' }} disabled={busy} onClick={signOut}>
+                                                <Icon name="LogOut" size="1em" /> Sign out of organization
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                </>
+            );
+
+            /* One full page for the whole account experience — sign-in
+               choice, organization login/signup, and the signed-in home
+               (Boards / Members / Account) all live in this single shell.
+               There is no floating panel version: one screen at a time.
+               Closing returns to the app as Individual. */
+            return (
+                <div style={{
+                    position: 'fixed', inset: 0, zIndex: 2000, overflowY: 'auto',
+                    background: 'radial-gradient(1100px 520px at 18% -10%, var(--blue-dim), transparent 60%), var(--bg)'
+                }}>
+                    <button type="button" className="btn" onClick={onClose} aria-label="Close"
+                        title="Close"
+                        style={{
+                            position: 'fixed', top: 14, right: 14, zIndex: 2001, width: 36, height: 36,
+                            borderRadius: '50%', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center'
+                        }}>
+                        <Icon name="X" size={16} />
+                    </button>
+                    <div style={{ maxWidth: 1020, margin: '0 auto', padding: '30px 18px 70px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
+                            <img src="./daily-icon.png" alt="" style={{ width: 42, height: 42, borderRadius: 10, display: 'block' }}
+                                onError={e => { e.currentTarget.style.display = 'none'; }} />
+                            <div>
+                                <span className="logo" style={{ marginRight: 0, fontSize: 30 }}>Daily<span>.</span></span>
+
+                            </div>
+                            {session && me && session.org && (
+                                <span style={{
+                                    marginLeft: 'auto', fontSize: 12, fontWeight: 600, padding: '4px 12px 4px 6px', borderRadius: 16,
+                                    border: '1px solid var(--border)', background: 'var(--bg3)', color: 'var(--text)',
+                                    display: 'inline-flex', alignItems: 'center', gap: 7
+                                }}>
+                                    {teamAvatar(session.org)} {session.org.name} | {me.name}
+                                </span>
+                            )}
+                        </div>
+                        {panelContent}
+                    </div>
+                </div>
+            );
+        }
+
         /* Pure graph builders for JsonGraphView (unit-tested below). */
         function buildJsonGraph(value, maxNodes) {
             const limit = typeof maxNodes === 'number' && maxNodes > 0 ? maxNodes : 600;
@@ -16221,6 +17321,69 @@
                 place(graph.rootId, 24, 24 + subtreeHeight(graph.rootId) / 2);
             }
             return { positions, width: maxX + 24, height: maxY + 24 };
+        }
+
+        /* Organization API helpers (pure where possible; unit-tested). */
+        function orgApiBase(serverUrl) {
+            const raw = String(serverUrl || '').trim();
+            if (!raw) return '';
+            return raw.replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://').replace(/\/+$/, '');
+        }
+
+        /* Where organization requests go by default. A saved choice always
+           wins; a page opened from disk (file:) defaults to a local backend
+           on :8080 instead of production, so local testing never hits prod
+           by accident. Served pages keep the shared relay base. */
+        function orgDefaultBase(relayBase, protocol, storedRelay) {
+            const stored = String(storedRelay || '').trim().replace(/\/+$/, '');
+            if (stored) return stored;
+            if (protocol === 'file:') return 'http://127.0.0.1:8080';
+            return String(relayBase || '').trim().replace(/\/+$/, '');
+        }
+
+        async function orgApiRequest(base, pathName, { method = 'GET', token = '', body = null } = {}) {
+            let res;
+            try {
+                res = await fetch(base + pathName, {
+                    method,
+                    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+                    body: body == null ? undefined : JSON.stringify(body)
+                });
+            } catch (e) {
+                throw Object.assign(new Error('Could not connect to the organization server. Please check your connection and try again.'), { status: 0 });
+            }
+            let data = null;
+            try { data = await res.json(); } catch (e) { }
+            if (!res.ok) {
+                throw Object.assign(new Error((data && data.error) || ('Request failed (' + res.status + ')')), { status: res.status });
+            }
+            return data;
+        }
+
+        function orgSessionLoad() {
+            try {
+                const s = JSON.parse(localStorage.getItem('daily_org_session') || 'null');
+                return s && s.token && s.org && s.user ? s : null;
+            } catch (e) { return null; }
+        }
+
+        /* Cards can be assigned to owners and members — never to the
+           admin, who maintains the organization but does not take tickets. */
+        function orgAssignableMembers(members) {
+            return (members || [])
+                .filter(m => m && m.id && m.role !== 'admin')
+                .map(m => ({ id: m.id, name: m.name }));
+        }
+
+        function orgShareUrl(base, token) {
+            return String(base || '').replace(/\/+$/, '') + '/?orgShare=' + encodeURIComponent(token || '');
+        }
+
+        function orgSessionSave(s) {
+            try {
+                if (s) localStorage.setItem('daily_org_session', JSON.stringify(s));
+                else localStorage.removeItem('daily_org_session');
+            } catch (e) { }
         }
 
         function loadSnapshots() {
@@ -21232,6 +22395,7 @@
             const relayRef = useRef(serverUrl);
             useEffect(() => { relayRef.current = serverUrl; }, [serverUrl]);
             const feedbackUrl = serverUrl ? serverUrl.replace(/^ws/, 'http') + '/feedback' : null;
+            const orgRelayBase = orgApiBase(serverUrl);
             const [showFeedback, setShowFeedback] = useState(false);
             /* Flush feedback queued while offline / before the relay was configured.
                Runs on mount and again whenever the app returns to the foreground —
@@ -21430,6 +22594,34 @@
             const [showImage, setShowImage] = useState(false);
             const [showFileSharing, setShowFileSharing] = useState(false);
             const [showJson, setShowJson] = useState(false);
+            const [showOrgPanel, setShowOrgPanel] = useState(false);
+            const [orgSession, setOrgSessionState] = useState(() => orgSessionLoad());
+            const orgBoardRef = useRef(null);
+            const orgSkipSaveRef = useRef(false);
+            const orgSaveTimer = useRef(null);
+            const [orgBoard, setOrgBoard] = useState(null);
+            const [orgShareToken, setOrgShareToken] = useState('');
+
+            useEffect(() => {
+                try {
+                    const params = new URLSearchParams(location.search);
+                    let tok = params.get('orgShare') || '';
+                    if (tok) sessionStorage.setItem('daily_org_share_token', tok);
+                    else tok = sessionStorage.getItem('daily_org_share_token') || '';
+                    if (!tok) return;
+                    if (params.has('orgShare')) {
+                        params.delete('orgShare');
+                        const qs = params.toString();
+                        history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+                    }
+                    setOrgShareToken(tok);
+                    setShowOrgPanel(true);
+                } catch (e) { }
+            }, []);
+            function setOrgSession(next) {
+                setOrgSessionState(next);
+                orgSessionSave(next);
+            }
             const [showCalendar, setShowCalendar] = useState(false);
             const [calendarInitialTab, setCalendarInitialTab] = useState('events');
             const [showOcr, setShowOcr] = useState(false);
@@ -21933,6 +23125,10 @@
             }
 
             function enterDeviceSync(room, relay = serverUrl) {
+                if (orgBoardRef.current) {
+                    addToast('Close the organization board before using Device Sync.', 'error');
+                    return;
+                }
                 if (activeRoomRef.current && disconnectRoom() === false) return;
                 captureSyncChanges();
                 personalRecords.current = syncEngine.getRecords();
@@ -21963,6 +23159,10 @@
             }
 
             function enterSharedBoard(room, host, relay = serverUrl) {
+                if (orgBoardRef.current) {
+                    addToast('Close the organization board before sharing or joining a board.', 'error');
+                    return;
+                }
                 if (activeRoomRef.current && disconnectRoom() === false) return;
                 captureSyncChanges();
                 personalRecords.current = syncEngine.getRecords();
@@ -22072,6 +23272,111 @@
                 addToast(wasCollaborative ? 'Left shared board. Personal board restored.' : 'Disconnected from sync');
                 return true;
             }
+
+            /* ── organization boards ──
+               Opening one mirrors enterSharedBoard: stash the personal
+               records, swap in records built from the server board JSON,
+               and restore on close. Personal board JSON is also backed
+               up to localStorage so a crash mid-org-board cannot lose it
+               (organization data itself is safe in the DB). Individual
+               mode is never touched when orgBoardRef is null. */
+            async function openOrgBoard(boardId) {
+                if (orgBoardRef.current) {
+                    addToast('Close the current organization board first.', 'error');
+                    return;
+                }
+                if (!orgSession) return;
+                if (activeRoomRef.current && disconnectRoom() === false) return;
+                if (['preparing', 'applying'].includes(commitRef.current?.phase)) {
+                    addToast('Wait for the final commit before opening an organization board.', 'error');
+                    return;
+                }
+                try {
+                    const base = orgSession.relay || orgRelayBase;
+                    const detail = await orgApiRequest(base, '/api/org/boards/' + boardId, { token: orgSession.token });
+                    captureSyncChanges();
+                    try {
+                        localStorage.setItem('daily_org_personal_backup_v1',
+                            JSON.stringify({ cols: colsRef.current, cards: cardsRef.current }));
+                    } catch (e) { }
+                    personalRecords.current = syncEngine.getRecords();
+                    const fresh = DailySync.createEngine({ actor: SESSION_ID.current, records: {}, diffChars: Diff.diffChars });
+                    fresh.capture(
+                        { cols: [], cards: {}, scratch: scratchRef.current, scratchTabs: scratchTabsRef.current },
+                        {
+                            cols: (detail.boardData && detail.boardData.cols) || [],
+                            cards: (detail.boardData && detail.boardData.cards) || {},
+                            scratch: scratchRef.current, scratchTabs: scratchTabsRef.current
+                        });
+                    collaborationRef.current = false;
+                    syncEngine.replace(fresh.getRecords(), false);
+                    setOpenCard(null);
+                    applySyncView();
+                    const info = { id: detail.id, name: detail.name, members: detail.members || [] };
+                    orgBoardRef.current = info;
+                    setOrgBoard(info);
+                    orgSkipSaveRef.current = true;
+                    setShowOrgPanel(false);
+                    goBoard();
+                    addToast('Organization board “' + detail.name + '” open — edits save to the server automatically.', 'success');
+                } catch (error) {
+                    addToast(error.message || 'Could not open the organization board.', 'error');
+                }
+            }
+
+            async function closeOrgBoard() {
+                const info = orgBoardRef.current;
+                if (!info || !orgSession) return false;
+                captureSyncChanges();
+                try {
+                    const base = orgSession.relay || orgRelayBase;
+                    await orgApiRequest(base, '/api/org/boards/' + info.id, {
+                        method: 'PUT', token: orgSession.token,
+                        body: { boardData: { cols: colsRef.current, cards: cardsRef.current } }
+                    });
+                } catch (error) {
+                    addToast('Could not save the organization board: ' + error.message + ' — it stays open so nothing is lost.', 'error');
+                    return false;
+                }
+                orgBoardRef.current = null;
+                setOrgBoard(null);
+                try { localStorage.removeItem('daily_org_personal_backup_v1'); } catch (e) { }
+                syncEngine.replace(personalRecords.current || {}, false);
+                applySyncView();
+                addToast('Organization board closed. Your personal board is back.');
+                return true;
+            }
+
+            useEffect(() => {
+                if (!orgBoardRef.current || !orgSession) return;
+                if (orgSkipSaveRef.current) { orgSkipSaveRef.current = false; return; }
+                clearTimeout(orgSaveTimer.current);
+                orgSaveTimer.current = setTimeout(() => {
+                    const info = orgBoardRef.current;
+                    if (!info || !orgSession) return;
+                    const base = orgSession.relay || orgRelayBase;
+                    orgApiRequest(base, '/api/org/boards/' + info.id, {
+                        method: 'PUT', token: orgSession.token,
+                        body: { boardData: { cols: colsRef.current, cards: cardsRef.current } }
+                    }).catch(error => addToast('Organization board save failed: ' + error.message, 'error'));
+                }, 800);
+                return () => clearTimeout(orgSaveTimer.current);
+            }, [cols, cards, orgSession]);
+
+            useEffect(() => {
+                let backup = null;
+                try { backup = JSON.parse(localStorage.getItem('daily_org_personal_backup_v1') || 'null'); } catch (e) { }
+                if (!backup || !Array.isArray(backup.cols)) return;
+                try { localStorage.removeItem('daily_org_personal_backup_v1'); } catch (e) { }
+                const mat = syncEngine.materialize();
+                const fresh = DailySync.createEngine({ actor: SESSION_ID.current, records: {}, diffChars: Diff.diffChars });
+                fresh.capture(
+                    { cols: [], cards: {}, scratch: mat.scratch, scratchTabs: mat.scratchTabs },
+                    { cols: backup.cols, cards: backup.cards || {}, scratch: mat.scratch, scratchTabs: mat.scratchTabs });
+                syncEngine.replace(fresh.getRecords(), false);
+                applySyncView();
+                setTimeout(() => addToast('Restored your personal board (an organization board was open when Daily closed; its data is safe on the server).'), 600);
+            }, []);
 
             /* ── connection awareness ── */
             useEffect(() => {
@@ -23913,6 +25218,22 @@
                     <Icon name={voiceListening ? 'Mic' : 'MicOff'} /></button>
             );
 
+            /* Organization button (second-last in the header): a plain
+               login building icon when signed out; the organization's own
+               logo avatar + name when signed in. Click either way opens
+               the account page — profile when a session exists in
+               localStorage, Individual/Organization sign-in otherwise. */
+            const renderOrgButton = () => orgSession && orgSession.org ? (
+                <button type="button" className={`ibtn${showOrgPanel || !!orgBoard ? ' active' : ''}`}
+                    title={orgSession.org.name + ' | ' + (orgSession.user ? orgSession.user.name : '')} aria-label={'Organization: ' + orgSession.org.name + ' | ' + (orgSession.user ? orgSession.user.name : '')}
+                    onClick={() => setShowOrgPanel(o => !o)}>
+                    {teamAvatar(orgSession.org)}
+                </button>
+            ) : (
+                <HeaderTool icon="Building2" label="Organization" active={showOrgPanel}
+                    onClick={() => setShowOrgPanel(o => !o)} />
+            );
+
             const renderHiddenControl = () => (
                 <div className="hidden-wrap" style={{ position: 'relative' }}>
                     <button className={`ibtn${showHidden ? ' active' : ''}`} data-tip="Hidden"
@@ -23980,6 +25301,7 @@
                         <HeaderTool icon="NotebookPen" label="Scratch Pad" tour="scratch" active={showEditor}
                             onClick={() => setShowEditor(o => !o)} />
                         {renderFeatureCategories()}
+                        {renderOrgButton()}
                         <button className="ibtn" title="Feedback & help" aria-label="Feedback and help" onClick={() => setShowFeedback(true)}><Icon name="CircleHelp" /></button>
                     </div>
                 </>
@@ -24022,6 +25344,7 @@
                         <HeaderTool icon="NotebookPen" label="Scratch Pad" tour="scratch" active={showEditor}
                             onClick={() => setShowEditor(o => !o)} />
                         {renderMobileFeatureCategoryMenu()}
+                        {renderOrgButton()}
                         <button className="ibtn" aria-label="Feedback and help" title="Feedback & help" onClick={() => setShowFeedback(true)}><Icon name="CircleHelp" /></button>
                     </div>
                 </>
@@ -24124,6 +25447,7 @@
                             {visibleCols.map(col => (
                                 <Column key={col.id} colData={col} cards={filteredCards[col.id] || []} allCols={visibleCols}
                                     now={now} timers={timers} viewersByCard={viewersByCard}
+                                    assigneesById={orgBoard ? Object.fromEntries((orgBoard.members || []).map(m => [m.id, m])) : {}}
                                     collapsed={collapsedCols.includes(col.id)} onToggleCollapse={toggleColumnCollapse}
                                     dragCardId={dragCardId} isColDragging={dragColId === col.id} isColDropTarget={
                                         colDropTarget === col.id}
@@ -24164,6 +25488,19 @@
                     {(showBase64 || mountedViews.has('base64')) && <div className={'feature-view-host' + (activeFeatureView === 'base64' ? '' : ' is-hidden')}><Converter onClose={() => unmountFeatureView('base64', setShowBase64)} /></div>}
                     {(showKroki || mountedViews.has('diagrams')) && <div className={'feature-view-host' + (activeFeatureView === 'diagrams' ? '' : ' is-hidden')}><KrokiPanel onClose={() => unmountFeatureView('diagrams', setShowKroki)} /></div>}
                     {(showJson || mountedViews.has('json')) && <div className={'feature-view-host' + (activeFeatureView === 'json' ? '' : ' is-hidden')}><JsonPanel onClose={() => unmountFeatureView('json', setShowJson)} /></div>}
+                    {showOrgPanel && <OrgPanel onClose={() => {
+                        setShowOrgPanel(false);
+                        setOrgShareToken('');
+                        try { sessionStorage.removeItem('daily_org_share_token'); } catch (e) { }
+                    }} relayBase={orgRelayBase}
+                        session={orgSession} onSession={setOrgSession}
+                        displayName={displayName} setDisplayName={setDisplayName} addToast={addToast}
+                        onOpenBoard={openOrgBoard} orgBoard={orgBoard} onCloseOrgBoard={closeOrgBoard}
+                        shareToken={orgShareToken}
+                        onShareConsumed={() => {
+                            setOrgShareToken('');
+                            try { sessionStorage.removeItem('daily_org_share_token'); } catch (e) { }
+                        }} />}
                     {(showXml || mountedViews.has('xml')) && <div className={'feature-view-host' + (activeFeatureView === 'xml' ? '' : ' is-hidden')}><window.DailyDeveloperTools.XmlFormatter Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('xml', setShowXml)} /></div>}
                     {(showYaml || mountedViews.has('yaml')) && <div className={'feature-view-host' + (activeFeatureView === 'yaml' ? '' : ' is-hidden')}><window.DailyDeveloperTools.YamlJsonConverter Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('yaml', setShowYaml)} /></div>}
                     {(showRegex || mountedViews.has('regex')) && <div className={'feature-view-host' + (activeFeatureView === 'regex' ? '' : ' is-hidden')}><window.DailyDeveloperTools.RegexTester Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('regex', setShowRegex)} /></div>}
@@ -24197,6 +25534,7 @@
                             setFollowHost(false);
                         }} onSave={onSaveCard} onDelete={onDeleteCard} onMove={onMoveCard}
                         participants={participants} displayName={displayName}
+                        assignableMembers={orgBoard ? orgAssignableMembers(orgBoard.members) : []}
                         onCommentActivity={(card, comment) => pushTeamActivity(displayName + ' commented on “' + card.task + '”', comment.text.slice(0, 80), card.id, SESSION_ID.current, displayName)}
                         onMention={(person, card, comment) => pushTeamMention('@' + person.name + ' mentioned on “' + card.task + '”', comment.text.slice(0, 90), card.id, comment.id, comment.authorId || 'me', comment.author)}
                         onDuplicate={onDuplicateCard}

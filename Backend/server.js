@@ -7,6 +7,7 @@ const { diffChars } = require('diff');
 const { randomUUID, createHash } = require('crypto');
 const { Pool } = require('pg');
 const { createFileSharing, iceConfiguration } = require('./file-sharing');
+const { createOrgService, handleOrgRequest } = require('./org');
 
 /* Anonymous surveys & polls (HR section) — Postgres storage.
    One surveys row per survey/poll (template kept once as JSONB), one
@@ -125,6 +126,10 @@ function createSyncServer(options) {
     function hashRespondent(token) {
         return createHash('sha256').update(String(token)).digest('hex');
     }
+    /* Organizations/members/boards share the surveys Postgres pool;
+       without DATABASE_URL the org API answers 503 and Individual
+       mode (localStorage) is completely unaffected. */
+    const orgService = createOrgService({ getPool: () => getSurveyPool() });
     const server = http.createServer((request, response) => {
         /* The Vercel-hosted frontend calls this relay cross-origin (feedback
            wake ping + POST, file-sharing config). Send CORS on every response
@@ -385,6 +390,16 @@ function createSyncServer(options) {
             }
             response.writeHead(200, { 'Content-Type': 'application/json' });
             response.end(JSON.stringify(iceConfiguration()));
+            return;
+        }
+        if (pathname.startsWith('/api/org/')) {
+            handleOrgRequest(request, response, pathname, orgService).catch(error => {
+                console.error('organization endpoint failed', error && error.message);
+                if (!response.writableEnded) {
+                    response.writeHead(500, { 'Content-Type': 'application/json' });
+                    response.end(JSON.stringify({ error: 'Organization request failed' }));
+                }
+            });
             return;
         }
         const assets = { '/': 'index.html', '/index.html': 'index.html',
