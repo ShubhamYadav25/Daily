@@ -26,7 +26,11 @@
                             Scan QR</button>
                     </div>
                     <div data-share="scanner" class="fs-scanner" hidden>
-                        <video data-share="scanvideo" autoplay playsinline muted aria-label="Camera preview for scanning the invitation QR code"></video>
+                        <div class="fs-scanstage">
+                            <video data-share="scanvideo" autoplay playsinline muted aria-label="Camera preview for scanning the invitation QR code"></video>
+                            <div class="fs-scanguard" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+                            <div data-share="scanflash" class="fs-scanflash" hidden>✓</div>
+                        </div>
                         <p data-share="scanstatus" class="fs-scanstatus" role="status">Starting camera...</p>
                         <div class="actions"><button data-share="scanclose" class="btn">Stop camera</button></div>
                     </div>
@@ -78,6 +82,7 @@
         let requestNumber = 0, reconnectAttempt = 0, wakeLock, wakeLockDenied = false, fingerprinting = false;
         let peerId, disposed = false, workerUrl, connectionError = false;
         let scanStream = null, scanLoop = 0, scanLibrary = null;
+        let scanDetector, scanAudioContext = null, scanFlashTimer = 0;
 
         function error(reason) {
             if (disposed) return;
@@ -955,8 +960,54 @@
             return scanLibrary;
         }
 
+        /* Scanner-gun double beep on a successful read. The context is
+           primed when the camera opens (inside the tap) so it is never
+           suspended by the time a code is found. */
+        function scanPrimeAudio() {
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return null;
+                if (!scanAudioContext) scanAudioContext = new AudioCtx();
+                if (scanAudioContext.state === 'suspended') scanAudioContext.resume();
+                return scanAudioContext;
+            } catch { return null; }
+        }
+
+        function scanBeep() {
+            try {
+                const ctx = scanPrimeAudio();
+                if (!ctx) return;
+                const tone = (freq, at, dur) => {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, at);
+                    gain.gain.setValueAtTime(0.0001, at);
+                    gain.gain.exponentialRampToValueAtTime(0.12, at + 0.008);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(at);
+                    osc.stop(at + dur + 0.02);
+                };
+                tone(2093, ctx.currentTime, 0.07);
+                tone(2637, ctx.currentTime + 0.075, 0.11);
+            } catch { /* sound is optional */ }
+        }
+
+        async function scanNativeDetector() {
+            if (scanDetector !== undefined) return scanDetector;
+            try {
+                if (typeof BarcodeDetector === 'undefined') { scanDetector = null; return null; }
+                try { scanDetector = new BarcodeDetector({ formats: ['qr_code'] }); }
+                catch { scanDetector = new BarcodeDetector(); }
+            } catch { scanDetector = null; }
+            return scanDetector;
+        }
+
         function stopScanner() {
-            if (scanLoop) { cancelAnimationFrame(scanLoop); scanLoop = 0; }
+            if (scanLoop) { cancelAnimationFrame(scanLoop); clearTimeout(scanLoop); scanLoop = 0; }
+            if (scanFlashTimer) { clearTimeout(scanFlashTimer); scanFlashTimer = 0; }
             if (scanStream) {
                 scanStream.getTracks().forEach(track => track.stop());
                 scanStream = null;
@@ -964,6 +1015,9 @@
             const scanner = $('scanner');
             if (scanner) {
                 scanner.hidden = true;
+                scanner.classList.remove('hit');
+                const flash = $('scanflash');
+                if (flash) flash.hidden = true;
                 const video = $('scanvideo');
                 if (video) video.srcObject = null;
             }
@@ -973,16 +1027,18 @@
             stopScanner();
             $('scanner').hidden = false;
             $('scanstatus').textContent = 'Starting camera...';
+            scanPrimeAudio();
             const video = $('scanvideo');
             if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
                 $('scanstatus').textContent = 'The camera needs HTTPS or localhost here. Paste the invitation link instead.';
                 return;
             }
-            try { await loadJsQr(); }
-            catch (failure) { $('scanstatus').textContent = failure.message; return; }
+            /* Camera first (no library wait): the native detector needs no
+               download at all. jsQR loads lazily only as a fallback. */
             try {
                 scanStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
-                    facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+                    facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 },
+                    frameRate: { ideal: 30 }, focusMode: { ideal: 'continuous' } } });
             } catch (failure) {
                 const messages = {
                     NotAllowedError: 'Camera permission denied. Allow camera access for this site, then try again.',
@@ -996,31 +1052,76 @@
             if (disposed) { scanStream.getTracks().forEach(track => track.stop()); scanStream = null; return; }
             video.srcObject = scanStream;
             await video.play().catch(() => { });
+            if (disposed || !scanStream) return;
             $('scanstatus').textContent = 'Point the camera at the invitation QR code.';
             const canvas = document.createElement('canvas');
             const context = canvas.getContext('2d', { willReadFrequently: true });
-            const tick = () => {
+            let ticks = 0;
+
+            function decodeCrop() {
+                const vw = video.videoWidth, vh = video.videoHeight;
+                const fraction = [0.86, 0.62, 1][ticks % 3];
+                const side = Math.round(Math.min(vw, vh) * fraction);
+                const sx = Math.round((vw - side) / 2), sy = Math.round((vh - side) / 2);
+                const scale = Math.min(1, 720 / side);
+                canvas.width = Math.max(1, Math.round(side * scale));
+                canvas.height = canvas.width;
+                context.drawImage(video, sx, sy, side, side, 0, 0, canvas.width, canvas.height);
+                const code = window.jsQR(
+                    context.getImageData(0, 0, canvas.width, canvas.height).data,
+                    canvas.width, canvas.height, { inversionAttempts: 'attemptBoth' });
+                return code && code.data ? code.data : null;
+            }
+
+            function finishScan(text) {
+                scanBeep();
+                try { if (navigator.vibrate) navigator.vibrate(60); } catch { }
+                const scanner = $('scanner');
+                if (scanner) scanner.classList.add('hit');
+                const flash = $('scanflash');
+                if (flash) flash.hidden = false;
+                $('scanstatus').textContent = 'Invitation scanned ✓';
+                scanFlashTimer = setTimeout(() => {
+                    scanFlashTimer = 0;
+                    stopScanner();
+                    $('invite').value = text;
+                    qr.update();
+                    $('connection').textContent = 'Invitation scanned. Joining...';
+                    run(() => join(readInvitation(text)));
+                }, 380);
+            }
+
+            const tick = async () => {
                 if (!scanStream || disposed) return;
-                if (video.readyState >= 2 && video.videoWidth) {
-                    canvas.width = video.videoWidth;
-                    canvas.height = video.videoHeight;
-                    context.drawImage(video, 0, 0);
-                    let code = null;
-                    try {
-                        code = window.jsQR(context.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
-                    } catch { code = null; }
-                    if (code && code.data) {
-                        stopScanner();
-                        $('invite').value = code.data;
-                        qr.update();
-                        $('connection').textContent = 'Invitation scanned. Joining...';
-                        run(() => join(readInvitation(code.data)));
-                        return;
+                let text = null;
+                try {
+                    ticks++;
+                    if (video.readyState >= 2 && video.videoWidth) {
+                        /* 1) OS detector straight on the video frame. */
+                        const detector = await scanNativeDetector();
+                        if (detector) {
+                            try {
+                                const results = await detector.detect(video);
+                                if (results && results[0] && results[0].rawValue) text = results[0].rawValue;
+                            } catch { text = null; }
+                        }
+                        /* 2) jsQR fallback on a centre crop (not full frame),
+                           only sometimes so it cannot stall the loop. */
+                        if (!text && (!detector || ticks % 3 === 0)) {
+                            if (typeof window.jsQR === 'undefined' && ticks % 12 === 1) {
+                                try { await loadJsQr(); }
+                                catch (failure) { if (!detector) $('scanstatus').textContent = failure.message; }
+                            }
+                            if (typeof window.jsQR !== 'undefined') {
+                                try { text = decodeCrop(); } catch { text = null; }
+                            }
+                        }
                     }
-                }
-                scanLoop = requestAnimationFrame(tick);
+                } catch { text = null; }
+                if (text) { finishScan(text); return; }
+                if (scanStream && !disposed) scanLoop = setTimeout(tick, 45);
             };
-            scanLoop = requestAnimationFrame(tick);
+            scanLoop = setTimeout(tick, 0);
         }
 
         async function initialize() {

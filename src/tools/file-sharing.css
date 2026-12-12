@@ -54,6 +54,17 @@
 .file-sharing-content .fs-invite-actions .btn { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
 .file-sharing-content .fs-scanner { margin: 2px 0 12px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--bg3); }
 .file-sharing-content .fs-scanner video { display: block; width: 100%; max-height: 340px; object-fit: cover; background: #000; aspect-ratio: 4 / 3; }
+.file-sharing-content .fs-scanstage { position: relative; }
+.file-sharing-content .fs-scanguard { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(62%, 280px); aspect-ratio: 1; pointer-events: none; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .35); border-radius: 8px; }
+.file-sharing-content .fs-scanguard i { position: absolute; width: 22px; height: 22px; border: 3px solid var(--blue); }
+.file-sharing-content .fs-scanguard i:nth-child(1) { left: -1px; top: -1px; border-right: none; border-bottom: none; border-radius: 8px 0 0 0; }
+.file-sharing-content .fs-scanguard i:nth-child(2) { right: -1px; top: -1px; border-left: none; border-bottom: none; border-radius: 0 8px 0 0; }
+.file-sharing-content .fs-scanguard i:nth-child(3) { left: -1px; bottom: -1px; border-right: none; border-top: none; border-radius: 0 0 0 8px; }
+.file-sharing-content .fs-scanguard i:nth-child(4) { right: -1px; bottom: -1px; border-left: none; border-top: none; border-radius: 0 0 8px 0; }
+.file-sharing-content .fs-scanner.hit .fs-scanguard i { border-color: var(--green, #4bc97b); }
+.file-sharing-content .fs-scanflash { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 56px; font-weight: 700; color: var(--green, #4bc97b); text-shadow: 0 0 20px rgba(62, 207, 142, .9); animation: fsScanFlash .38s ease-out forwards; pointer-events: none; }
+.file-sharing-content .fs-scanflash[hidden] { display: none; }
+@keyframes fsScanFlash { 0% { opacity: 0; transform: scale(.55); } 35% { opacity: 1; transform: scale(1); } 100% { opacity: 1; transform: scale(1.05); } }
 .file-sharing-content .fs-scanstatus { padding: 9px 12px; margin: 0; }
 
 /* ---------- transfer cards: send / offer / received ---------- */

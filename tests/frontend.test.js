@@ -181,7 +181,7 @@ function barcodeHarness(decodeSingle) {
         setTimeout: callback => { timeout = callback; return 1; },
         clearTimeout: () => { state.timerCleared = true; },
     };
-    const start = source.indexOf('async function scanBarcode()');
+    const start = source.indexOf('async function scanBarcode(');
     vm.createContext(context);
     vm.runInContext(source.slice(start, source.indexOf('function copyText()', start)), context);
     return { state, scan: () => context.scanBarcode(), timeout: () => timeout() };
@@ -246,6 +246,119 @@ test('barcode scan times out without accepting a late callback', async () => {
     assert.equal(h.state.busy, false);
     complete({ codeResult: { code: 'LATE' } });
     assert.equal(h.state.data, '');
+});
+
+function scanHelperHarness() {
+    const context = {};
+    vm.createContext(context);
+    const shapeStart = source.indexOf('function scanFindShape(');
+    vm.runInContext(source.slice(shapeStart, source.indexOf('async function nativeScanDetect(', shapeStart)), context);
+    const checkStart = source.indexOf('function scanCodeChecksumOk(');
+    vm.runInContext(source.slice(checkStart, source.indexOf('let scanAudioContext', checkStart)), context);
+    return context;
+}
+
+function syntheticScanFrame(paint) {
+    return (w, h) => {
+        const data = new Uint8ClampedArray(w * h * 4);
+        for (let i = 0; i < w * h; i++) { data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = 255; data[i * 4 + 3] = 255; }
+        const set = (x, y, v) => { const p = (y * w + x) * 4; data[p] = data[p + 1] = data[p + 2] = v; };
+        paint(set);
+        return { data, width: w, height: h };
+    };
+}
+
+function scanShapeFor(mode, paint) {
+    const h = scanHelperHarness();
+    const canvas = { width: 0, height: 0, getContext: () => ({ drawImage() { }, getImageData: (_x, _y, w, hh) => syntheticScanFrame(paint)(w, hh) }) };
+    return h.scanFindShape({ videoWidth: 1280, videoHeight: 960 }, mode, canvas);
+}
+
+test('barcode checksum verification accepts valid EAN/UPC and rejects bad check digits', () => {
+    const h = scanHelperHarness();
+    assert.equal(h.scanCodeChecksumOk('5901234123457', 'EAN_13'), true);
+    assert.equal(h.scanCodeChecksumOk('5901234123458', 'EAN_13'), false);
+    assert.equal(h.scanCodeChecksumOk('96385074', 'EAN_8'), true);
+    assert.equal(h.scanCodeChecksumOk('96385075', 'EAN_8'), false);
+    assert.equal(h.scanCodeChecksumOk('012345678905', 'UPC_A'), true);
+    assert.equal(h.scanCodeChecksumOk('012345678904', 'UPC_A'), false);
+    assert.equal(h.scanCodeChecksumOk('01234565', 'UPC_E'), true);
+    assert.equal(h.scanCodeChecksumOk('01234564', 'UPC_E'), false);
+    assert.equal(h.scanCodeChecksumOk('DAILY123456', 'CODE_128'), null);
+    assert.equal(h.scanCodeChecksumOk('anything', 'QR_CODE'), null);
+});
+
+test('shape pre-scan finds a barcode band and a QR module cluster, and ignores blank frames', () => {
+    const band = scanShapeFor('barcode', set => {
+        for (let y = 90; y < 150; y++) for (let x = 80; x < 240; x++) if (Math.floor(x / 4) % 2 === 0) set(x, y, 0);
+    });
+    assert.ok(band, 'barcode band should be found');
+    assert.ok(band.sx <= 320 && band.sx + band.sw >= 960, JSON.stringify(band));
+    assert.ok(band.sy < 360 && band.sy + band.sh > 600, JSON.stringify(band));
+
+    const qr = scanShapeFor('qr', set => {
+        for (let y = 70; y < 170; y++) for (let x = 110; x < 210; x++) if ((Math.floor(x / 8) + Math.floor(y / 8)) % 2 === 0) set(x, y, 0);
+    });
+    assert.ok(qr, 'qr cluster should be found');
+    const cx = (qr.sx + qr.sw / 2) / 1280, cy = (qr.sy + qr.sh / 2) / 960;
+    assert.ok(Math.abs(cx - 0.5) <= 0.12 && Math.abs(cy - 0.5) <= 0.12, `qr centre ${cx},${cy}`);
+
+    assert.equal(scanShapeFor('barcode', () => { }), null);
+    assert.equal(scanShapeFor('qr', () => { }), null);
+});
+
+function jsonGraphHarness() {
+    const context = {};
+    vm.createContext(context);
+    const start = source.indexOf('function buildJsonGraph(');
+    vm.runInContext(source.slice(start, source.indexOf('function loadSnapshots()', start)), context);
+    return context;
+}
+
+test('json graph builder keeps primitives as parent rows and containers as linked nodes', () => {
+    const h = jsonGraphHarness();
+    const graph = h.buildJsonGraph({ name: 'Aegis', port: 8001, tags: ['a', 'b'], db: { host: 'x', opts: { ssl: true } }, empty: [], nothing: null });
+    const byId = {};
+    graph.nodes.forEach(node => { byId[node.id] = node; });
+    assert.equal(graph.rootId, 'root');
+    assert.equal(JSON.stringify(byId.root.rows.map(row => row.key)), JSON.stringify(['name', 'port', 'nothing']));
+    assert.equal(byId.root.rows[0].vkind, 'string');
+    assert.equal(byId.root.rows[1].text, '8001');
+    assert.equal(byId.root.rows[2].vkind, 'null');
+    assert.equal(JSON.stringify([...byId.root.children].sort()), JSON.stringify(['db', 'empty', 'tags']));
+    assert.equal(byId.db.kind, 'object');
+    assert.equal(byId.tags.kind, 'array');
+    assert.equal(JSON.stringify(byId.tags.rows.map(row => row.key)), JSON.stringify(['0', '1']));
+    assert.equal(byId.empty.rows.length, 0);
+    assert.equal(byId['db.opts'].parentId, 'db');
+    assert.equal(byId['db.opts'].rows[0].vkind, 'boolean');
+    assert.ok(graph.edges.some(edge => edge.from === 'root' && edge.to === 'db' && edge.label === 'db'));
+    assert.ok(graph.edges.some(edge => edge.from === 'db' && edge.to === 'db.opts' && edge.label === 'opts'));
+
+    const primitive = h.buildJsonGraph('hello');
+    assert.equal(primitive.nodes.length, 1);
+    assert.equal(primitive.nodes[0].kind, 'value');
+    assert.equal(primitive.nodes[0].rows[0].text, '"hello"');
+
+    const capped = h.buildJsonGraph({ a: { b: { c: { d: 1 } } }, e: { f: 1 } }, 3);
+    assert.equal(capped.nodes.length, 3);
+    assert.equal(capped.truncated, true);
+});
+
+test('json graph layout places children right of parents without sibling overlap and honours collapse', () => {
+    const h = jsonGraphHarness();
+    const graph = h.buildJsonGraph({ name: 'Aegis', db: { host: 'x', opts: { ssl: true } }, empty: [], tags: ['a'] });
+    const layout = h.layoutJsonGraph(graph, {});
+    assert.ok(layout.positions.root && layout.positions.db && layout.positions['db.opts']);
+    assert.ok(layout.positions.db.x > layout.positions.root.x + layout.positions.root.w);
+    assert.ok(layout.positions['db.opts'].x > layout.positions.db.x + layout.positions.db.w);
+    const siblings = ['db', 'empty', 'tags'].map(id => layout.positions[id]).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < siblings.length; i++) {
+        assert.ok(siblings[i].y >= siblings[i - 1].y + siblings[i - 1].h, 'sibling nodes overlap');
+    }
+    const collapsedLayout = h.layoutJsonGraph(graph, { db: true });
+    assert.ok(collapsedLayout.positions.db);
+    assert.equal(collapsedLayout.positions['db.opts'], undefined);
 });
 
 const featureSource = source.slice(source.indexOf('const APP_FEATURES = ['), source.indexOf('function useGuideFocus'));

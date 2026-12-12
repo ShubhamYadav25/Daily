@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Daily — Anonymous Poll</title>
+<link rel="icon" href="../../daily-icon.png">
+<style>
+    :root {
+        /* Daily brand palette — identical values to index.html :root.
+           Logo combination is black / white / Daily blue only: no purple. */
+        --bg: #0e0f11; --bg2: #141518; --bg3: #1c1e22; --bg4: #242629;
+        --border: #2a2c31; --border2: #363940;
+        --text: #e8e9eb; --text2: #9a9da6; --text3: #5a5d66;
+        --blue: #4f8ef7; --green: #3ecf8e; --red: #f76f6f;
+    }
+    * { box-sizing: border-box; }
+    body {
+        margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+        font-family: 'DM Sans', Inter, system-ui, sans-serif;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        padding: 28px 16px 20px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+    .brand img { width: 46px; height: 46px; border-radius: 12px; }
+    .brand .name { font-size: 30px; font-weight: 700; letter-spacing: -.01em; }
+    .brand .name span { color: var(--blue); }
+    .tagline { color: var(--text2); font-size: 14px; margin: 0 0 22px; text-align: center; }
+    .card {
+        width: min(560px, 100%); background: var(--bg2); border: 1px solid var(--border2);
+        border-top: 4px solid var(--blue); border-radius: 18px; padding: 26px 24px 22px;
+        box-shadow: 0 18px 50px rgba(0,0,0,.45);
+    }
+    .chip {
+        display: inline-flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 700;
+        letter-spacing: .06em; text-transform: uppercase; padding: 4px 11px; border-radius: 20px;
+        border: 1px solid var(--border2); color: var(--text2); background: var(--bg3);
+    }
+    .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .chip.closed .dot { background: var(--red); box-shadow: none; }
+    .chip .count { color: var(--blue); letter-spacing: 0; text-transform: none; }
+    h1 { font-size: 25px; line-height: 1.25; margin: 14px 0 4px; letter-spacing: -.01em; }
+    .hint { color: var(--text3); font-size: 13px; margin: 0 0 16px; }
+    .option {
+        width: 100%; display: flex; align-items: center; gap: 12px; text-align: left;
+        background: var(--bg3); border: 1.5px solid var(--border); border-radius: 12px;
+        padding: 14px 16px; margin: 0 0 10px; color: var(--text); font: inherit; font-size: 15px; font-weight: 600;
+        cursor: pointer; transition: border-color .15s ease, background .15s ease, transform .1s ease;
+    }
+    .option:hover { border-color: var(--border2); transform: translateY(-1px); }
+    .option:active { transform: translateY(0); }
+    .option .mark {
+        flex-shrink: 0; width: 21px; height: 21px; border-radius: 50%; border: 2px solid var(--text3);
+        display: inline-flex; align-items: center; justify-content: center; transition: border-color .15s ease;
+    }
+    .option.multi .mark { border-radius: 6px; }
+    .option.selected { border-color: var(--blue); background: rgba(79,142,247,.12); }
+    .option.selected .mark { border-color: var(--blue); }
+    .option.selected .mark::after { content: ''; width: 10px; height: 10px; border-radius: inherit; background: var(--blue); }
+    .option .meta { margin-left: auto; font-size: 12px; font-weight: 700; color: var(--blue); flex-shrink: 0; }
+    .option:disabled { cursor: default; opacity: .85; }
+    .vote {
+        width: 100%; margin-top: 8px; padding: 14px 18px; border: none; border-radius: 12px;
+        background: var(--blue); color: #fff;
+        font: inherit; font-size: 15px; font-weight: 700; cursor: pointer;
+        transition: filter .15s ease, opacity .15s ease;
+    }
+    .vote:hover { filter: brightness(1.12); }
+    .vote:disabled { opacity: .45; cursor: default; filter: none; }
+    .result-row { margin: 0 0 12px; }
+    .result-row .rlabel { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; margin-bottom: 5px; }
+    .result-row .rlabel .pct { color: var(--blue); }
+    .bar { height: 11px; border-radius: 6px; background: var(--bg4); overflow: hidden; }
+    .bar > div { height: 100%; border-radius: 6px; background: var(--blue); transition: width .5s ease; width: 0; }
+    .bar.mine > div { background: var(--green); }
+    .message { font-size: 13.5px; line-height: 1.55; padding: 12px 14px; border-radius: 12px; margin-top: 14px; display: none; }
+    .message.show { display: block; }
+    .message.ok { background: rgba(62,207,142,.12); border: 1px solid rgba(62,207,142,.4); color: var(--text); }
+    .message.err { background: rgba(247,111,111,.12); border: 1px solid rgba(247,111,111,.4); color: var(--text); }
+    footer { color: var(--text3); font-size: 12px; text-align: center; margin-top: 20px; line-height: 1.6; }
+    footer b { color: var(--text2); }
+</style>
+</head>
+<body>
+    <div class="brand">
+        <img src="../../daily-icon.png" alt="Daily logo">
+        <div class="name">Daily<span>.</span></div>
+    </div>
+    <p class="tagline">Plan beautifully. Create fearlessly. Ship together.</p>
+
+    <main class="card">
+        <span class="chip" id="statusChip"><span class="dot"></span><span id="statusText">Loading</span><span class="count" id="countText"></span></span>
+        <h1 id="question">Loading poll…</h1>
+        <p class="hint" id="hint">Anonymous poll — no name, email or sign-in. One ballot per device; you can change it until the poll closes.</p>
+        <div id="options"></div>
+        <div id="results"></div>
+        <button class="vote" id="voteBtn" disabled>Vote anonymously</button>
+        <div class="message" id="message" role="status"></div>
+    </main>
+
+    <footer>
+        <b>Made with Daily</b> — the calm, private workspace for tasks, notes and tools.<br>
+        Your vote is anonymous: Daily stores only an anonymous ballot count, never who you are.
+    </footer>
+
+<script>
+(function () {
+    'use strict';
+    var params = new URLSearchParams(location.search);
+    var pollId = params.get('poll') || (location.pathname.split('/').pop() || '');
+    var apiBase = (params.get('server') || '').replace(/\/+$/, '')
+        || ((location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? location.origin : 'https://daily-2.onrender.com');
+
+    var questionEl = document.getElementById('question');
+    var optionsEl = document.getElementById('options');
+    var resultsEl = document.getElementById('results');
+    var voteBtn = document.getElementById('voteBtn');
+    var statusChip = document.getElementById('statusChip');
+    var statusText = document.getElementById('statusText');
+    var countText = document.getElementById('countText');
+    var hintEl = document.getElementById('hint');
+    var messageEl = document.getElementById('message');
+
+    var survey = null;
+    var selected = [];
+    var myVote = null;
+    var voted = false;
+
+    function deviceToken() {
+        try {
+            var t = localStorage.getItem('daily_survey_device_token');
+            if (!t) {
+                t = (window.crypto && window.crypto.randomUUID) ? window.crypto.randomUUID()
+                    : 'dev-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+                localStorage.setItem('daily_survey_device_token', t);
+            }
+            return t;
+        } catch (e) { return 'anonymous-device'; }
+    }
+    function showMessage(kind, text) {
+        messageEl.className = 'message show ' + kind;
+        messageEl.textContent = text;
+    }
+    function api(path, opts) {
+        return fetch(apiBase + path, opts).then(function (r) { return r.json().catch(function () { return null; }); });
+    }
+    function renderResults(counts, total) {
+        resultsEl.textContent = '';
+        if (!counts) return;
+        counts.forEach(function (c) {
+            var row = document.createElement('div');
+            row.className = 'result-row' + (myVote && myVote.indexOf(c.optionId) !== -1 ? '' : '');
+            var label = document.createElement('div');
+            label.className = 'rlabel';
+            var name = document.createElement('span');
+            name.textContent = c.text + (myVote && myVote.indexOf(c.optionId) !== -1 ? ' · your vote' : '');
+            var pct = document.createElement('span');
+            pct.className = 'pct';
+            pct.textContent = c.votes + ' (' + c.pct + '%)';
+            label.appendChild(name);
+            label.appendChild(pct);
+            var bar = document.createElement('div');
+            bar.className = 'bar' + (myVote && myVote.indexOf(c.optionId) !== -1 ? ' mine' : '');
+            var fill = document.createElement('div');
+            bar.appendChild(fill);
+            row.appendChild(label);
+            row.appendChild(bar);
+            resultsEl.appendChild(row);
+            requestAnimationFrame(function () { fill.style.width = (total ? Math.round(c.votes / total * 1000) / 10 : 0) + '%'; });
+        });
+    }
+    function renderOptions() {
+        optionsEl.textContent = '';
+        var multiple = !!(survey.template && survey.template.multiple);
+        (survey.template.options || []).forEach(function (o) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'option' + (multiple ? ' multi' : '') + (selected.indexOf(o.id) !== -1 ? ' selected' : '');
+            btn.disabled = survey.status !== 'open';
+            btn.setAttribute('aria-pressed', selected.indexOf(o.id) !== -1 ? 'true' : 'false');
+            var mark = document.createElement('span');
+            mark.className = 'mark';
+            var label = document.createElement('span');
+            label.textContent = o.text;
+            btn.appendChild(mark);
+            btn.appendChild(label);
+            if (myVote && myVote.indexOf(o.id) !== -1) {
+                var meta = document.createElement('span');
+                meta.className = 'meta';
+                meta.textContent = 'your vote';
+                btn.appendChild(meta);
+            }
+            btn.addEventListener('click', function () {
+                if (survey.status !== 'open') return;
+                if (multiple) {
+                    selected = selected.indexOf(o.id) !== -1 ? selected.filter(function (x) { return x !== o.id; }) : selected.concat([o.id]);
+                } else {
+                    selected = [o.id];
+                }
+                renderOptions();
+                updateVoteButton();
+            });
+            optionsEl.appendChild(btn);
+        });
+    }
+    function unchanged() {
+        return myVote && JSON.stringify(selected.slice().sort()) === JSON.stringify(myVote.slice().sort());
+    }
+    function updateVoteButton() {
+        var closed = survey.status !== 'open';
+        voteBtn.disabled = closed || !selected.length || unchanged();
+        voteBtn.textContent = closed ? 'This poll is closed' : (voted ? 'Update vote' : 'Vote anonymously');
+    }
+    function loadResults() {
+        return api('/surveys/' + encodeURIComponent(pollId) + '/results').then(function (res) {
+            if (res && res.ok) {
+                countText.textContent = res.total + (res.total === 1 ? ' vote' : ' votes');
+                if (voted || survey.status !== 'open') renderResults(res.counts, res.total);
+            }
+        });
+    }
+    voteBtn.addEventListener('click', function () {
+        if (!selected.length || survey.status !== 'open') return;
+        voteBtn.disabled = true;
+        voteBtn.textContent = 'Recording…';
+        api('/surveys/' + encodeURIComponent(pollId) + '/responses', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ respondentToken: deviceToken(), answers: { choiceIds: selected.slice() } })
+        }).then(function (res) {
+            if (res && res.ok) {
+                voted = true;
+                myVote = selected.slice();
+                showMessage('ok', 'Vote recorded anonymously ✓ Thank you for voting.');
+                renderOptions();
+                updateVoteButton();
+                loadResults();
+            } else if (res && res.error === 'This survey is closed') {
+                showMessage('err', 'This poll has closed — results below are final.');
+                survey.status = 'closed';
+                renderOptions();
+                updateVoteButton();
+                loadResults();
+            } else {
+                showMessage('err', 'Could not reach the poll server. Your device kept the choice — please try again in a moment.');
+                updateVoteButton();
+            }
+        }).catch(function () {
+            showMessage('err', 'Could not reach the poll server. Please try again in a moment.');
+            updateVoteButton();
+        });
+    });
+    if (!pollId) {
+        questionEl.textContent = 'Poll not found';
+        hintEl.textContent = 'This share link is missing its poll id. Ask the sender for a fresh link.';
+        statusText.textContent = 'Unavailable';
+        return;
+    }
+    api('/surveys/' + encodeURIComponent(pollId)).then(function (res) {
+        if (!res || !res.ok || !res.survey) {
+            questionEl.textContent = 'Poll not found';
+            hintEl.textContent = 'This poll may have been removed, or the poll server is unreachable right now.';
+            statusText.textContent = 'Unavailable';
+            voteBtn.style.display = 'none';
+            return;
+        }
+        survey = res.survey;
+        document.title = survey.title + ' — Daily poll';
+        questionEl.textContent = survey.title;
+        if (survey.template && survey.template.multiple) hintEl.textContent = 'Pick any number of options — one anonymous ballot per device, changeable until close.';
+        statusText.textContent = survey.status === 'open' ? 'Open now' : 'Closed';
+        statusChip.classList.toggle('closed', survey.status !== 'open');
+        renderOptions();
+        updateVoteButton();
+        if (survey.status !== 'open') loadResults();
+    }).catch(function () {
+        questionEl.textContent = 'Could not load this poll';
+        hintEl.textContent = 'The poll server did not respond. Please try again in a moment.';
+        statusText.textContent = 'Unavailable';
+        voteBtn.style.display = 'none';
+    });
+})();
+</script>
+</body>
+</html>

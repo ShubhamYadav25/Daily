@@ -6,15 +6,15 @@
     "semantic_hash": "ae0ce76ac4af45eaa7ecfa58f218ee11"
   },
   "Backend/package.json": {
-    "mtime": 1796996589.4040377,
-    "seen": 1796996595.826261,
-    "ast_hash": "6fefa710e7079eaebaff3ec7b49470e7",
+    "mtime": 1797005616.9704432,
+    "seen": 1797005662.2041736,
+    "ast_hash": "27ca137d2bcf407e6b1830517263c5ef",
     "semantic_hash": ""
   },
   "Backend/server.js": {
-    "mtime": 1796996489.0612807,
-    "seen": 1796996495.329631,
-    "ast_hash": "c18aea59cba08181f4433e1d11325372",
+    "mtime": 1797010703.3425682,
+    "seen": 1797010711.0217059,
+    "ast_hash": "300c244c82057c7f057afcad30e25ad7",
     "semantic_hash": ""
   },
   "AGENTS.md": {
@@ -30,9 +30,9 @@
     "semantic_hash": ""
   },
   "index.html": {
-    "mtime": 1796996478.575093,
-    "seen": 1796996485.15925,
-    "ast_hash": "cc705ba9cfac59a8062221a7d3df273e",
+    "mtime": 1797013995.2313552,
+    "seen": 1797014072.5283751,
+    "ast_hash": "3533f02c430a581af2bbe2f1f8707fda",
     "semantic_hash": ""
   },
   "daily-icon.png": {
@@ -162,21 +162,21 @@
     "semantic_hash": ""
   },
   "src/tools/file-sharing.css": {
-    "mtime": 1796134895.028767,
-    "seen": 1796996485.1591287,
-    "ast_hash": "f9956fd95bb6631c504fb60ce84e93d8",
+    "mtime": 1797013015.4632492,
+    "seen": 1797013106.7248237,
+    "ast_hash": "683163e5cc880fbda99276fad18631e0",
     "semantic_hash": ""
   },
   "src/tools/file-sharing.js": {
-    "mtime": 1796134895.0307047,
-    "seen": 1796996485.1591325,
-    "ast_hash": "5cdff78e466e14c3ca4ee2118b13bbb0",
+    "mtime": 1797013010.3338568,
+    "seen": 1797013106.7248507,
+    "ast_hash": "7a2ebe35faa48df86de20692c1b9ad9a",
     "semantic_hash": ""
   },
   "src/tools/hr-tools.js": {
-    "mtime": 1796911677.217153,
-    "seen": 1796996485.1591368,
-    "ast_hash": "ff0f4e62c24b014b4447eb0f06f340d1",
+    "mtime": 1797010794.1211812,
+    "seen": 1797010802.9617155,
+    "ast_hash": "e4c9ddc38c92d438395f143c8f24968f",
     "semantic_hash": ""
   },
   "src/tools/invite-qr.css": {
@@ -258,15 +258,15 @@
     "semantic_hash": ""
   },
   "tests/frontend.test.js": {
-    "mtime": 1796996536.3452814,
-    "seen": 1796996556.0478802,
-    "ast_hash": "438a066b90de44ffc48973b990565b41",
+    "mtime": 1797014048.6369064,
+    "seen": 1797014072.528349,
+    "ast_hash": "f5a59e7c5d3553f131589a99cbeef438",
     "semantic_hash": ""
   },
   "tests/hr-tools.test.js": {
-    "mtime": 1796996536.346705,
-    "seen": 1796996556.0478833,
-    "ast_hash": "a4f924af1a16a75fdd843c8074ecceb7",
+    "mtime": 1797010803.0346384,
+    "seen": 1797010810.3055308,
+    "ast_hash": "249949a3eecfad072e65f6375da84266",
     "semantic_hash": ""
   },
   "tests/image-editor.test.js": {
@@ -288,9 +288,9 @@
     "semantic_hash": ""
   },
   "tests/sync-engine.test.js": {
-    "mtime": 1796996699.1930008,
-    "seen": 1796996704.138471,
-    "ast_hash": "d177ec57f3f8c812f06a1dbcf745e705",
+    "mtime": 1797010803.045036,
+    "seen": 1797010810.3055482,
+    "ast_hash": "8ac1d29fe1023a8611573c17fc528c6e",
     "semantic_hash": ""
   },
   "tests/typography-tools.test.js": {
@@ -317,10 +317,22 @@
     "ast_hash": "c1b39b6d94d95cd502680a48b91da469",
     "semantic_hash": ""
   },
+  "src/tools/poll-share.html": {
+    "mtime": 1797010302.454718,
+    "seen": 1797010307.6879718,
+    "ast_hash": "a11a34f8fc7d817faff69a3a4fedf7b5",
+    "semantic_hash": ""
+  },
+  "src/tools/survey-share.html": {
+    "mtime": 1797010883.6561208,
+    "seen": 1797010889.4918826,
+    "ast_hash": "69d68e97680e3606e22c133db0b78ca2",
+    "semantic_hash": ""
+  },
   "Backend/package-lock.json": {
-    "mtime": 1796134895.021694,
-    "seen": 1796826739.8673387,
-    "ast_hash": "475d2e1b5aa136f7208e5075d2ef7095",
-    "semantic_hash": "475d2e1b5aa136f7208e5075d2ef7095"
+    "mtime": 1797007548.9496572,
+    "seen": 1797008244.910407,
+    "ast_hash": "ccc012d9a035f66854df950de6dae6c6",
+    "semantic_hash": ""
   }
 }

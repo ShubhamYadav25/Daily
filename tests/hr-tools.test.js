@@ -160,6 +160,28 @@ test('multi-choice polls allow several options per ballot', () => {
     assert.equal(res.results[2].votes, 1);
 });
 
+test('poll share urls carry the poll id and api base; accents are stable per poll', () => {
+    const h = api().helpers;
+    assert.equal(
+        h.buildPollShareUrl('http://localhost:8080', 'http://localhost:8080', 'poll-1'),
+        'http://localhost:8080/src/tools/poll-share.html?poll=poll-1&server=http%3A%2F%2Flocalhost%3A8080');
+    assert.equal(
+        h.buildPollShareUrl('https://daily-six-sand.vercel.app/', '', 'a b'),
+        'https://daily-six-sand.vercel.app/src/tools/poll-share.html?poll=a%20b');
+    assert.equal(h.pollAccent('poll-1'), h.pollAccent('poll-1'));
+    assert.ok(['#4f8ef7', '#a78bfa', '#3ecf8e', '#f7c35a', '#f76f6f', '#56c8d8'].includes(h.pollAccent('anything')));
+});
+
+test('survey share urls carry the run id and api base', () => {
+    const h = api().helpers;
+    assert.equal(
+        h.buildSurveyShareUrl('http://localhost:8080', 'http://localhost:8080', 'run-1'),
+        'http://localhost:8080/src/tools/survey-share.html?survey=run-1&server=http%3A%2F%2Flocalhost%3A8080');
+    assert.equal(
+        h.buildSurveyShareUrl('https://daily-six-sand.vercel.app/', '', 'run 2'),
+        'https://daily-six-sand.vercel.app/src/tools/survey-share.html?survey=run%202');
+});
+
 test('poll codes round-trip through encode/decode', () => {
     const h = api().helpers;
     const poll = h.createPoll('Café meetup day?', ['Friday', 'Saturday'], {}, counter('o')).poll;

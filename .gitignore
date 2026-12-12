@@ -1,3 +1,6 @@
 node_modules
+.env
+Backend/.env
 graphify-out/cache/
 graphify-out/.graphify*
+.env.example

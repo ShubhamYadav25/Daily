@@ -768,3 +768,122 @@ test('new participants invalidate preparation and cannot join midway through sav
     assert.equal(complete.expected, 3);
     assert.equal(complete.applied, 3);
 });
+
+/* ── Anonymous surveys & polls (Postgres store, fake pool) ─────── */
+
+function fakeSurveyPool() {
+    const surveys = new Map();
+    const responses = new Map();
+    return {
+        async query(sql, params) {
+            params = params || [];
+            if (sql.includes('CREATE TABLE') || sql.includes('CREATE INDEX')) return { rows: [] };
+            if (sql.includes('INSERT INTO surveys')) {
+                const [id, kind, title, templateJson, mgmtHash] = params;
+                if (surveys.has(id)) return { rows: [] };
+                surveys.set(id, { id, kind, title, template: JSON.parse(templateJson), status: 'open', mgmt_hash: mgmtHash, created_at: new Date().toISOString() });
+                return { rows: [{ id }] };
+            }
+            if (sql.includes('FROM surveys WHERE')) {
+                const row = surveys.get(params[0]);
+                return { rows: row ? [row] : [] };
+            }
+            if (sql.includes('UPDATE surveys')) {
+                const row = surveys.get(params[0]);
+                if (row) row.status = 'closed';
+                return { rows: row ? [{ id: row.id }] : [] };
+            }
+            if (sql.includes('INSERT INTO responses')) {
+                const [surveyId, hash, answersJson] = params;
+                const key = surveyId + '|' + hash;
+                const inserted = !responses.has(key);
+                responses.set(key, { survey_id: surveyId, answers: JSON.parse(answersJson), created_at: new Date().toISOString() });
+                return { rows: [{ inserted }] };
+            }
+            if (sql.includes('jsonb_array_elements_text')) {
+                const counts = {};
+                for (const r of responses.values()) {
+                    if (r.survey_id !== params[0]) continue;
+                    (r.answers.choiceIds || []).forEach(id => { counts[id] = (counts[id] || 0) + 1; });
+                }
+                return { rows: Object.keys(counts).map(id => ({ option_id: id, votes: counts[id] })) };
+            }
+            if (sql.includes('count(*)')) {
+                let total = 0;
+                for (const r of responses.values()) if (r.survey_id === params[0]) total++;
+                return { rows: [{ total }] };
+            }
+            if (sql.includes('FROM responses')) {
+                const rows = [...responses.values()]
+                    .filter(r => r.survey_id === params[0])
+                    .map(r => ({ answers: r.answers, created_at: r.created_at }));
+                return { rows };
+            }
+            throw new Error('unexpected SQL: ' + sql.slice(0, 80));
+        }
+    };
+}
+
+test('survey endpoints store one deduped response per respondent and aggregate counts', async context => {
+    const relay = createSyncServer({ surveyPool: fakeSurveyPool() });
+    context.after(async () => {
+        await new Promise(resolve => relay.wss.close(resolve));
+        await new Promise(resolve => relay.server.close(resolve));
+    });
+    relay.server.listen(0, '127.0.0.1');
+    await once(relay.server, 'listening');
+    const base = `http://127.0.0.1:${relay.server.address().port}`;
+    const postJson = async (path, body, headers) => {
+        const res = await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(headers || {}) }, body: JSON.stringify(body) });
+        return { status: res.status, data: await res.json().catch(() => null) };
+    };
+
+    const pollBody = { id: 'poll-1', kind: 'poll', title: 'Lunch?', template: { multiple: false, options: [{ id: 'a', text: 'Pizza' }, { id: 'b', text: 'Sushi' }] } };
+    const created = await postJson('/surveys', pollBody);
+    assert.equal(created.status, 201);
+    assert.ok(created.data.mgmtToken);
+    const again = await postJson('/surveys', pollBody);
+    assert.equal(again.data.created, false);
+    assert.equal(again.data.mgmtToken, undefined);
+
+    let vote = await postJson('/surveys/poll-1/responses', { respondentToken: 'device-token-aaaa', answers: { choiceIds: ['a'] } });
+    assert.equal(vote.data.inserted, true);
+    vote = await postJson('/surveys/poll-1/responses', { respondentToken: 'device-token-aaaa', answers: { choiceIds: ['b'] } });
+    assert.equal(vote.data.inserted, false);
+    await postJson('/surveys/poll-1/responses', { respondentToken: 'device-token-bbbb', answers: { choiceIds: ['b'] } });
+
+    const sharePage = await fetch(base + '/poll/poll-1');
+    assert.equal(sharePage.status, 200);
+    const shareHtml = await sharePage.text();
+    assert.ok(shareHtml.includes('daily-icon.png'), 'share page carries Daily branding');
+    assert.ok(shareHtml.includes('Anonymous Poll'), 'share page is the branded voting page');
+
+    const results = await (await fetch(base + '/surveys/poll-1/results')).json();
+    assert.equal(results.total, 2);
+    assert.deepEqual(results.counts.map(c => [c.optionId, c.votes]), [['a', 0], ['b', 2]]);
+
+    const denied = await fetch(base + '/surveys/poll-1/responses');
+    assert.equal(denied.status, 403);
+    const raw = await fetch(base + '/surveys/poll-1/responses', { headers: { 'x-survey-token': created.data.mgmtToken } });
+    assert.equal(raw.status, 200);
+    assert.equal((await raw.json()).total, 2);
+
+    const closed = await postJson('/surveys/poll-1/close', {}, { 'x-survey-token': created.data.mgmtToken });
+    assert.equal(closed.data.closed, true);
+    const late = await postJson('/surveys/poll-1/responses', { respondentToken: 'device-token-cccc', answers: { choiceIds: ['a'] } });
+    assert.equal(late.status, 409);
+
+    await postJson('/surveys', { id: 'survey-1', kind: 'survey', title: 'Pulse', template: { questions: [{ id: 'q1', type: 'rating', label: 'Satisfied?', scaleMax: 5 }, { id: 'q2', type: 'nps', label: 'Recommend?' }] } });
+    await postJson('/surveys/survey-1/responses', { respondentToken: 'device-token-aaaa', answers: { q1: 4, q2: 9 } });
+    await postJson('/surveys/survey-1/responses', { respondentToken: 'device-token-bbbb', answers: { q1: 2, q2: 6 } });
+    const surveyPage = await fetch(base + '/survey/survey-1');
+    assert.equal(surveyPage.status, 200);
+    const surveyHtml = await surveyPage.text();
+    assert.ok(surveyHtml.includes('daily-icon.png'), 'survey share page carries Daily branding');
+    assert.ok(surveyHtml.includes('Anonymous Survey'), 'survey share page is the branded survey page');
+
+    const surveyResults = await (await fetch(base + '/surveys/survey-1/results')).json();
+    assert.equal(surveyResults.total, 2);
+    assert.equal(surveyResults.questions[0].average, 3);
+    assert.equal(surveyResults.questions[1].npsScore, 0);
+});

@@ -273,6 +273,7 @@
             options: ((p && p.options) || []).map(function (o) {
                 return { id: (o && o.id) || nextId('opt'), text: String((o && o.text) || 'Option'), votes: Math.max(0, parseInt(o && o.votes, 10) || 0) };
             }),
+            mgmtToken: (p && p.mgmtToken) || '',
             multiple: !!(p && p.multiple),
             closed: !!(p && p.closed),
             ballots: Math.max(0, parseInt(p && p.ballots, 10) || 0),
@@ -338,8 +339,28 @@
         };
     }
 
+    function buildPollShareUrl(pageOrigin, apiBase, pollId) {
+        var origin = String(pageOrigin || '').replace(/\/+$/, '');
+        var server = String(apiBase || '').replace(/\/+$/, '');
+        return origin + '/src/tools/poll-share.html?poll=' + encodeURIComponent(String(pollId || ''))
+            + (server ? '&server=' + encodeURIComponent(server) : '');
+    }
+
+    function buildSurveyShareUrl(pageOrigin, apiBase, surveyId) {
+        var origin = String(pageOrigin || '').replace(/\/+$/, '');
+        var server = String(apiBase || '').replace(/\/+$/, '');
+        return origin + '/src/tools/survey-share.html?survey=' + encodeURIComponent(String(surveyId || ''))
+            + (server ? '&server=' + encodeURIComponent(server) : '');
+    }
+
+    function pollAccent(pollId) {
+        /* Brand discipline: logo is black / white / Daily blue only — every
+           poll accent is Daily blue, no per-poll rainbow colours. */
+        return '#4f8ef7';
+    }
+
     function encodePollCode(poll) {
-        var json = JSON.stringify(poll);
+        var json = JSON.stringify(Object.assign({}, poll, { mgmtToken: undefined }));
         try { return btoa(unescape(encodeURIComponent(json))); } catch (e) { return btoa(json); }
     }
 
@@ -397,6 +418,43 @@
         if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
         return Promise.reject(new Error('clipboard unavailable'));
     }
+
+    /* ── Survey database (Postgres via the relay backend) ──────────
+       Fire-and-forget: local storage stays the source of truth on this
+       device; when the database is configured the same create/respond/
+       close also lands server-side (one deduped row per device token). */
+    function surveyApiBase() {
+        try {
+            var u = new URLSearchParams(location.search).get('syncServer') || (typeof window !== 'undefined' ? window.DAILY_RELAY : '');
+            if (u) return String(u).replace(/^ws/, 'http');
+            if (typeof location !== 'undefined' && /^https?:$/.test(location.protocol) && ['localhost', '127.0.0.1'].indexOf(location.hostname) !== -1) return location.origin;
+            if (typeof location !== 'undefined' && location.protocol === 'file:') return 'http://localhost:8080';
+        } catch (e) { }
+        return 'https://daily-2.onrender.com';
+    }
+    function surveyDeviceToken() {
+        try {
+            var t = localStorage.getItem('daily_survey_device_token');
+            if (!t) {
+                t = (window.crypto && window.crypto.randomUUID) ? window.crypto.randomUUID()
+                    : 'dev-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+                localStorage.setItem('daily_survey_device_token', t);
+            }
+            return t;
+        } catch (e) { return 'anonymous-device'; }
+    }
+    function surveyPost(path, body, headers) {
+        return fetch(surveyApiBase() + path, {
+            method: 'POST',
+            headers: Object.assign({ 'Content-Type': 'application/json' }, headers || {}),
+            body: JSON.stringify(body)
+        }).then(function (r) { return r.json().catch(function () { return null; }); }).catch(function () { return null; });
+    }
+    function surveyGet(path) {
+        return fetch(surveyApiBase() + path)
+            .then(function (r) { return r.json().catch(function () { return null; }); })
+            .catch(function () { return null; });
+    }
     function BarRow(props) {
         return h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5 } },
             h('span', { style: { width: 150, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text2)' }, title: props.label }, props.label),
@@ -423,6 +481,8 @@
         var [newRunTitle, setNewRunTitle] = useState('');
         var [answers, setAnswers] = useState({});
         var [submittedCode, setSubmittedCode] = useState(null);
+        var [serverStats, setServerStats] = useState(null);
+        var [showStartForm, setShowStartForm] = useState(false);
 
         var allTemplates = BUILTIN_TEMPLATES.concat(customTemplates);
         var selectedRun = runs.filter(function (r) { return r.id === selectedRunId; })[0] || runs[0] || null;
@@ -436,6 +496,12 @@
             return allTemplates.filter(function (t) { return t.id === id; })[0] || null;
         }
         function toast(msg, type) { if (addToast) addToast(msg, type); }
+        function shareSurvey(run) {
+            var pageOrigin = (typeof location !== 'undefined' && /^https?:$/.test(location.protocol)) ? location.origin : surveyApiBase();
+            var link = buildSurveyShareUrl(pageOrigin, surveyApiBase(), run.id);
+            copyText(link).then(function () { toast('Survey share link copied — anyone with it can answer anonymously, no sign-in.', 'success'); })
+                .catch(function () { toast('Copy failed — link: ' + link, 'error'); });
+        }
 
         function startRunFromTemplate(tpl) {
             if (!tpl) return;
@@ -456,7 +522,14 @@
             var nextRuns = [run].concat(runs);
             persist(customTemplates, nextRuns);
             setSelectedRunId(run.id);
+            setShowStartForm(false);
             setAnswers({}); setSubmittedCode(null);
+            surveyPost('/surveys', { id: run.id, kind: 'survey', title: run.title, template: { questions: run.template.questions } })
+                .then(function (res) {
+                    if (res && res.mgmtToken) {
+                        persist(customTemplates, nextRuns.map(function (r) { return r.id === run.id ? Object.assign({}, r, { mgmtToken: res.mgmtToken }) : r; }));
+                    }
+                });
             toast('Survey started: “' + run.title + '”. Share the panel on this device to collect anonymous responses.', 'success');
         }
         function setAnswer(qid, value) {
@@ -482,6 +555,15 @@
                 return r.id === selectedRun.id ? Object.assign({}, r, { responses: (r.responses || []).concat([response]) }) : r;
             });
             persist(customTemplates, nextRuns);
+            /* Register first (idempotent) so runs created before the database
+               was configured still sync on their next response. */
+            surveyPost('/surveys', { id: selectedRun.id, kind: 'survey', title: selectedRun.title, template: { questions: tpl.questions } })
+                .then(function () {
+                    return surveyPost('/surveys/' + encodeURIComponent(selectedRun.id) + '/responses', { respondentToken: surveyDeviceToken(), answers: response.answers });
+                })
+                .then(function (res) {
+                    if (!res || !res.ok) toast('Saved on this device — the survey database did not accept it. Open the app from your local backend (http://localhost:8080) with DATABASE_URL set.', 'info');
+                });
             setSubmittedCode(response.id);
             setAnswers({});
             toast('Response recorded anonymously ✓', 'success');
@@ -613,10 +695,11 @@
 
         function renderTemplatesView() {
             return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto', padding: '12px 14px' } },
-                h('div', { style: HINT }, 'Local-first HR surveys: no accounts, no tracking, no server. Responses carry only a random code — never a name. Start from a ready template or build your own, then collect and analyse answers on this device.'),
-                allTemplates.map(function (tpl) {
-                    var runCount = runs.filter(function (r) { return r.templateId === tpl.id; }).length;
-                    return h('div', { key: tpl.id, style: CARD },
+                h('div', { style: HINT }, 'Local-first HR surveys: no accounts, no tracking, no server. Responses carry only a random code — never a name. Start from a ready template or build your own, then share the run link and analyse answers here.'),
+                h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(340px, 100%), 1fr))', gap: 12, alignItems: 'start' } },
+                    allTemplates.map(function (tpl) {
+                        var runCount = runs.filter(function (r) { return r.templateId === tpl.id; }).length;
+                        return h('div', { key: tpl.id, style: Object.assign({}, CARD, { borderLeft: '4px solid var(--blue)', padding: '14px 16px', minWidth: 0 }) },
                         h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
                             h('span', { style: { fontSize: 14, fontWeight: 700 } }, tpl.name),
                             h('span', { style: { fontSize: 10, color: 'var(--text3)', border: '1px solid var(--border)', borderRadius: 20, padding: '2px 8px' } }, tpl.category || 'Custom'),
@@ -632,7 +715,7 @@
                                 h(Icon, { name: 'Download', size: 12 }), ' Export JSON'),
                             !tpl.builtIn ? h('button', { type: 'button', className: 'btn', style: { fontSize: 12, padding: '5px 12px', color: 'var(--red)' }, onClick: function () { deleteTemplate(tpl); } },
                                 h(Icon, { name: 'Trash2', size: 12 }), ' Delete') : null));
-                }),
+                    })),
                 h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
                     h('button', { type: 'button', className: 'btn primary', style: { fontSize: 12, padding: '6px 14px' }, onClick: newDraft },
                         h(Icon, { name: 'Plus', size: 12 }), ' New custom template'),
@@ -735,7 +818,14 @@
             var pendingTpl = templateById(pendingTemplateId);
             var tpl = selectedRun ? (selectedRun.template || templateById(selectedRun.templateId)) : null;
             return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto', padding: '12px 14px' } },
-                h('div', { style: CARD },
+                h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+                    h('button', {
+                        type: 'button', 'aria-label': 'New survey run',
+                        style: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 16px', fontSize: 13, fontWeight: 700, borderRadius: 10, cursor: 'pointer', color: '#fff', border: 'none', background: 'var(--blue)', boxShadow: showStartForm ? '0 0 0 2px var(--bg2), 0 0 0 4px var(--blue)' : 'none' },
+                        onClick: function () { setShowStartForm(function (v) { return !v; }); }
+                    }, h(Icon, { name: 'Plus', size: 13 }), ' New survey run'),
+                    h('span', { style: { marginLeft: 'auto', fontSize: 11.5, color: 'var(--text3)' } }, runs.length ? runs.length + (runs.length === 1 ? ' run' : ' runs') : 'No runs yet')),
+                showStartForm && h('div', { style: CARD },
                     h('div', { style: { fontSize: 13, fontWeight: 700, marginBottom: 6 } }, 'Start a new survey run'),
                     h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'end' } },
                         h('div', { style: { flex: '1 1 200px' } },
@@ -750,16 +840,38 @@
                         h('button', { type: 'button', className: 'btn primary', style: { fontSize: 12, padding: '7px 14px' }, onClick: createRun },
                             h(Icon, { name: 'Play', size: 12 }), ' Start survey')),
                     h('div', { style: Object.assign({}, HINT, { marginTop: 8 }) }, 'Answers are anonymous: no name or email is collected, only a random response code at the end.')),
-                runs.length ? h('div', null,
-                    h('label', { style: LABEL }, 'Open an existing run to answer it'),
-                    h('select', { className: 'finput', value: selectedRun ? selectedRun.id : '', 'aria-label': 'Select survey run', style: INPUT,
-                        onChange: function (e) { setSelectedRunId(e.target.value); setAnswers({}); setSubmittedCode(null); } },
-                        h('option', { value: '' }, 'Choose a run…'),
-                        runs.map(function (r) {
-                            return h('option', { key: r.id, value: r.id }, r.title + ' (' + (r.responses || []).length + ' responses)' + (r.closed ? ' — closed' : ''));
-                        }))) : null,
-                selectedRun && tpl ? h('div', { style: CARD },
-                    h('div', { style: { fontSize: 15, fontWeight: 700 } }, selectedRun.title),
+                runs.length ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(340px, 100%), 1fr))', gap: 12, alignItems: 'start' } },
+                    runs.map(function (r) {
+                        var rTpl = r.template || templateById(r.templateId);
+                        return h('div', { key: r.id, style: Object.assign({}, CARD, { borderLeft: '4px solid ' + (r.closed ? 'var(--red)' : 'var(--blue)'), padding: '14px 16px', minWidth: 0 }) },
+                            h('div', { style: { display: 'flex', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' } },
+                                h('span', { style: { flex: '1 1 180px', minWidth: 0, fontSize: 15, fontWeight: 700, lineHeight: 1.3 } }, r.title),
+                                r.closed
+                                    ? h('span', { style: { fontSize: 10, fontWeight: 700, color: 'var(--red)', border: '1px solid var(--red-dim)', background: 'var(--red-dim)', borderRadius: 20, padding: '3px 9px' } }, 'Closed')
+                                    : h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10, fontWeight: 700, color: 'var(--green)', border: '1px solid var(--border)', borderRadius: 20, padding: '3px 9px' } },
+                                        h('span', { style: { width: 7, height: 7, borderRadius: 3.5, background: 'var(--green)', boxShadow: '0 0 8px var(--green)' } }), 'OPEN')),
+                            h('div', { style: Object.assign({}, HINT, { marginTop: 4 }) },
+                                (rTpl ? rTpl.name : 'Survey') + ' · ' + (rTpl ? rTpl.questions.length : 0) + ' questions · ' + (r.responses || []).length + ' responses'),
+                            h('div', { style: { display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' } },
+                                h('button', { type: 'button', className: 'btn primary', style: { fontSize: 12, padding: '6px 13px', fontWeight: 700 }, disabled: r.closed,
+                                    onClick: function () { setSelectedRunId(r.id); setAnswers({}); setSubmittedCode(null); } },
+                                    h(Icon, { name: 'Send', size: 12 }), r.closed ? 'Closed' : ' Answer'),
+                                h('button', { type: 'button', className: 'btn', style: { fontSize: 12, padding: '6px 12px' },
+                                    onClick: function () { shareSurvey(r); } },
+                                    h(Icon, { name: 'Share2', size: 12 }), ' Share survey'),
+                                h('button', { type: 'button', className: 'btn', style: { fontSize: 12, padding: '6px 12px' },
+                                    onClick: function () { setSelectedRunId(r.id); setView('analysis'); } },
+                                    h(Icon, { name: 'BarChart3', size: 12 }), ' Analysis')));
+                    })) : h('div', { style: { textAlign: 'center', padding: '22px 12px', color: 'var(--text3)' } },
+                    h('div', { style: { display: 'flex', justifyContent: 'center', marginBottom: 8 } }, h(Icon, { name: 'ClipboardList', size: 30 })),
+                    h('div', { style: { fontSize: 13, fontWeight: 600, color: 'var(--text2)' } }, 'No survey runs yet'),
+                    h('div', { style: { fontSize: 12, marginTop: 3 } }, 'Tap + New survey run above to start collecting anonymous responses.')),
+                selectedRun && tpl ? h('div', { style: Object.assign({}, CARD, { borderTop: '3px solid var(--blue)' }) },
+                    h('div', { style: { display: 'flex', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' } },
+                        h('span', { style: { flex: '1 1 220px', minWidth: 0, fontSize: 16, fontWeight: 700 } }, selectedRun.title),
+                        h('button', { type: 'button', className: 'btn primary', style: { fontSize: 12, padding: '6px 13px', fontWeight: 700 },
+                            onClick: function () { shareSurvey(selectedRun); } },
+                            h(Icon, { name: 'Share2', size: 12 }), ' Share survey')),
                     h('div', { style: Object.assign({}, HINT, { marginTop: 2, marginBottom: 4 }) },
                         tpl.name + ' · ' + tpl.questions.length + ' questions · ' + (selectedRun.responses || []).length + ' responses so far' + (selectedRun.closed ? ' · CLOSED' : '')),
                     submittedCode ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 } },
@@ -789,6 +901,7 @@
             function toggleClosed() {
                 var nextRuns = runs.map(function (r) { return r.id === run.id ? Object.assign({}, r, { closed: !r.closed }) : r; });
                 persist(customTemplates, nextRuns);
+                if (!run.closed) surveyPost('/surveys/' + encodeURIComponent(run.id) + '/close', {}, { 'x-survey-token': run.mgmtToken || '' });
                 toast(run.closed ? 'Survey reopened — responses are open again.' : 'Survey closed — no new responses.', 'info');
             }
             return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto', padding: '12px 14px' } },
@@ -802,9 +915,21 @@
                         run.closed ? 'Reopen survey' : 'Close survey'),
                     h('button', { type: 'button', className: 'btn', style: { fontSize: 12, padding: '6px 13px' },
                         onClick: function () { downloadText(run.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase() + '-responses.csv', surveyResponsesToCsv(tpl, run), 'text/csv'); toast('Responses exported as CSV.', 'success'); } },
-                        h(Icon, { name: 'Download', size: 12 }), ' Export CSV')),
+                        h(Icon, { name: 'Download', size: 12 }), ' Export CSV'),
+                    h('button', { type: 'button', className: 'btn', style: { fontSize: 12, padding: '6px 13px' },
+                        onClick: function () {
+                            surveyGet('/surveys/' + encodeURIComponent(run.id) + '/results').then(function (res) {
+                                if (res && res.ok) { setServerStats({ runId: run.id, total: res.total }); toast('Server has ' + res.total + ' stored responses for this survey (Postgres).', 'success'); }
+                                else toast('Server results unavailable — the survey database may not be configured yet.', 'error');
+                            });
+                        } },
+                        h(Icon, { name: 'Database', size: 12 }), ' Server results'),
+                    h('button', { type: 'button', className: 'btn primary', style: { fontSize: 12, padding: '6px 13px', fontWeight: 700 },
+                        onClick: function () { shareSurvey(run); } },
+                        h(Icon, { name: 'Share2', size: 12 }), ' Share survey')),
                 h('div', { style: { fontSize: 15, fontWeight: 700 } }, run.title,
-                    h('span', { style: { fontSize: 12, color: 'var(--text3)', fontWeight: 400 } }, ' · ' + (run.responses || []).length + ' anonymous responses' + (run.closed ? ' · closed' : ''))),
+                    h('span', { style: { fontSize: 12, color: 'var(--text3)', fontWeight: 400 } }, ' · ' + (run.responses || []).length + ' anonymous responses' + (run.closed ? ' · closed' : '')
+                        + (serverStats && serverStats.runId === run.id ? ' · ' + serverStats.total + ' stored in database' : ''))),
                 !(run.responses || []).length
                     ? h('div', { style: HINT }, 'No responses yet. Open the Respond tab and submit the survey — analysis appears here instantly.')
                     : stats.map(function (st, i) {
@@ -885,8 +1010,32 @@
         var [multiple, setMultiple] = useState(false);
         var [selection, setSelection] = useState({});
         var [importCode, setImportCode] = useState('');
+        var [liveCounts, setLiveCounts] = useState({});
+        var [view, setView] = useState('list');
 
         function toast(msg, type) { if (addToast) addToast(msg, type); }
+        function refreshLiveCounts(pollId) {
+            return surveyGet('/surveys/' + encodeURIComponent(pollId) + '/results').then(function (res) {
+                if (!res || !res.ok || !Array.isArray(res.counts)) return;
+                var counts = {};
+                res.counts.forEach(function (c) { counts[c.optionId] = c.votes; });
+                setLiveCounts(function (prev) {
+                    var next = Object.assign({}, prev);
+                    next[pollId] = { total: res.total, counts: counts };
+                    return next;
+                });
+            });
+        }
+        function registerPoll(poll, baseList) {
+            return surveyPost('/surveys', {
+                id: poll.id, kind: 'poll', title: poll.question,
+                template: { multiple: !!poll.multiple, options: (poll.options || []).map(function (o) { return { id: o.id, text: o.text }; }) }
+            }).then(function (res) {
+                if (res && res.mgmtToken) {
+                    persistPolls(baseList.map(function (p) { return p.id === poll.id ? Object.assign({}, p, { mgmtToken: res.mgmtToken }) : p; }));
+                }
+            });
+        }
         function persistPolls(next) { setPolls(next); saveJson(POLL_KEY, next); }
         function persistVotes(next) { setVotesMap(next); saveJson(POLL_VOTES_KEY, next); }
 
@@ -894,7 +1043,9 @@
             var created = createPoll(question, optionTexts, { multiple: multiple }, function () { return nextId('opt'); });
             if (!created.poll) { toast(created.errors[0] || 'Could not create poll.', 'error'); return; }
             persistPolls([created.poll].concat(polls));
+            registerPoll(created.poll, [created.poll].concat(polls));
             setQuestion(''); setOptionTexts(['', '']); setMultiple(false);
+            setView('list');
             toast('Poll created — tap an option to vote anonymously.', 'success');
         }
         function currentSelection(poll) {
@@ -915,6 +1066,16 @@
             persistPolls(polls.map(function (p) { return p.id === poll.id ? res.poll : p; }));
             var nextVotes = Object.assign({}, votesMap); nextVotes[poll.id] = chosen;
             persistVotes(nextVotes);
+            /* Register first (idempotent) so polls created before the database
+               was configured still sync on their next vote. */
+            registerPoll(poll, polls)
+                .then(function () {
+                    return surveyPost('/surveys/' + encodeURIComponent(poll.id) + '/responses', { respondentToken: surveyDeviceToken(), answers: { choiceIds: chosen } });
+                })
+                .then(function (res) {
+                    if (!res || !res.ok) toast('Saved on this device — the survey database did not accept this vote. Open the app from your local backend (http://localhost:8080) with DATABASE_URL set.', 'info');
+                    else refreshLiveCounts(poll.id);
+                });
             toast('Vote recorded — anonymous, no name stored.', 'success');
         }
         function resetPollVotes(poll) {
@@ -932,60 +1093,115 @@
             if (!decoded) { toast('That code does not look like a poll code.', 'error'); return; }
             if (polls.some(function (p) { return p.id === decoded.id; })) decoded.id = nextId('poll');
             persistPolls([decoded].concat(polls));
+            registerPoll(decoded, [decoded].concat(polls));
             setImportCode('');
+            setView('list');
             toast('Poll imported: “' + decoded.question + '”.', 'success');
         }
 
         function renderPollCard(poll) {
-            var res = pollResults(poll);
+            var accent = pollAccent(poll.id);
+            var live = liveCounts[poll.id];
+            var res = live ? {
+                ballots: live.total,
+                results: (poll.options || []).map(function (o) {
+                    var votes = live.counts[o.id] || 0;
+                    return { optionId: o.id, text: o.text, votes: votes, pct: live.total ? Math.round(votes / live.total * 1000) / 10 : 0 };
+                })
+            } : pollResults(poll);
             var voted = votesMap[poll.id] || null;
             var mine = currentSelection(poll);
             var changed = JSON.stringify(mine.slice().sort()) !== JSON.stringify((voted || []).slice().sort());
             var showResults = !!voted || poll.closed || res.ballots > 0;
             var children = [
-                h('div', { key: 'q', style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-                    h('span', { style: { fontSize: 14, fontWeight: 700 } }, poll.question),
-                    poll.multiple ? h('span', { style: { fontSize: 10, color: 'var(--text3)', border: '1px solid var(--border)', borderRadius: 20, padding: '2px 8px' } }, 'Multiple choice') : null,
-                    poll.closed ? h('span', { style: { fontSize: 10, color: 'var(--red)', border: '1px solid var(--red-dim)', background: 'var(--red-dim)', borderRadius: 20, padding: '2px 8px' } }, 'Closed') : null,
-                    h('span', { style: { fontSize: 11, color: 'var(--text3)', marginLeft: 'auto' } }, res.ballots + ' vote' + (res.ballots === 1 ? '' : 's')))
+                h('div', { key: 'q', style: { display: 'flex', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' } },
+                    h('span', { style: { flex: '1 1 220px', minWidth: 0, fontSize: 17, fontWeight: 700, lineHeight: 1.3, letterSpacing: '-.01em' } }, poll.question),
+                    poll.closed
+                        ? h('span', { style: { fontSize: 10, fontWeight: 700, color: 'var(--red)', border: '1px solid var(--red-dim)', background: 'var(--red-dim)', borderRadius: 20, padding: '3px 9px' } }, 'Closed')
+                        : h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10, fontWeight: 700, color: 'var(--green)', border: '1px solid var(--border)', borderRadius: 20, padding: '3px 9px' } },
+                            h('span', { style: { width: 7, height: 7, borderRadius: 3.5, background: 'var(--green)', boxShadow: '0 0 8px var(--green)' } }), live ? 'LIVE' : 'OPEN'),
+                    poll.multiple ? h('span', { style: { fontSize: 10, fontWeight: 600, color: accent, border: '1px solid ' + accent, borderRadius: 20, padding: '3px 9px' } }, 'Multiple choice') : null,
+                    h('span', { style: { marginLeft: 'auto', textAlign: 'right', lineHeight: 1.1 } },
+                        h('span', { style: { fontSize: 17, fontWeight: 800, color: accent } }, String(res.ballots)),
+                        h('span', { style: { display: 'block', fontSize: 10, color: 'var(--text3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '.06em' } }, res.ballots === 1 ? 'vote' : 'votes')))
             ];
             if (!poll.closed) {
                 children.push(h('div', {
-                    key: 'opts', style: { display: 'flex', flexDirection: 'column', gap: 5, marginTop: 10 }
+                    key: 'opts', style: { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 14 }
                 }, (poll.options || []).map(function (o) {
                     var sel = mine.indexOf(o.id) !== -1;
+                    var resultRow = res.results.filter(function (r) { return r.optionId === o.id; })[0];
                     return h('button', {
-                        key: o.id, type: 'button', 'aria-label': o.text, className: 'btn' + (sel ? ' primary' : ''),
-                        style: { textAlign: 'left', fontSize: 12, padding: '7px 12px', display: 'flex', justifyContent: 'space-between', gap: 8 },
+                        key: o.id, type: 'button', 'aria-label': o.text, 'aria-pressed': sel ? 'true' : 'false',
+                        style: {
+                            textAlign: 'left', fontSize: 14, fontWeight: sel ? 700 : 600, padding: '12px 14px',
+                            display: 'flex', alignItems: 'center', gap: 11, borderRadius: 12, width: '100%',
+                            border: '1.5px solid ' + (sel ? accent : 'var(--border)'),
+                            background: sel ? 'color-mix(in srgb, ' + accent + ' 14%, transparent)' : 'var(--bg2)',
+                            color: 'var(--text)', cursor: 'pointer'
+                        },
                         onClick: function () { toggleSelect(poll, o.id); }
-                    }, h('span', null, (poll.multiple ? (sel ? '☑ ' : '☐ ') : (sel ? '● ' : '○ ')) + o.text),
-                        voted && voted.indexOf(o.id) !== -1 ? h('span', { style: { fontSize: 10 } }, 'your vote') : null);
+                    },
+                        h('span', { style: {
+                            flexShrink: 0, width: 20, height: 20, borderRadius: poll.multiple ? 6 : 10,
+                            border: '2px solid ' + (sel ? accent : 'var(--text3)'),
+                            background: sel ? accent : 'transparent', display: 'inline-flex'
+                        } }),
+                        h('span', { style: { flex: 1, minWidth: 0 } }, o.text),
+                        voted && voted.indexOf(o.id) !== -1
+                            ? h('span', { style: { fontSize: 10, fontWeight: 700, color: accent, flexShrink: 0 } }, 'your vote')
+                            : (showResults && resultRow ? h('span', { style: { fontSize: 12, fontWeight: 700, color: accent, flexShrink: 0 } }, resultRow.pct + '%') : null));
                 })));
-                children.push(h('div', { key: 'voteRow', style: { display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap', alignItems: 'center' } },
+                children.push(h('div', { key: 'voteRow', style: { display: 'flex', flexDirection: 'column', gap: 6, marginTop: 12 } },
                     h('button', {
-                        type: 'button', className: 'btn primary', style: { fontSize: 12, padding: '6px 16px' },
+                        type: 'button',
+                        style: {
+                            width: '100%', padding: '12px 16px', borderRadius: 12, border: 'none',
+                            fontSize: 14, fontWeight: 700, color: '#fff',
+                            background: 'var(--blue)',
+                            opacity: (!mine.length || (voted && !changed)) ? .45 : 1,
+                            cursor: (!mine.length || (voted && !changed)) ? 'default' : 'pointer'
+                        },
                         disabled: !mine.length || (!voted && !mine.length) || (voted && !changed),
                         onClick: function () { submitVote(poll); }
                     }, voted ? 'Update vote' : 'Vote anonymously'),
-                    voted ? h('span', { style: { fontSize: 11, color: 'var(--text3)' } }, 'One ballot per device — you can change it until the poll closes.') : null));
+                    voted ? h('span', { style: { fontSize: 11, color: 'var(--text3)', textAlign: 'center' } }, 'One ballot per device — you can change it until the poll closes.') : null));
             }
             if (showResults) {
                 children.push(h('div', {
-                    key: 'results', style: { display: 'flex', flexDirection: 'column', gap: 5, marginTop: 12 }
-                }, res.results.map(function (r) {
-                    return h(BarRow, { key: r.optionId, label: r.text, pct: r.pct, valueText: r.votes + ' (' + r.pct + '%)' });
-                })));
+                    key: 'results', style: { display: 'flex', flexDirection: 'column', gap: 6, marginTop: 14 }
+                },
+                    h('div', { style: { fontSize: 10, fontWeight: 700, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '.08em', marginBottom: 2 } }, 'Results'),
+                    res.results.map(function (r) {
+                        return h(BarRow, { key: r.optionId, label: r.text, pct: r.pct, valueText: r.votes + ' (' + r.pct + '%)' });
+                    })));
             }
             children.push(h('div', {
-                key: 'actions', style: { display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }
+                key: 'actions', style: { display: 'flex', gap: 6, marginTop: 12, flexWrap: 'wrap' }
             },
+                h('button', {
+                    type: 'button', className: 'btn primary', style: { fontSize: 11, padding: '6px 13px', fontWeight: 700 },
+                    onClick: function () {
+                        var pageOrigin = (typeof location !== 'undefined' && /^https?:$/.test(location.protocol)) ? location.origin : surveyApiBase();
+                        var link = buildPollShareUrl(pageOrigin, surveyApiBase(), poll.id);
+                        copyText(link).then(function () { toast('Share link copied — anyone with it can vote anonymously, no sign-in.', 'success'); })
+                            .catch(function () { toast('Copy failed — link: ' + link, 'error'); });
+                    }
+                }, h(Icon, { name: 'Share2', size: 11 }), ' Share poll'),
                 h('button', {
                     type: 'button', className: 'btn', style: { fontSize: 11, padding: '5px 11px' },
                     onClick: function () {
                         persistPolls(polls.map(function (p) { return p.id === poll.id ? Object.assign({}, p, { closed: !p.closed }) : p; }));
+                        if (!poll.closed) surveyPost('/surveys/' + encodeURIComponent(poll.id) + '/close', {}, { 'x-survey-token': poll.mgmtToken || '' });
                         toast(poll.closed ? 'Poll reopened.' : 'Poll closed — results are final.', 'info');
                     }
                 }, poll.closed ? 'Reopen poll' : 'Close poll'),
+                h('button', {
+                    type: 'button', className: 'btn', style: { fontSize: 11, padding: '5px 11px' },
+                    onClick: function () {
+                        refreshLiveCounts(poll.id).then(function () { toast('Live counts refreshed from the database.', 'success'); });
+                    }
+                }, h(Icon, { name: 'Database', size: 11 }), ' Live results'),
                 h('button', {
                     type: 'button', className: 'btn', style: { fontSize: 11, padding: '5px 11px' },
                     onClick: function () {
@@ -995,7 +1211,7 @@
                 }, h(Icon, { name: 'Copy', size: 11 }), ' Copy poll code'),
                 h('button', {
                     type: 'button', className: 'btn', style: { fontSize: 11, padding: '5px 11px' },
-                    onClick: function () { downloadText('poll-' + poll.id.slice(0, 8) + '.json', JSON.stringify(poll, null, 2), 'application/json'); toast('Poll exported as JSON.', 'success'); }
+                    onClick: function () { downloadText('poll-' + poll.id.slice(0, 8) + '.json', JSON.stringify(Object.assign({}, poll, { mgmtToken: undefined }), null, 2), 'application/json'); toast('Poll exported as JSON.', 'success'); }
                 }, h(Icon, { name: 'Download', size: 11 }), ' Export JSON'),
                 h('button', {
                     type: 'button', className: 'btn', style: { fontSize: 11, padding: '5px 11px' },
@@ -1009,19 +1225,35 @@
                         toast('Poll deleted.', 'info');
                     }
                 }, h(Icon, { name: 'Trash2', size: 11 }), ' Delete')));
-            return h('div', { key: poll.id, style: CARD }, children);
+            return h('div', { key: poll.id, style: Object.assign({}, CARD, { borderLeft: '4px solid ' + accent, padding: '16px 18px', minWidth: 0 }) }, children);
         }
 
         return h(Panel, { title: 'Anonymous Polls', icon: 'PieChart', onClose: onClose, initW: 980, initH: 720, storageKey: 'hrpolls' },
             h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto', padding: '12px 14px', flex: 1, minHeight: 0 } },
-                h('div', { style: HINT }, 'Anonymous polls with live results — no login, no name, no tracking. One ballot per device, changeable until you close the poll. Share a poll with its code or JSON export; results stay on each device.'),
-                h('div', { style: CARD },
-                    h('div', { style: { fontSize: 13, fontWeight: 700, marginBottom: 8 } }, 'Create a poll'),
+                h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+                    h('button', {
+                        type: 'button', 'aria-label': 'Create poll',
+                        style: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 16px', fontSize: 13, fontWeight: 700, borderRadius: 10, cursor: 'pointer', color: '#fff', border: 'none', background: 'var(--blue)', boxShadow: view === 'create' ? '0 0 0 2px var(--bg2), 0 0 0 4px var(--blue)' : 'none' },
+                        onClick: function () { setView(view === 'create' ? 'list' : 'create'); }
+                    }, h(Icon, { name: 'Plus', size: 13 }), ' Create poll'),
+                    h('button', {
+                        type: 'button', className: 'btn', 'aria-label': 'Import poll',
+                        style: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 16px', fontSize: 13, fontWeight: 600, border: view === 'import' ? '1px solid var(--blue)' : undefined, color: view === 'import' ? 'var(--blue)' : undefined },
+                        onClick: function () { setView(view === 'import' ? 'list' : 'import'); }
+                    }, h(Icon, { name: 'Upload', size: 13 }), ' Import poll'),
+                    h('span', { style: { marginLeft: 'auto', fontSize: 11.5, color: 'var(--text3)' } }, polls.length ? polls.length + (polls.length === 1 ? ' poll' : ' polls') : 'No polls yet')),
+                view === 'list' && h('div', { style: HINT }, 'Anonymous polls with live results — no login, no name, no tracking. One ballot per device, changeable until you close the poll. Hit Share poll to send anyone a branded voting page.'),
+                view === 'create' && h('div', { style: Object.assign({}, CARD, { borderTop: '3px solid var(--blue)', padding: '16px 18px' }) },
+                    h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 } },
+                        h(Icon, { name: 'PieChart', size: 17 }),
+                        h('span', { style: { fontSize: 15, fontWeight: 700 } }, 'Create a poll'),
+                        h('span', { style: { marginLeft: 'auto', fontSize: 11, color: 'var(--text3)' } }, 'Anonymous · one ballot per device')),
                     h('label', { style: LABEL }, 'Question'),
-                    h('input', { className: 'finput', value: question, 'aria-label': 'Poll question', placeholder: 'e.g. Best day for the team offsite?', style: Object.assign({}, INPUT, { marginBottom: 8 }), onChange: function (e) { setQuestion(e.target.value); } }),
+                    h('input', { className: 'finput', value: question, 'aria-label': 'Poll question', placeholder: 'e.g. Best day for the team offsite?', style: Object.assign({}, INPUT, { marginBottom: 10, fontSize: 15, padding: '10px 12px', fontWeight: 600 }), onChange: function (e) { setQuestion(e.target.value); } }),
                     h('label', { style: LABEL }, 'Options'),
                     optionTexts.map(function (text, i) {
-                        return h('div', { key: i, style: { display: 'flex', gap: 5, marginBottom: 5, alignItems: 'center' } },
+                        return h('div', { key: i, style: { display: 'flex', gap: 8, marginBottom: 7, alignItems: 'center' } },
+                            h('span', { style: { flexShrink: 0, width: 26, height: 26, borderRadius: 13, background: 'var(--bg4)', border: '1px solid var(--border)', color: 'var(--blue)', fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' } }, String.fromCharCode(65 + i)),
                             h('input', {
                                 className: 'finput', value: text, 'aria-label': 'Poll option ' + (i + 1), placeholder: 'Option ' + (i + 1),
                                 style: Object.assign({}, INPUT, { flex: 1 }),
@@ -1043,13 +1275,19 @@
                         h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text2)', cursor: 'pointer' } },
                             h('input', { type: 'checkbox', checked: multiple, 'aria-label': 'Allow multiple choices', onChange: function (e) { setMultiple(e.target.checked); } }),
                             'Allow multiple choices'),
+                        h('button', { type: 'button', className: 'btn', style: { fontSize: 12, padding: '8px 14px' },
+                            onClick: function () { setView('list'); } }, 'Cancel'),
                         h('button', {
-                            type: 'button', className: 'btn primary', style: { fontSize: 12, padding: '6px 16px', marginLeft: 'auto' },
+                            type: 'button', className: 'btn primary',
+                            style: { fontSize: 13, padding: '9px 20px', marginLeft: 'auto', fontWeight: 700, color: '#fff', border: 'none', background: 'var(--blue)' },
                             'aria-label': 'Create poll', onClick: createPollFromForm
                         }, h(Icon, { name: 'Plus', size: 12 }), ' Create poll'))),
-                polls.length ? polls.map(renderPollCard)
-                    : h('div', { style: HINT }, 'No polls yet — create your first one above.'),
-                h('div', { style: CARD },
+                view === 'list' && (polls.length ? h('div', { key: 'pollGrid', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(360px, 100%), 1fr))', gap: 12, alignItems: 'start' } }, polls.map(renderPollCard))
+                    : h('div', { style: { textAlign: 'center', padding: '26px 12px', color: 'var(--text3)' } },
+                        h('div', { style: { display: 'flex', justifyContent: 'center', marginBottom: 8 } }, h(Icon, { name: 'PieChart', size: 30 })),
+                        h('div', { style: { fontSize: 13, fontWeight: 600, color: 'var(--text2)' } }, 'No polls yet'),
+                        h('div', { style: { fontSize: 12, marginTop: 3 } }, 'Tap + Create poll to make your first one — then share it with a link and watch votes land live.'))),
+                view === 'import' && h('div', { style: CARD },
                     h('div', { style: { fontSize: 13, fontWeight: 700, marginBottom: 6 } }, 'Import a poll'),
                     h('div', { style: Object.assign({}, HINT, { marginBottom: 8 }) }, 'Paste a poll code someone shared with you (or load its JSON via Share → device sync notes). It lands in your list below, votes included.'),
                     h('textarea', {
@@ -1058,8 +1296,10 @@
                         style: { width: '100%', resize: 'vertical', fontSize: 11, marginBottom: 8 },
                         onChange: function (e) { setImportCode(e.target.value); }
                     }),
-                    h('button', { type: 'button', className: 'btn', style: { fontSize: 12, padding: '6px 14px' }, onClick: importPoll },
-                        h(Icon, { name: 'Upload', size: 12 }), ' Import poll'))));
+                    h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
+                        h('button', { type: 'button', className: 'btn', style: { fontSize: 12, padding: '6px 14px' }, onClick: function () { setView('list'); } }, 'Cancel'),
+                        h('button', { type: 'button', className: 'btn primary', style: { fontSize: 12, padding: '6px 14px' }, onClick: importPoll },
+                            h(Icon, { name: 'Upload', size: 12 }), ' Import poll')))));
     }
 
     window.DailyHrTools = {
@@ -1079,7 +1319,10 @@
             pollResults: pollResults,
             encodePollCode: encodePollCode,
             decodePollCode: decodePollCode,
-            normalizePoll: normalizePoll
+            normalizePoll: normalizePoll,
+            buildPollShareUrl: buildPollShareUrl,
+            buildSurveyShareUrl: buildSurveyShareUrl,
+            pollAccent: pollAccent
         }
     };
 })();

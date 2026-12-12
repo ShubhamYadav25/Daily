@@ -3775,6 +3775,22 @@
             filter: drop-shadow(0 0 5px rgba(62, 207, 142, .8));
         }
 
+        /* Code-snapped focus box: follows the detected QR/barcode shape
+           (Apple Camera style) instead of only the fixed centre frame. */
+        .scan-focus {
+            position: absolute;
+            z-index: 2;
+            border: 2px solid var(--blue);
+            border-radius: 6px;
+            box-shadow: 0 0 10px rgba(79, 142, 247, .55), inset 0 0 0 1px rgba(0, 0, 0, .25);
+            transition: left .12s ease, top .12s ease, width .12s ease, height .12s ease, border-color .15s;
+        }
+
+        .scan-overlay.hit .scan-focus {
+            border-color: var(--green);
+            box-shadow: 0 0 14px rgba(62, 207, 142, .7), inset 0 0 0 1px rgba(0, 0, 0, .25);
+        }
+
         .scan-flash {
             position: absolute;
             inset: 0;
@@ -10885,6 +10901,109 @@
             return crops;
         }
 
+        /* Cheap shape pre-scan on a tiny frame (Apple-style): find the
+           barcode band / QR module cluster first, then spend the expensive
+           decode only on that region instead of blind fixed crops. The
+           returned rect is in native video pixels. Thresholds are
+           conservative — a wrong guess just costs one decode attempt and
+           the rotating centre crops still run as fallback. */
+        function scanFindShape(video, mode, canvas) {
+            const vw = video.videoWidth, vh = video.videoHeight;
+            if (!vw || !vh || !canvas) return null;
+            const W = 320;
+            const scale = W / vw;
+            const H = Math.max(2, Math.round(vh * scale));
+            canvas.width = W; canvas.height = H;
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            if (!ctx) return null;
+            ctx.drawImage(video, 0, 0, W, H);
+            let img;
+            try { img = ctx.getImageData(0, 0, W, H); } catch (e) { return null; }
+            const d = img.data;
+            const lum = new Float32Array(W * H);
+            for (let i = 0, p = 0; i < lum.length; i++, p += 4) {
+                lum[i] = (d[p] * 299 + d[p + 1] * 587 + d[p + 2] * 114) / 1000;
+            }
+            const EDGE = 42;
+            if (mode === 'barcode') {
+                /* A barcode band is crossed by many strong vertical edges
+                   (alternating black/white bars) on consecutive rows. */
+                const rowEdge = new Int32Array(H);
+                for (let y = 0; y < H; y++) {
+                    const row = y * W;
+                    for (let x = 0; x < W - 1; x++) {
+                        if (Math.abs(lum[row + x] - lum[row + x + 1]) > EDGE) rowEdge[y]++;
+                    }
+                }
+                const need = Math.max(8, Math.round(W * 0.08));
+                let best = null, runStart = -1;
+                for (let y = 0; y <= H; y++) {
+                    const on = y < H && rowEdge[y] >= need;
+                    if (on && runStart < 0) runStart = y;
+                    if (!on && runStart >= 0) {
+                        const len = y - runStart;
+                        if (!best || len > best.len) best = { y0: runStart, len };
+                        runStart = -1;
+                    }
+                }
+                if (!best || best.len < Math.max(3, Math.round(H * 0.05))) return null;
+                let x0 = W, x1 = -1;
+                for (let y = best.y0; y < best.y0 + best.len; y++) {
+                    const row = y * W;
+                    for (let x = 0; x < W - 1; x++) {
+                        if (Math.abs(lum[row + x] - lum[row + x + 1]) > EDGE) {
+                            if (x < x0) x0 = x;
+                            if (x > x1) x1 = x;
+                        }
+                    }
+                }
+                if (x1 - x0 < W * 0.15) return null;
+                const padX = (x1 - x0) * 0.22, padY = best.len * 0.9;
+                const sx = Math.max(0, x0 - padX) / scale;
+                const sy = Math.max(0, best.y0 - padY) / scale;
+                return {
+                    sx: Math.round(sx), sy: Math.round(sy),
+                    sw: Math.round(Math.min(vw - sx, (x1 - x0 + padX * 2) / scale)),
+                    sh: Math.round(Math.min(vh - sy, (best.len + padY * 2) / scale))
+                };
+            }
+            /* QR: modules make dense edges in BOTH directions. Take the
+               bounding box of busy blocks, then decode a padded square. */
+            const B = 16;
+            const bw = Math.ceil(W / B), bh = Math.ceil(H / B);
+            let bx0 = bw, by0 = bh, bx1 = -1, by1 = -1, busy = 0;
+            for (let by = 0; by < bh; by++) {
+                for (let bx = 0; bx < bw; bx++) {
+                    let e = 0;
+                    const yEnd = Math.min(H, (by + 1) * B), xEnd = Math.min(W, (bx + 1) * B);
+                    for (let y = by * B; y < yEnd; y++) {
+                        const row = y * W;
+                        for (let x = bx * B; x < xEnd; x++) {
+                            if (x < W - 1 && Math.abs(lum[row + x] - lum[row + x + 1]) > EDGE) e++;
+                            if (y < H - 1 && Math.abs(lum[row + x] - lum[row + W + x]) > EDGE) e++;
+                        }
+                    }
+                    if (e > B * 2.2) {
+                        busy++;
+                        if (bx < bx0) bx0 = bx;
+                        if (bx > bx1) bx1 = bx;
+                        if (by < by0) by0 = by;
+                        if (by > by1) by1 = by;
+                    }
+                }
+            }
+            if (busy < 4 || bx1 < 0) return null;
+            const wBlocks = bx1 - bx0 + 1, hBlocks = by1 - by0 + 1;
+            if (wBlocks * B < 28 || hBlocks * B < 28) return null;
+            const cx = ((bx0 + bx1 + 1) * B / 2) / scale;
+            const cy = ((by0 + by1 + 1) * B / 2) / scale;
+            const side = Math.max(wBlocks, hBlocks) * B * 1.3 / scale;
+            const sw = Math.min(side, vw), sh = Math.min(side, vh);
+            const sx = Math.max(0, Math.min(vw - sw, cx - side / 2));
+            const sy = Math.max(0, Math.min(vh - sh, cy - side / 2));
+            return { sx: Math.round(sx), sy: Math.round(sy), sw: Math.round(sw), sh: Math.round(sh) };
+        }
+
         async function nativeScanDetect(canvas, mode) {
             const Detector = typeof window !== 'undefined' ? window.BarcodeDetector : null;
             if (!Detector) return null;
@@ -10910,13 +11029,32 @@
             }
             if (!detector) return null;
             try {
+                /* Accepts a <video> directly (fastest, no canvas copy) or a
+                   canvas crop. The box is returned as fractions of the
+                   source so the UI can snap the focus frame onto the code. */
                 const results = await detector.detect(canvas);
+                const sw = canvas.videoWidth || canvas.width || 0;
+                const sh = canvas.videoHeight || canvas.height || 0;
                 for (const result of results) {
                     const format = String((result && result.format) || '');
                     if (mode === 'qr' && !/qr/i.test(format)) continue;
                     if (mode !== 'qr' && /qr/i.test(format)) continue;
                     if (result && result.rawValue) {
-                        return { text: result.rawValue, format: format.toUpperCase() };
+                        let box = null;
+                        const bb = result.boundingBox;
+                        if (bb && sw && sh) {
+                            box = { x: bb.x / sw, y: bb.y / sh, w: bb.width / sw, h: bb.height / sh };
+                        } else if (result.cornerPoints && result.cornerPoints.length && sw && sh) {
+                            let x0 = sw, y0 = sh, x1 = 0, y1 = 0;
+                            for (const p of result.cornerPoints) {
+                                if (p.x < x0) x0 = p.x;
+                                if (p.x > x1) x1 = p.x;
+                                if (p.y < y0) y0 = p.y;
+                                if (p.y > y1) y1 = p.y;
+                            }
+                            box = { x: x0 / sw, y: y0 / sh, w: (x1 - x0) / sw, h: (y1 - y0) / sh };
+                        }
+                        return { text: result.rawValue, format: format.toUpperCase(), source: 'native', box };
                     }
                 }
             } catch (e) { /* detector unavailable for this frame */ }
@@ -10956,7 +11094,7 @@
             return null;
         }
 
-        async function decodeScanCrop(video, crop, mode, rotated, canvas) {
+        async function decodeScanCrop(video, crop, mode, rotated, canvas, opts) {
             /* Never upscale: native pixels decode best. Only shrink very
                large crops so a 4K camera does not stall the loop. */
             const maxWidth = mode === 'qr' ? 900 : 2600;
@@ -10980,8 +11118,27 @@
             }
             ctx.restore();
 
+            const cropFrac = () => ({
+                x: crop.sx / video.videoWidth, y: crop.sy / video.videoHeight,
+                w: crop.sw / video.videoWidth, h: crop.sh / video.videoHeight
+            });
             const native = await nativeScanDetect(canvas, mode);
-            if (native) return native;
+            if (native) {
+                /* Native box is relative to the crop canvas; lift it into
+                   whole-frame fractions (rotated crops are approximate). */
+                if (native.box && !rotated) {
+                    const sxPx = crop.sx + native.box.x * crop.sw;
+                    const syPx = crop.sy + native.box.y * crop.sh;
+                    native.box = {
+                        x: sxPx / video.videoWidth, y: syPx / video.videoHeight,
+                        w: native.box.w * crop.sw / video.videoWidth,
+                        h: native.box.h * crop.sh / video.videoHeight
+                    };
+                } else if (rotated) {
+                    native.box = cropFrac();
+                }
+                return native;
+            }
 
             let imageData;
             try {
@@ -10995,32 +11152,104 @@
                     const code = jsQR(imageData.data, imageData.width, imageData.height, {
                         inversionAttempts: 'attemptBoth'
                     });
-                    if (code && code.data) return { text: code.data, format: 'QR_CODE' };
+                    if (code && code.data) {
+                        let box = cropFrac();
+                        const loc = code.location;
+                        if (!rotated && loc && loc.topLeftCorner && loc.bottomRightCorner && video.videoWidth) {
+                            box = {
+                                x: (crop.sx + loc.topLeftCorner.x * crop.sw / drawWidth) / video.videoWidth,
+                                y: (crop.sy + loc.topLeftCorner.y * crop.sh / drawHeight) / video.videoHeight,
+                                w: (loc.bottomRightCorner.x - loc.topLeftCorner.x) * crop.sw / drawWidth / video.videoWidth,
+                                h: (loc.bottomRightCorner.y - loc.topLeftCorner.y) * crop.sh / drawHeight / video.videoHeight
+                            };
+                        }
+                        return { text: code.data, format: 'QR_CODE', source: 'jsqr', box };
+                    }
                 } catch (e) { /* keep trying */ }
             }
 
-            return zxingScanDecode(imageData, mode);
+            /* ZXing with TRY_HARDER is the slowest decoder, so the live loop
+               only asks for it on some ticks (opts.heavy). */
+            if (opts && opts.heavy === false) return null;
+            const zxing = zxingScanDecode(imageData, mode);
+            if (zxing) { zxing.source = 'zxing'; zxing.box = cropFrac(); }
+            return zxing;
+        }
+
+        /* True when a 1D result carries a valid check digit (EAN-13/8,
+           UPC-A/E), false when it has one but it fails, null when the
+           format has no check digit to verify. A verified read can be
+           accepted on the first pass instead of waiting for a second
+           identical decode — that wait is what made scanning feel slow. */
+        function scanCodeChecksumOk(text, format) {
+            const digits = String(text || '').replace(/\D/g, '');
+            const fmt = String(format || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+            const checkDigit = (nums, firstWeight) => {
+                let sum = 0;
+                for (let i = 0; i < nums.length; i++) {
+                    sum += nums[i] * (i % 2 === 0 ? firstWeight : (firstWeight === 3 ? 1 : 3));
+                }
+                return (10 - (sum % 10)) % 10;
+            };
+            const parse = s => s.split('').map(Number);
+            if (fmt === 'EAN13' || fmt === 'EAN_13') {
+                if (digits.length !== 13) return false;
+                const n = parse(digits);
+                return checkDigit(n.slice(0, 12), 1) === n[12];
+            }
+            if (fmt === 'EAN8' || fmt === 'EAN_8') {
+                if (digits.length !== 8) return false;
+                const n = parse(digits);
+                return checkDigit(n.slice(0, 7), 3) === n[7];
+            }
+            if (fmt === 'UPCA' || fmt === 'UPC_A') {
+                if (digits.length !== 12) return false;
+                const n = parse(digits);
+                return checkDigit(n.slice(0, 11), 3) === n[11];
+            }
+            if (fmt === 'UPCE' || fmt === 'UPC_E') {
+                if (digits.length !== 8) return false;
+                const n = parse(digits);
+                const expanded = [n[0]];
+                if (n[6] <= 2) expanded.push(n[1], n[2], n[6], 0, 0, 0, 0, n[3], n[4], n[5]);
+                else if (n[6] === 3) expanded.push(n[1], n[2], n[3], 0, 0, 0, 0, 0, n[4], n[5]);
+                else if (n[6] === 4) expanded.push(n[1], n[2], n[3], n[4], 0, 0, 0, 0, 0, n[5]);
+                else expanded.push(n[1], n[2], n[3], n[4], n[5], 0, 0, 0, 0, n[6]);
+                return checkDigit(expanded, 3) === n[7];
+            }
+            return null;
         }
 
         let scanAudioContext = null;
-        function scanBeep() {
+        function scanPrimeAudio() {
             try {
                 const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                if (!AudioCtx) return;
+                if (!AudioCtx) return null;
                 if (!scanAudioContext) scanAudioContext = new AudioCtx();
-                const ctx = scanAudioContext;
-                if (ctx.state === 'suspended') ctx.resume();
-                const osc = ctx.createOscillator();
-                const gain = ctx.createGain();
-                osc.type = 'sine';
-                osc.frequency.setValueAtTime(1500, ctx.currentTime);
-                gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-                gain.gain.exponentialRampToValueAtTime(0.09, ctx.currentTime + 0.01);
-                gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.13);
-                osc.connect(gain);
-                gain.connect(ctx.destination);
-                osc.start();
-                osc.stop(ctx.currentTime + 0.15);
+                if (scanAudioContext.state === 'suspended') scanAudioContext.resume();
+                return scanAudioContext;
+            } catch (e) { return null; }
+        }
+        function scanBeep() {
+            try {
+                const ctx = scanPrimeAudio();
+                if (!ctx) return;
+                /* Short scanner-gun double beep: high chirp, then confirm. */
+                const tone = (freq, at, dur) => {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, at);
+                    gain.gain.setValueAtTime(0.0001, at);
+                    gain.gain.exponentialRampToValueAtTime(0.12, at + 0.008);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(at);
+                    osc.stop(at + dur + 0.02);
+                };
+                tone(2093, ctx.currentTime, 0.07);
+                tone(2637, ctx.currentTime + 0.075, 0.11);
             } catch (e) { /* sound is optional */ }
         }
 
@@ -11061,6 +11290,7 @@
             const [liveScanning, setLiveScanning] = useState(false);
             const [liveStatus, setLiveStatus] = useState('');
             const [scanHit, setScanHit] = useState(null);
+            const [scanFocus, setScanFocus] = useState(null);
             const [videoAspect, setVideoAspect] = useState(4 / 3);
             const [torchOn, setTorchOn] = useState(false);
             const [torchAvailable, setTorchAvailable] = useState(false);
@@ -11088,13 +11318,17 @@
                         }
                         stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
                             ...(cameraDevice ? { deviceId: { exact: cameraDevice } } : { facingMode: { ideal: cameraFacing } }),
-                            width: { ideal: 2560 }, height: { ideal: 1440 },
+                            width: { ideal: 1920 }, height: { ideal: 1080 },
+                            frameRate: { ideal: 30 },
                             focusMode: { ideal: 'continuous' }
                         } });
                         if (cancelled) { stream.getTracks().forEach(track => track.stop()); return; }
                         streamRef.current = stream;
                         videoRef.current.srcObject = stream;
                         await videoRef.current.play();
+                        /* Unlock audio now (still inside the open-camera tap)
+                           so the success beep is never suspended later. */
+                        scanPrimeAudio();
                         if (cancelled) return;
                         setCameraReady(true);
                         try {
@@ -11147,6 +11381,7 @@
                     setLiveScanning(false);
                     setLiveStatus('');
                     setScanHit(null);
+                    setScanFocus(null);
                     return;
                 }
                 if (!cameraReady) return;
@@ -11154,10 +11389,12 @@
                     setLiveScanning(false);
                     setLiveStatus('');
                     setScanHit(null);
+                    setScanFocus(null);
                     try { videoRef.current?.play?.(); } catch (e) { }
                     return;
                 }
                 setScanHit(null);
+                setScanFocus(null);
                 setScannedData('');
                 setError('');
                 setLiveStatus(mode === 'qr' ? 'Point the camera at a QR code' : 'Align the barcode with the red line');
@@ -11165,8 +11402,14 @@
                 setLiveScanning(true);
             }, [cameraOpen, cameraReady, mode]);
 
-            /* Continuous decode loop. Each tick grabs only the aim region,
-               upscales it and tries native + jsQR + ZXing. */
+            /* Continuous decode loop, Apple-Camera style:
+               1) OS BarcodeDetector straight on the video frame (fastest,
+                  no canvas copy) — a hit is trusted immediately.
+               2) Cheap shape pre-scan finds the QR/barcode region, snaps
+                  the focus frame onto it, autofocuses there, and only that
+                  region is decoded at native resolution.
+               3) Rotating centre crops are the fallback; ZXing TRY_HARDER
+                  runs only on some ticks so it cannot stall the loop. */
             useEffect(() => {
                 if (!cameraOpen || !cameraReady || mode === 'ocr' || !liveScanning) return;
                 const video = videoRef.current;
@@ -11176,42 +11419,98 @@
                 let ticks = 0;
                 let pending = null;
                 let reading = false;
+                let lastFocusAt = 0, lastFocusCx = -1, lastFocusCy = -1;
                 const canvas = scanCanvasRef.current || (scanCanvasRef.current = document.createElement('canvas'));
+                const shapeCanvas = document.createElement('canvas');
                 const aimHint = mode === 'qr' ? 'Point the camera at a QR code' : 'Align the barcode with the red line';
 
                 const schedule = delay => { if (!cancelled) timer = setTimeout(run, delay); };
 
+                function showFocus(frac) {
+                    if (!frac) return;
+                    setScanFocus(prev => {
+                        if (!prev) return frac;
+                        const k = 0.45;
+                        return {
+                            x: prev.x + (frac.x - prev.x) * k,
+                            y: prev.y + (frac.y - prev.y) * k,
+                            w: prev.w + (frac.w - prev.w) * k,
+                            h: prev.h + (frac.h - prev.h) * k
+                        };
+                    });
+                }
+
+                function focusOnPoint(cx, cy) {
+                    const now = Date.now();
+                    if (now - lastFocusAt < 900 && Math.abs(cx - lastFocusCx) < 0.08 && Math.abs(cy - lastFocusCy) < 0.08) return;
+                    lastFocusAt = now; lastFocusCx = cx; lastFocusCy = cy;
+                    try {
+                        const track = streamRef.current && streamRef.current.getVideoTracks()[0];
+                        if (track && track.applyConstraints) {
+                            track.applyConstraints({ advanced: [{ focusMode: 'continuous', pointsOfInterest: [{ x: cx, y: cy }] }] }).catch(() => { });
+                        }
+                    } catch (e) { /* focus-point is best-effort */ }
+                }
+
                 async function run() {
                     if (cancelled) return;
-                    if (!video.videoWidth || video.readyState < 2) { schedule(140); return; }
+                    if (!video.videoWidth || video.readyState < 2) { schedule(120); return; }
                     if (pending && Date.now() - pending.at > 1600) {
                         pending = null;
                         if (reading) { reading = false; setLiveStatus(aimHint); }
                     }
                     ticks += 1;
-                    const crops = scanCrops(video.videoWidth, video.videoHeight, mode);
-                    /* Keep each tick short: the tight centre band first, then
-                       rotate through the other bands so every region is
-                       covered within a few ticks. */
-                    const extras = [crops[1], crops[2], crops[3], crops[4], crops[6], crops[7], crops[5]];
-                    const order = mode === 'qr' ? crops : [crops[0], extras[ticks % extras.length]];
-                    const maxCrops = mode === 'qr' ? order.length : 2;
+                    const vw = video.videoWidth, vh = video.videoHeight;
                     let found = null;
+                    let heavy = false;
 
-                    for (let i = 0; i < order.length && i < maxCrops; i++) {
-                        if (cancelled) return;
-                        found = await decodeScanCrop(video, order[i], mode, false, canvas);
-                        if (!found && mode === 'barcode' && i === 0 && ticks % 3 === 0) {
-                            found = await decodeScanCrop(video, order[i], mode, true, canvas);
+                    /* 1) Native detector directly on the video frame. */
+                    found = await nativeScanDetect(video, mode);
+                    if (cancelled) return;
+                    if (found && found.box) showFocus(found.box);
+
+                    /* 2) Shape hint: where is the code-shaped region? */
+                    let shape = null;
+                    if (!found) {
+                        shape = scanFindShape(video, mode, shapeCanvas);
+                        if (shape) {
+                            showFocus({ x: shape.sx / vw, y: shape.sy / vh, w: shape.sw / vw, h: shape.sh / vh });
+                            focusOnPoint((shape.sx + shape.sw / 2) / vw, (shape.sy + shape.sh / 2) / vh);
                         }
-                        if (found) break;
+                    }
+
+                    /* 3) Decode the shape region, else one rotating crop. */
+                    if (!found) {
+                        const crops = scanCrops(vw, vh, mode);
+                        let crop = shape;
+                        if (!crop) {
+                            if (mode === 'qr') {
+                                crop = crops[ticks % crops.length];
+                            } else {
+                                const extras = [crops[0], crops[1], crops[2], crops[3], crops[4], crops[6], crops[7], crops[5]];
+                                crop = extras[ticks % extras.length];
+                                if (ticks % 3 === 0) {
+                                    found = await decodeScanCrop(video, crop, mode, true, canvas, { heavy: false });
+                                }
+                            }
+                        }
+                        if (!found && crop) {
+                            heavy = ticks % 4 === 0;
+                            found = await decodeScanCrop(video, crop, mode, false, canvas, { heavy });
+                        }
                     }
 
                     if (cancelled) return;
                     if (found) {
+                        if (found.box) showFocus(found.box);
                         if (mode === 'qr') { accept(found); return; }
-                        /* 1D decoders can occasionally return noise, so wait
-                           for the same value on two passes before accepting. */
+                        /* Accept at once when the read is trustworthy: the OS
+                           detector, or a valid EAN/UPC check digit. Reads
+                           with a failing check digit are noise — skip them.
+                           Anything else still needs the same value twice. */
+                        const check = scanCodeChecksumOk(found.text, found.format);
+                        if (found.source === 'native' || check === true) { accept(found); return; }
+                        if (check === false) { schedule(45); return; }
                         const now = Date.now();
                         if (pending && pending.text === found.text && now - pending.at < 1600) {
                             accept(found);
@@ -11220,11 +11519,11 @@
                         pending = { text: found.text, at: now };
                         reading = true;
                         setLiveStatus('Reading… hold steady');
-                        schedule(60);
+                        schedule(35);
                         return;
                     }
                     if (!pending && reading) { reading = false; setLiveStatus(aimHint); }
-                    schedule(90);
+                    schedule(heavy ? 80 : 35);
                 }
 
                 function accept(hit) {
@@ -11232,6 +11531,7 @@
                     clearTimeout(timer);
                     setLiveScanning(false);
                     setScanHit(hit);
+                    if (hit.box) setScanFocus(hit.box);
                     setScannedData(hit.text);
                     setError('');
                     setLiveStatus('');
@@ -11253,6 +11553,7 @@
 
             function restartLiveScan() {
                 setScanHit(null);
+                setScanFocus(null);
                 setError('');
                 setScannedData('');
                 setLiveStatus(mode === 'qr' ? 'Point the camera at a QR code' : 'Align the barcode with the red line');
@@ -11404,6 +11705,8 @@
                         
                         if (code) {
                             setScannedData(code.data);
+                            try { if (typeof scanBeep === 'function') scanBeep(); } catch (e) { }
+                            try { if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(60); } catch (e) { }
                             addToast('QR Code scanned successfully ✓', 'success');
                         } else {
                             setError('No QR code found in the image. Try a clearer image.');
@@ -11460,6 +11763,8 @@
                         throw new Error('No barcode detected. Try a clearer image or crop closely around the barcode.');
                     }
                     setScannedData(result.codeResult.code);
+                    try { if (typeof scanBeep === 'function') scanBeep(); } catch (e) { }
+                    try { if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(60); } catch (e) { }
                     addToast('Barcode decoded successfully', 'success');
                 } catch (e) {
                     console.error('[Barcode Scan]', e);
@@ -11683,6 +11988,14 @@
                                                         <i className="scan-corner tl" /><i className="scan-corner tr" />
                                                         <i className="scan-corner bl" /><i className="scan-corner br" />
                                                     </div>
+                                                )}
+                                                {scanFocus && (
+                                                    <div className="scan-focus" aria-hidden="true" style={{
+                                                        left: (scanFocus.x * 100) + '%',
+                                                        top: (scanFocus.y * 100) + '%',
+                                                        width: (scanFocus.w * 100) + '%',
+                                                        height: (scanFocus.h * 100) + '%'
+                                                    }} />
                                                 )}
                                                 {scanHit && <div className="scan-flash" aria-hidden="true">✓</div>}
                                             </div>
@@ -15083,7 +15396,7 @@
             useEffect(() => {
                 function applySubfeature(detail) {
                     if (!detail || detail.parent !== 'json') return;
-                    if (detail.tab === 'tree' || detail.tab === 'text') setJsonView(detail.tab);
+                    if (detail.tab === 'tree' || detail.tab === 'text' || detail.tab === 'graph') setJsonView(detail.tab);
                 }
                 function onSubfeature(event) { applySubfeature(event.detail || {}); }
                 window.addEventListener('daily:open-subfeature', onSubfeature);
@@ -15182,6 +15495,14 @@
             const canShowTree = !!window.DailyDeveloperTools && treeRoot.ok
                 && result.result.length < 2000000;
             const showingTree = jsonView === 'tree' && canShowTree;
+            /* Visualize (JSON Crack style graph): only for correctly
+               rendered JSON — a fully parsed result, not a partial
+               recovery whose fragments could not be resolved. */
+            const canShowGraph = !!result?.ok && result.status !== 'partial' && treeRoot.ok;
+            const showingGraph = jsonView === 'graph' && canShowGraph;
+            useEffect(() => {
+                if (jsonView === 'graph' && !canShowGraph) setJsonView('tree');
+            }, [jsonView, canShowGraph]);
 
             function toggleTreeSection(path) {
                 setTreeCollapsed(previous => {
@@ -15386,9 +15707,9 @@
                                     <span style={{ color: theme === 'dark' ? '#666' : '#aaa' }}>·</span>
                                     <span style={{ color: theme === 'dark' ? '#666' : '#aaa' }}>{charCount} chars</span>
                                 </>}
-                                {canShowTree && result?.ok && (
-                                    <div style={{ display: 'flex', gap: 2, marginLeft: 'auto' }}>
-                                        {[['tree', 'Tree'], ['text', 'Text']].map(([id, label]) => (
+                                {(canShowTree || canShowGraph) && result?.ok && (
+                                    <div style={{ display: 'flex', gap: 2, marginLeft: 'auto', alignItems: 'center' }}>
+                                        {canShowTree && [['tree', 'Tree'], ['text', 'Text']].map(([id, label]) => (
                                             <button key={id} type="button" onClick={() => setJsonView(id)}
                                                 title={id === 'tree' ? 'Collapsible tree view' : 'Plain text view'}
                                                 style={{
@@ -15400,6 +15721,19 @@
                                                 {label}
                                             </button>
                                         ))}
+                                        {canShowGraph && (
+                                            <button type="button" onClick={() => setJsonView('graph')}
+                                                title="Visualize as a node graph, JSON Crack style — drag to pan, scroll to zoom"
+                                                style={{
+                                                    display: 'flex', alignItems: 'center', gap: 4,
+                                                    padding: '2px 9px', borderRadius: 4, fontSize: 10, fontWeight: 600, cursor: 'pointer',
+                                                    border: '1px solid var(--blue)',
+                                                    background: jsonView === 'graph' ? 'var(--blue)' : 'var(--blue-dim)',
+                                                    color: jsonView === 'graph' ? '#fff' : 'var(--blue)'
+                                                }}>
+                                                <Icon name="Workflow" size="1em" /> Visualize
+                                            </button>
+                                        )}
                                     </div>
                                 )}
                                 {showingTree && treePaths.length > 0 && (
@@ -15486,7 +15820,9 @@
                                     </div>
                                 )}
 
-                                {showingTree ? (
+                                {showingGraph ? (
+                                    <JsonGraphView value={treeRoot.value} theme={theme} search={searchQ} />
+                                ) : showingTree ? (
                                     <window.DailyDeveloperTools.JsonTree
                                         value={treeRoot.value}
                                         Icon={Icon}
@@ -15537,6 +15873,354 @@
                     </div>
                 </FloatingPanel>
             );
+        }
+
+        /* ══════════════════════════════════════════════════════════
+           JSON GRAPH ("Visualize", JSON Crack style)
+           Containers become nodes linked by labelled edges; primitive
+           members are listed as rows inside their parent node. Pan by
+           dragging the background, zoom with the wheel or the buttons,
+           click a node to highlight its path, chevron collapses a subtree.
+           ══════════════════════════════════════════════════════════ */
+        function JsonGraphView({ value, theme, search }) {
+            const dark = theme !== 'light';
+            const wrapRef = useRef(null);
+            const viewRef = useRef({ x: 24, y: 24, k: 1 });
+            const [view, setViewState] = useState(viewRef.current);
+            const [collapsed, setCollapsed] = useState({});
+            const [selected, setSelected] = useState(null);
+            const dragRef = useRef(null);
+            const query = String(search || '').trim().toLowerCase();
+
+            const graph = useMemo(() => buildJsonGraph(value), [value]);
+            const layout = useMemo(() => layoutJsonGraph(graph, collapsed), [graph, collapsed]);
+            const byId = useMemo(() => {
+                const map = {};
+                graph.nodes.forEach(node => { map[node.id] = node; });
+                return map;
+            }, [graph]);
+            const visibleNodes = graph.nodes.filter(node => layout.positions[node.id]);
+            const selectedPath = useMemo(() => {
+                const set = new Set();
+                let cur = selected;
+                while (cur && byId[cur]) { set.add(cur); cur = byId[cur].parentId; }
+                return set;
+            }, [selected, byId]);
+
+            function applyView(next) {
+                viewRef.current = next;
+                setViewState(next);
+            }
+
+            function fitView() {
+                const wrap = wrapRef.current;
+                if (!wrap || !layout.width || !layout.height) return;
+                const k = Math.max(0.05, Math.min(1.25, Math.min(wrap.clientWidth / layout.width, wrap.clientHeight / layout.height) * 0.96));
+                applyView({
+                    k,
+                    x: (wrap.clientWidth - layout.width * k) / 2,
+                    y: (wrap.clientHeight - layout.height * k) / 2
+                });
+            }
+
+            useEffect(() => {
+                setCollapsed({});
+                setSelected(null);
+                const id = requestAnimationFrame(fitView);
+                return () => cancelAnimationFrame(id);
+            }, [value]);
+
+            useEffect(() => {
+                const wrap = wrapRef.current;
+                if (!wrap) return;
+                function onWheel(e) {
+                    e.preventDefault();
+                    const rect = wrap.getBoundingClientRect();
+                    const px = e.clientX - rect.left, py = e.clientY - rect.top;
+                    const cur = viewRef.current;
+                    const k = Math.max(0.05, Math.min(3, cur.k * Math.exp(-e.deltaY * 0.0012)));
+                    applyView({ k, x: px - (px - cur.x) * (k / cur.k), y: py - (py - cur.y) * (k / cur.k) });
+                }
+                wrap.addEventListener('wheel', onWheel, { passive: false });
+                return () => wrap.removeEventListener('wheel', onWheel);
+            }, []);
+
+            function zoomBy(factor) {
+                const wrap = wrapRef.current;
+                if (!wrap) return;
+                const px = wrap.clientWidth / 2, py = wrap.clientHeight / 2;
+                const cur = viewRef.current;
+                const k = Math.max(0.05, Math.min(3, cur.k * factor));
+                applyView({ k, x: px - (px - cur.x) * (k / cur.k), y: py - (py - cur.y) * (k / cur.k) });
+            }
+
+            function toggleNode(id) {
+                setCollapsed(prev => {
+                    const next = { ...prev };
+                    if (next[id]) delete next[id];
+                    else next[id] = true;
+                    return next;
+                });
+            }
+
+            const headerBg = { object: '#4f8ef7', array: '#8b5cf6', value: '#2ea043' };
+            const kindLabel = { object: 'Object', array: 'Array', value: 'Value' };
+            const valueColor = vkind => dark
+                ? { string: '#ce9178', number: '#b5cea8', boolean: '#4ec9b0', null: '#808080' }[vkind] || '#d4d4d4'
+                : { string: '#0a7a0a', number: '#c7254e', boolean: '#0070c1', null: '#888888' }[vkind] || '#333';
+            const selectedNode = selected ? byId[selected] : null;
+
+            return (
+                <div ref={wrapRef}
+                    onPointerDown={e => {
+                        if (e.target.closest && e.target.closest('[data-node]')) return;
+                        dragRef.current = { x: e.clientX, y: e.clientY, vx: viewRef.current.x, vy: viewRef.current.y, moved: false };
+                        try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) { }
+                    }}
+                    onPointerMove={e => {
+                        const d = dragRef.current;
+                        if (!d) return;
+                        const dx = e.clientX - d.x, dy = e.clientY - d.y;
+                        if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true;
+                        applyView({ ...viewRef.current, x: d.vx + dx, y: d.vy + dy });
+                    }}
+                    onPointerUp={() => {
+                        const d = dragRef.current;
+                        dragRef.current = null;
+                        if (d && !d.moved) setSelected(null);
+                    }}
+                    style={{
+                        position: 'relative', flex: 1, height: '100%', minHeight: 320, overflow: 'hidden',
+                        background: dark ? '#1e1e1e' : '#fafafa',
+                        backgroundImage: 'radial-gradient(' + (dark ? '#2e2e2e' : '#e3e3e3') + ' 1px, transparent 1px)',
+                        backgroundSize: '24px 24px',
+                        cursor: dragRef.current ? 'grabbing' : 'grab', touchAction: 'none', userSelect: 'none'
+                    }}>
+                    <div style={{
+                        position: 'absolute', left: 0, top: 0,
+                        width: layout.width, height: layout.height,
+                        transform: 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.k + ')',
+                        transformOrigin: '0 0'
+                    }}>
+                        <svg width={layout.width} height={layout.height} style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible' }}>
+                            {graph.edges.map((edge, i) => {
+                                const p = layout.positions[edge.from], c = layout.positions[edge.to];
+                                if (!p || !c) return null;
+                                const x1 = p.x + p.w, y1 = p.y + p.h / 2, x2 = c.x, y2 = c.y + c.h / 2;
+                                const bend = Math.max(28, (x2 - x1) / 2);
+                                const hot = selectedPath.has(edge.to);
+                                return (
+                                    <g key={i}>
+                                        <path d={'M' + x1 + ' ' + y1 + ' C' + (x1 + bend) + ' ' + y1 + ', ' + (x2 - bend) + ' ' + y2 + ', ' + x2 + ' ' + y2}
+                                            fill="none" stroke={hot ? '#4f8ef7' : (dark ? '#4a4a4a' : '#c4c4c4')}
+                                            strokeWidth={hot ? 2.5 : 1.5} />
+                                        <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 4} textAnchor="middle" fontSize="10"
+                                            fill={hot ? '#4f8ef7' : (dark ? '#9a9a9a' : '#777')}
+                                            style={{ paintOrder: 'stroke', stroke: dark ? '#1e1e1e' : '#fafafa', strokeWidth: 4 }}>
+                                            {edge.label}
+                                        </text>
+                                    </g>
+                                );
+                            })}
+                        </svg>
+                        {visibleNodes.map(node => {
+                            const pos = layout.positions[node.id];
+                            const isCollapsed = !!collapsed[node.id];
+                            const isSelected = selected === node.id;
+                            const onPath = selectedPath.has(node.id);
+                            return (
+                                <div key={node.id} data-node="1" onClick={() => setSelected(node.id)}
+                                    title={node.kind + (node.path ? '  $.' + node.path : '  $')}
+                                    style={{
+                                        position: 'absolute', left: pos.x, top: pos.y, width: pos.w,
+                                        height: pos.h + (isCollapsed && node.children.length ? 16 : 0),
+                                        borderRadius: 8, overflow: 'hidden', display: 'flex', flexDirection: 'column',
+                                        background: dark ? '#252526' : '#ffffff',
+                                        border: '1px solid ' + (isSelected ? '#4f8ef7' : onPath && selected ? 'rgba(79,142,247,.55)' : (dark ? '#3d3d3d' : '#d9d9d9')),
+                                        boxShadow: isSelected ? '0 0 0 2px rgba(79,142,247,.45), 0 4px 14px rgba(0,0,0,.25)' : '0 2px 8px rgba(0,0,0,.18)',
+                                        cursor: 'pointer'
+                                    }}>
+                                    <div style={{
+                                        display: 'flex', alignItems: 'center', gap: 5, padding: '4px 8px', flexShrink: 0,
+                                        background: headerBg[node.kind], color: '#fff', fontSize: 11, fontWeight: 600
+                                    }}>
+                                        {node.children.length > 0 && (
+                                            <button type="button"
+                                                title={isCollapsed ? 'Expand subtree' : 'Collapse subtree'}
+                                                aria-label={isCollapsed ? 'Expand subtree' : 'Collapse subtree'}
+                                                onClick={e => { e.stopPropagation(); toggleNode(node.id); }}
+                                                style={{
+                                                    display: 'flex', alignItems: 'center', padding: 0, border: 'none',
+                                                    background: 'transparent', color: '#fff', cursor: 'pointer', flexShrink: 0
+                                                }}>
+                                                <Icon name={isCollapsed ? 'ChevronRight' : 'ChevronDown'} size={12} />
+                                            </button>
+                                        )}
+                                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{node.label}</span>
+                                        <span style={{ marginLeft: 'auto', fontSize: 9, opacity: 0.85, flexShrink: 0 }}>{kindLabel[node.kind]}</span>
+                                    </div>
+                                    <div style={{ padding: '4px 0', overflow: 'hidden', fontSize: 11, lineHeight: '16px', fontFamily: "'DM Mono',monospace" }}>
+                                        {node.rows.map((row, rowIndex) => (
+                                            <div key={rowIndex} style={{
+                                                display: 'flex', gap: 4, padding: '0 8px', whiteSpace: 'nowrap', overflow: 'hidden',
+                                                background: query && (row.key + ' ' + row.text).toLowerCase().includes(query) ? 'rgba(247,195,90,.3)' : 'transparent'
+                                            }}>
+                                                <span style={{ color: dark ? '#9cdcfe' : '#0550ae', flexShrink: 0 }}>{row.key}</span>
+                                                <span style={{ color: dark ? '#6b6b6b' : '#a0a0a0', flexShrink: 0 }}>:</span>
+                                                <span style={{ color: valueColor(row.vkind), overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.text}</span>
+                                            </div>
+                                        ))}
+                                        {isCollapsed && node.children.length > 0 && (
+                                            <div style={{ padding: '0 8px', color: dark ? '#6b6b6b' : '#a0a0a0', fontStyle: 'italic' }}>
+                                                … {node.children.length} hidden
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+
+                    <div style={{
+                        position: 'absolute', left: 10, top: 10, zIndex: 5, fontSize: 10,
+                        padding: '3px 9px', borderRadius: 12, pointerEvents: 'none',
+                        background: dark ? 'rgba(40,40,40,.85)' : 'rgba(255,255,255,.9)',
+                        border: '1px solid ' + (dark ? '#3d3d3d' : '#ddd'), color: dark ? '#bbb' : '#666'
+                    }}>
+                        {visibleNodes.length} of {graph.nodes.length} nodes{graph.truncated ? ' · truncated at 600' : ''}
+                    </div>
+
+                    {selectedNode && (
+                        <div style={{
+                            position: 'absolute', left: 10, bottom: 10, zIndex: 5, fontSize: 11, maxWidth: '70%',
+                            padding: '4px 10px', borderRadius: 12, display: 'flex', gap: 6, alignItems: 'center',
+                            background: dark ? 'rgba(30,58,95,.92)' : 'rgba(219,234,254,.95)',
+                            border: '1px solid ' + (dark ? '#4f8ef7' : '#93c5fd'), color: dark ? '#dbeafe' : '#1e3a5f'
+                        }}>
+                            <code style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                ${selectedNode.path ? '.' + selectedNode.path : ''} · {kindLabel[selectedNode.kind]}
+                            </code>
+                            <button type="button" onClick={() => setSelected(null)} aria-label="Clear selection"
+                                style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', padding: 0, display: 'flex', flexShrink: 0 }}>
+                                <Icon name="X" size="1em" />
+                            </button>
+                        </div>
+                    )}
+
+                    <div style={{ position: 'absolute', right: 10, bottom: 10, zIndex: 5, display: 'flex', gap: 4, alignItems: 'center' }}>
+                        <button className="btn" style={{ padding: '3px 9px', fontSize: 11 }} onClick={() => zoomBy(1 / 1.25)} title="Zoom out" aria-label="Zoom out">
+                            <Icon name="ZoomOut" size="1em" />
+                        </button>
+                        <span style={{
+                            fontSize: 10, minWidth: 38, textAlign: 'center', padding: '3px 4px', borderRadius: 4,
+                            background: dark ? 'rgba(40,40,40,.85)' : 'rgba(255,255,255,.9)',
+                            border: '1px solid ' + (dark ? '#3d3d3d' : '#ddd'), color: dark ? '#bbb' : '#666'
+                        }}>{Math.round(view.k * 100)}%</span>
+                        <button className="btn" style={{ padding: '3px 9px', fontSize: 11 }} onClick={() => zoomBy(1.25)} title="Zoom in" aria-label="Zoom in">
+                            <Icon name="ZoomIn" size="1em" />
+                        </button>
+                        <button className="btn" style={{ padding: '3px 9px', fontSize: 11 }} onClick={fitView} title="Fit graph to view">
+                            Fit
+                        </button>
+                    </div>
+                </div>
+            );
+        }
+
+        /* Pure graph builders for JsonGraphView (unit-tested below). */
+        function buildJsonGraph(value, maxNodes) {
+            const limit = typeof maxNodes === 'number' && maxNodes > 0 ? maxNodes : 600;
+            const nodes = [];
+            const edges = [];
+            let truncated = false;
+
+            function primitiveText(v) {
+                if (v === null) return { text: 'null', vkind: 'null' };
+                if (typeof v === 'string') {
+                    const t = JSON.stringify(v);
+                    return { text: t.length > 42 ? t.slice(0, 41) + '…' : t, vkind: 'string' };
+                }
+                if (typeof v === 'number') return { text: String(v), vkind: 'number' };
+                if (typeof v === 'boolean') return { text: String(v), vkind: 'boolean' };
+                return { text: String(v), vkind: 'null' };
+            }
+
+            function visit(val, path, label, parentId) {
+                if (nodes.length >= limit) { truncated = true; return null; }
+                const id = path || 'root';
+                const isContainer = val !== null && typeof val === 'object';
+                const node = {
+                    id, label: String(label), path, parentId,
+                    kind: !isContainer ? 'value' : (Array.isArray(val) ? 'array' : 'object'),
+                    rows: [], children: [], w: 160, h: 30
+                };
+                nodes.push(node);
+                if (!isContainer) {
+                    const p = primitiveText(val);
+                    node.rows.push({ key: String(label), text: p.text, vkind: p.vkind });
+                } else {
+                    const keys = Array.isArray(val) ? val.map((_, i) => i) : Object.keys(val);
+                    keys.forEach(key => {
+                        const child = val[key];
+                        const childPath = path ? path + '.' + key : String(key);
+                        if (child === null || typeof child !== 'object') {
+                            const p = primitiveText(child);
+                            node.rows.push({ key: String(key), text: p.text, vkind: p.vkind });
+                        } else {
+                            const childNode = visit(child, childPath, key, id);
+                            if (childNode) {
+                                node.children.push(childNode.id);
+                                edges.push({ from: id, to: childNode.id, label: String(key) });
+                            }
+                        }
+                    });
+                }
+                let maxLen = String(label).length;
+                node.rows.forEach(row => { maxLen = Math.max(maxLen, (row.key + ': ' + row.text).length); });
+                node.w = Math.max(120, Math.min(340, maxLen * 6.8 + 30));
+                node.h = 26 + Math.max(1, node.rows.length) * 16 + 8;
+                return node;
+            }
+
+            const root = visit(value, '', 'root', null);
+            return { nodes, edges, rootId: root ? root.id : null, truncated };
+        }
+
+        function layoutJsonGraph(graph, collapsed) {
+            const byId = {};
+            graph.nodes.forEach(node => { byId[node.id] = node; });
+            const GAP_X = 72, GAP_Y = 14;
+            const visibleChildren = node => (collapsed && collapsed[node.id]) ? [] : node.children;
+            const subtreeHeights = {};
+            function subtreeHeight(id) {
+                if (subtreeHeights[id] !== undefined) return subtreeHeights[id];
+                const node = byId[id];
+                const kids = visibleChildren(node);
+                subtreeHeights[id] = kids.length
+                    ? Math.max(node.h, kids.reduce((sum, c) => sum + subtreeHeight(c), 0) + GAP_Y * (kids.length - 1))
+                    : node.h;
+                return subtreeHeights[id];
+            }
+            const positions = {};
+            let maxX = 0, maxY = 0;
+            function place(id, x, centreY) {
+                const node = byId[id];
+                const h = subtreeHeight(id);
+                const y = centreY - h / 2 + (h - node.h) / 2;
+                positions[id] = { x, y, w: node.w, h: node.h };
+                maxX = Math.max(maxX, x + node.w);
+                maxY = Math.max(maxY, y + node.h);
+                let cursor = centreY - h / 2;
+                visibleChildren(node).forEach(childId => {
+                    const childH = subtreeHeight(childId);
+                    place(childId, x + node.w + GAP_X, cursor + childH / 2);
+                    cursor += childH + GAP_Y;
+                });
+            }
+            if (graph.rootId && byId[graph.rootId]) {
+                place(graph.rootId, 24, 24 + subtreeHeight(graph.rootId) / 2);
+            }
+            return { positions, width: maxX + 24, height: maxY + 24 };
         }
 
         function loadSnapshots() {

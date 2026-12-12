@@ -4,12 +4,127 @@ const fs = require('fs');
 const path = require('path');
 const { mergeRecords, validRecords, recordsEqual, createEngine } = require('../src/core/sync-engine');
 const { diffChars } = require('diff');
-const { randomUUID } = require('crypto');
+const { randomUUID, createHash } = require('crypto');
+const { Pool } = require('pg');
 const { createFileSharing, iceConfiguration } = require('./file-sharing');
 
-function createSyncServer() {
+/* Anonymous surveys & polls (HR section) — Postgres storage.
+   One surveys row per survey/poll (template kept once as JSONB), one
+   responses row per respondent: UNIQUE(survey_id, respondent_hash) makes
+   repeats/vote-changes update in place instead of duplicating, and every
+   count is derived by aggregation — no counter columns to drift apart.
+   Respondents are identified only by a SHA-256 hash of a client-held
+   random device token; the raw token and any identity never reach the DB. */
+const SURVEY_DDL = [
+    `CREATE TABLE IF NOT EXISTS surveys (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('survey', 'poll')),
+  title TEXT NOT NULL,
+  template JSONB NOT NULL DEFAULT '{}'::jsonb,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+  mgmt_hash TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)`,
+    `CREATE TABLE IF NOT EXISTS responses (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  survey_id TEXT NOT NULL REFERENCES surveys(id) ON DELETE CASCADE,
+  respondent_hash TEXT NOT NULL,
+  answers JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (survey_id, respondent_hash)
+)`,
+    `CREATE INDEX IF NOT EXISTS responses_survey_idx ON responses(survey_id)`
+];
+
+/* Public per-question aggregates for a survey from raw answer objects.
+   Deliberately mirrors the client-side analysis shape, computes counts
+   only — free-text values never leave the server through this path. */
+function aggregateSurveyAnswers(template, answerList) {
+    const questions = (template && template.questions) || [];
+    return questions.map(q => {
+        const answers = answerList.map(a => (a ? a[q.id] : undefined));
+        const base = { questionId: q.id, type: q.type, label: q.label };
+        if (q.type === 'rating' || q.type === 'nps') {
+            const max = q.type === 'nps' ? 10 : (q.scaleMax || 5);
+            const min = q.type === 'nps' ? 0 : 1;
+            const vals = answers.filter(v => typeof v === 'number' && isFinite(v));
+            const distribution = [];
+            for (let n = min; n <= max; n++) distribution.push({ value: n, count: vals.filter(v => v === n).length });
+            const out = Object.assign({}, base, {
+                count: vals.length,
+                average: vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10 : null,
+                distribution
+            });
+            if (q.type === 'nps') {
+                const prom = vals.filter(v => v >= 9).length;
+                const det = vals.filter(v => v <= 6).length;
+                out.npsScore = vals.length ? Math.round((prom - det) / vals.length * 100) : null;
+                out.promoters = prom;
+                out.passives = vals.length - prom - det;
+                out.detractors = det;
+            }
+            return out;
+        }
+        if (q.type === 'choice' || q.type === 'multi') {
+            const counts = {};
+            answers.forEach(a => {
+                const arr = q.type === 'multi' ? (Array.isArray(a) ? a : []) : (a ? [a] : []);
+                arr.forEach(id => { counts[id] = (counts[id] || 0) + 1; });
+            });
+            const answered = answers.filter(a => (q.type === 'multi' ? (Array.isArray(a) && a.length) : !!a)).length;
+            return Object.assign({}, base, {
+                count: answered,
+                distribution: (q.options || []).map(o => {
+                    const c = counts[o.id] || 0;
+                    return { optionId: o.id, text: o.text, count: c, pct: answered ? Math.round(c / answered * 1000) / 10 : 0 };
+                })
+            });
+        }
+        if (q.type === 'yesno') {
+            const yes = answers.filter(a => a === 'yes').length;
+            const no = answers.filter(a => a === 'no').length;
+            return Object.assign({}, base, { count: yes + no, yes, no, yesPct: (yes + no) ? Math.round(yes / (yes + no) * 1000) / 10 : 0 });
+        }
+        return Object.assign({}, base, { count: answers.filter(a => String(a == null ? '' : a).trim()).length });
+    });
+}
+
+function createSyncServer(options) {
     const fileSharing = createFileSharing();
     const feedbackHits = new Map();
+    let surveyPool = (options && options.surveyPool) || null;
+    let surveyPoolReady = null;
+    function getSurveyPool() {
+        if (surveyPool) return surveyPool;
+        const url = process.env.DATABASE_URL || '';
+        if (!url) return null;
+        const needsSsl = /sslmode=require|prisma\.io/i.test(url);
+        surveyPool = new Pool({
+            connectionString: url,
+            ssl: needsSsl ? { rejectUnauthorized: false } : undefined,
+            max: 3,
+            idleTimeoutMillis: 10000,
+            connectionTimeoutMillis: 10000,
+            query_timeout: 20000
+        });
+        surveyPool.on('error', error => console.error('survey db pool error', error.message));
+        return surveyPool;
+    }
+    function surveyDb() {
+        const pool = getSurveyPool();
+        if (!pool) return null;
+        if (!surveyPoolReady) {
+            surveyPoolReady = (async () => {
+                for (const statement of SURVEY_DDL) await pool.query(statement);
+                return pool;
+            })().catch(error => { surveyPoolReady = null; throw error; });
+        }
+        return surveyPoolReady;
+    }
+    function hashRespondent(token) {
+        return createHash('sha256').update(String(token)).digest('hex');
+    }
     const server = http.createServer((request, response) => {
         /* The Vercel-hosted frontend calls this relay cross-origin (feedback
            wake ping + POST, file-sharing config). Send CORS on every response
@@ -18,7 +133,9 @@ function createSyncServer() {
         response.setHeader('Access-Control-Allow-Origin', '*');
         response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
         response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-        const pathname = new URL(request.url, 'http://localhost').pathname;
+        let pathname = new URL(request.url, 'http://localhost').pathname;
+        if (/^\/poll\/[^/]+$/.test(pathname)) pathname = '/src/tools/poll-share.html';
+        else if (/^\/survey\/[^/]+$/.test(pathname)) pathname = '/src/tools/survey-share.html';
         if (pathname === '/feedback') {
             // Feedback form -> Telegram channel. Token/chat id live only in env
             // (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID) — never in frontend code.
@@ -105,6 +222,152 @@ function createSyncServer() {
             });
             return;
         }
+        const surveyMatch = pathname.match(/^\/surveys(?:\/([^/]+))?(?:\/(responses|results|close))?$/);
+        if (surveyMatch) {
+            const surveyId = surveyMatch[1] ? decodeURIComponent(surveyMatch[1]) : null;
+            const action = surveyMatch[2] || null;
+            response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+            if (request.method === 'OPTIONS') {
+                response.writeHead(204);
+                response.end();
+                return;
+            }
+            const replyJson = (status, obj) => {
+                response.writeHead(status, { 'Content-Type': 'application/json' });
+                response.end(JSON.stringify(obj));
+            };
+            const readBody = limit => new Promise((resolve, reject) => {
+                const chunks = [];
+                let size = 0;
+                let tooBig = false;
+                request.on('data', chunk => {
+                    size += chunk.length;
+                    if (size > limit) { tooBig = true; chunks.length = 0; }
+                    else if (!tooBig) chunks.push(chunk);
+                });
+                request.on('end', () => {
+                    if (tooBig) return reject(Object.assign(new Error('Request too large'), { status: 413 }));
+                    try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); }
+                    catch { reject(Object.assign(new Error('Invalid JSON'), { status: 400 })); }
+                });
+            });
+            const publicSurvey = s => ({
+                id: s.id, kind: s.kind, title: s.title, template: s.template, status: s.status, created_at: s.created_at
+            });
+            (async () => {
+                const ready = surveyDb();
+                if (!ready) return replyJson(503, { error: 'Survey database is not configured' });
+                let db;
+                try { db = await ready; }
+                catch (error) {
+                    console.error('survey db unavailable', error && error.message);
+                    return replyJson(503, { error: 'Survey database unavailable' });
+                }
+                try {
+                    if (!surveyId) {
+                        if (request.method !== 'POST') return replyJson(405, { error: 'Method not allowed' });
+                        const body = await readBody(65536);
+                        const kind = body.kind === 'poll' ? 'poll' : body.kind === 'survey' ? 'survey' : null;
+                        const title = String(body.title || '').trim().slice(0, 300);
+                        if (!kind || !title) return replyJson(400, { error: 'kind (survey|poll) and title are required' });
+                        const template = (body.template && typeof body.template === 'object') ? body.template : {};
+                        if (kind === 'survey' && (!Array.isArray(template.questions) || !template.questions.length || template.questions.length > 100)) {
+                            return replyJson(400, { error: 'Survey template needs 1-100 questions' });
+                        }
+                        if (kind === 'poll') {
+                            const options = (Array.isArray(template.options) ? template.options : [])
+                                .filter(o => o && o.id && String(o.text || '').trim())
+                                .map(o => ({ id: String(o.id).slice(0, 64), text: String(o.text).trim().slice(0, 200) }));
+                            if (options.length < 2) return replyJson(400, { error: 'Poll needs at least 2 options' });
+                            template.options = options;
+                            template.multiple = !!template.multiple;
+                        }
+                        const id = /^[A-Za-z0-9_-]{1,64}$/.test(String(body.id || '')) ? String(body.id) : randomUUID();
+                        const mgmtToken = randomUUID();
+                        const inserted = await db.query(
+                            "INSERT INTO surveys(id, kind, title, template, status, mgmt_hash) VALUES($1,$2,$3,$4::jsonb,'open',$5) ON CONFLICT (id) DO NOTHING RETURNING id",
+                            [id, kind, title, JSON.stringify(template), hashRespondent(mgmtToken)]);
+                        const created = inserted.rows.length > 0;
+                        return replyJson(created ? 201 : 200, created ? { ok: true, id, mgmtToken } : { ok: true, id, created: false });
+                    }
+                    const found = await db.query('SELECT id, kind, title, template, status, mgmt_hash, created_at FROM surveys WHERE id = $1', [surveyId]);
+                    const survey = found.rows[0] || null;
+                    if (!survey) return replyJson(404, { error: 'Survey not found' });
+                    const isManager = () => {
+                        const expected = process.env.SURVEY_ADMIN_TOKEN || '';
+                        if (expected && request.headers['x-admin-token'] === expected) return true;
+                        const token = request.headers['x-survey-token'] || '';
+                        return !!token && !!survey.mgmt_hash && hashRespondent(token) === survey.mgmt_hash;
+                    };
+                    if (!action && request.method === 'GET') {
+                        const counted = await db.query('SELECT count(*)::int AS total FROM responses WHERE survey_id = $1', [surveyId]);
+                        return replyJson(200, { ok: true, survey: publicSurvey(survey), total: counted.rows[0].total });
+                    }
+                    if (action === 'results' && request.method === 'GET') {
+                        if (survey.kind === 'poll') {
+                            const counted = await db.query('SELECT count(*)::int AS total FROM responses WHERE survey_id = $1', [surveyId]);
+                            const grouped = await db.query(
+                                "SELECT elem AS option_id, count(*)::int AS votes FROM responses, jsonb_array_elements_text(answers->'choiceIds') AS elem WHERE survey_id = $1 GROUP BY elem",
+                                [surveyId]);
+                            const byId = {};
+                            grouped.rows.forEach(r => { byId[r.option_id] = r.votes; });
+                            const total = counted.rows[0].total;
+                            return replyJson(200, {
+                                ok: true, survey: publicSurvey(survey), total,
+                                counts: (survey.template.options || []).map(o => {
+                                    const votes = byId[o.id] || 0;
+                                    return { optionId: o.id, text: o.text, votes, pct: total ? Math.round(votes / total * 1000) / 10 : 0 };
+                                })
+                            });
+                        }
+                        const listed = await db.query('SELECT answers FROM responses WHERE survey_id = $1 ORDER BY created_at', [surveyId]);
+                        const rows = listed.rows.map(r => r.answers || {});
+                        return replyJson(200, { ok: true, survey: publicSurvey(survey), total: rows.length, questions: aggregateSurveyAnswers(survey.template, rows) });
+                    }
+                    if (action === 'responses' && request.method === 'GET') {
+                        if (!isManager()) return replyJson(403, { error: 'A survey management token is required to export raw responses' });
+                        const listed = await db.query('SELECT answers, created_at FROM responses WHERE survey_id = $1 ORDER BY created_at', [surveyId]);
+                        return replyJson(200, { ok: true, total: listed.rows.length, responses: listed.rows });
+                    }
+                    if (action === 'responses' && request.method === 'POST') {
+                        if (survey.status !== 'open') return replyJson(409, { error: 'This survey is closed' });
+                        const body = await readBody(262144);
+                        const token = String(body.respondentToken || '').trim();
+                        if (token.length < 8 || token.length > 256) return replyJson(400, { error: 'respondentToken is required' });
+                        if (!body.answers || typeof body.answers !== 'object' || Array.isArray(body.answers)) return replyJson(400, { error: 'answers object is required' });
+                        let answers = body.answers;
+                        if (survey.kind === 'poll') {
+                            const valid = {};
+                            (survey.template.options || []).forEach(o => { valid[o.id] = 1; });
+                            const choiceIds = [];
+                            (Array.isArray(answers.choiceIds) ? answers.choiceIds : []).forEach(id => {
+                                const value = String(id);
+                                if (valid[value] && choiceIds.indexOf(value) === -1) choiceIds.push(value);
+                            });
+                            if (!choiceIds.length) return replyJson(400, { error: 'Choose at least one valid option' });
+                            if (!survey.template.multiple && choiceIds.length > 1) return replyJson(400, { error: 'This poll allows one choice' });
+                            answers = { choiceIds };
+                        }
+                        const saved = await db.query(
+                            "INSERT INTO responses(survey_id, respondent_hash, answers) VALUES($1,$2,$3::jsonb) ON CONFLICT (survey_id, respondent_hash) DO UPDATE SET answers = EXCLUDED.answers, updated_at = now() RETURNING (xmax = 0) AS inserted",
+                            [surveyId, hashRespondent(token), JSON.stringify(answers)]);
+                        return replyJson(200, { ok: true, inserted: !!(saved.rows[0] && saved.rows[0].inserted) });
+                    }
+                    if (action === 'close' && request.method === 'POST') {
+                        if (!isManager()) return replyJson(403, { error: 'A survey management token is required to close this survey' });
+                        await readBody(16384).catch(() => ({}));
+                        await db.query("UPDATE surveys SET status = 'closed' WHERE id = $1", [surveyId]);
+                        return replyJson(200, { ok: true, closed: true });
+                    }
+                    return replyJson(405, { error: 'Method not allowed' });
+                } catch (error) {
+                    if (error && error.status) return replyJson(error.status, { error: error.message });
+                    console.error('survey endpoint failed', error && error.message);
+                    return replyJson(500, { error: 'Survey request failed' });
+                }
+            })();
+            return;
+        }
         if (pathname === '/file-sharing-config') {
             response.setHeader('Access-Control-Allow-Origin', '*');
             response.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
@@ -141,6 +404,7 @@ function createSyncServer() {
             '/src/tools/file-sharing.html': 'src/tools/file-sharing.html', '/src/tools/file-sharing.js': 'src/tools/file-sharing.js',
             '/src/tools/file-sharing-worker.js': 'src/tools/file-sharing-worker.js', '/src/tools/file-sharing.css': 'src/tools/file-sharing.css',
             '/src/tools/invite-qr.js': 'src/tools/invite-qr.js', '/src/tools/invite-qr.css': 'src/tools/invite-qr.css',
+            '/src/tools/poll-share.html': 'src/tools/poll-share.html', '/src/tools/survey-share.html': 'src/tools/survey-share.html',
             '/vendor/qrcode.js': 'vendor/qrcode.js', '/daily-icon.png': 'daily-icon.png' };
         if (assets[pathname] && request.method === 'GET') {
             const type = pathname.endsWith('.js') ? 'text/javascript' : pathname.endsWith('.css') ? 'text/css' : pathname.endsWith('.png') ? 'image/png' : 'text/html';

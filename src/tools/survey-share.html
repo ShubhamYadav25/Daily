@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Daily — Anonymous Survey</title>
+<link rel="icon" href="../../daily-icon.png">
+<style>
+    :root {
+        /* Daily brand palette — identical values to index.html :root.
+           Logo combination is black / white / Daily blue only: no purple. */
+        --bg: #0e0f11; --bg2: #141518; --bg3: #1c1e22; --bg4: #242629;
+        --border: #2a2c31; --border2: #363940;
+        --text: #e8e9eb; --text2: #9a9da6; --text3: #5a5d66;
+        --blue: #4f8ef7; --green: #3ecf8e; --red: #f76f6f;
+    }
+    * { box-sizing: border-box; }
+    body {
+        margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+        font-family: 'DM Sans', Inter, system-ui, sans-serif;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        padding: 28px 16px 20px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+    .brand img { width: 46px; height: 46px; border-radius: 12px; }
+    .brand .name { font-size: 30px; font-weight: 700; letter-spacing: -.01em; }
+    .brand .name span { color: var(--blue); }
+    .tagline { color: var(--text2); font-size: 14px; margin: 0 0 22px; text-align: center; }
+    .card {
+        width: min(620px, 100%); background: var(--bg2); border: 1px solid var(--border2);
+        border-top: 4px solid var(--blue); border-radius: 18px; padding: 26px 24px 22px;
+        box-shadow: 0 18px 50px rgba(0,0,0,.45);
+    }
+    .chip {
+        display: inline-flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 700;
+        letter-spacing: .06em; text-transform: uppercase; padding: 4px 11px; border-radius: 20px;
+        border: 1px solid var(--border2); color: var(--text2); background: var(--bg3);
+    }
+    .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .chip.closed .dot { background: var(--red); box-shadow: none; }
+    .chip .count { color: var(--blue); letter-spacing: 0; text-transform: none; }
+    h1 { font-size: 26px; line-height: 1.25; margin: 14px 0 4px; letter-spacing: -.01em; }
+    .hint { color: var(--text3); font-size: 13px; margin: 0 0 18px; }
+    .qblock { border-top: 1px solid var(--border); padding: 16px 0 4px; margin-top: 16px; }
+    .qblock:first-of-type { border-top: none; margin-top: 0; padding-top: 2px; }
+    .qlabel { font-size: 15px; font-weight: 700; margin: 0 0 3px; }
+    .qlabel .req { color: var(--red); }
+    .qhelp { color: var(--text3); font-size: 12.5px; margin: 0 0 10px; }
+    .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+    .pill {
+        min-width: 44px; padding: 9px 13px; border-radius: 10px; border: 1.5px solid var(--border);
+        background: var(--bg3); color: var(--text); font: inherit; font-size: 14px; font-weight: 700;
+        cursor: pointer; transition: border-color .15s ease, background .15s ease;
+    }
+    .pill:hover { border-color: var(--border2); }
+    .pill.selected { border-color: var(--blue); background: rgba(79,142,247,.14); color: var(--blue); }
+    .pill:disabled { opacity: .6; cursor: default; }
+    .option {
+        width: 100%; display: flex; align-items: center; gap: 12px; text-align: left;
+        background: var(--bg3); border: 1.5px solid var(--border); border-radius: 12px;
+        padding: 13px 16px; margin: 0 0 10px; color: var(--text); font: inherit; font-size: 15px; font-weight: 600;
+        cursor: pointer; transition: border-color .15s ease, background .15s ease;
+    }
+    .option:hover { border-color: var(--border2); }
+    .option .mark {
+        flex-shrink: 0; width: 21px; height: 21px; border-radius: 50%; border: 2px solid var(--text3);
+        display: inline-flex; align-items: center; justify-content: center;
+    }
+    .option.multi .mark { border-radius: 6px; }
+    .option.selected { border-color: var(--blue); background: rgba(79,142,247,.12); }
+    .option.selected .mark { border-color: var(--blue); }
+    .option.selected .mark::after { content: ''; width: 10px; height: 10px; border-radius: inherit; background: var(--blue); }
+    .option:disabled { cursor: default; opacity: .75; }
+    .textin, .textar {
+        width: 100%; background: var(--bg3); border: 1.5px solid var(--border); border-radius: 12px;
+        padding: 12px 14px; color: var(--text); font: inherit; font-size: 14.5px; outline: none;
+    }
+    .textin:focus, .textar:focus { border-color: var(--blue); }
+    .textar { min-height: 92px; resize: vertical; }
+    .submit {
+        width: 100%; margin-top: 20px; padding: 14px 18px; border: none; border-radius: 12px;
+        background: var(--blue); color: #fff;
+        font: inherit; font-size: 15px; font-weight: 700; cursor: pointer;
+        transition: filter .15s ease, opacity .15s ease;
+    }
+    .submit:hover { filter: brightness(1.12); }
+    .submit:disabled { opacity: .45; cursor: default; filter: none; }
+    .message { font-size: 13.5px; line-height: 1.55; padding: 12px 14px; border-radius: 12px; margin-top: 14px; display: none; }
+    .message.show { display: block; }
+    .message.ok { background: rgba(62,207,142,.12); border: 1px solid rgba(62,207,142,.4); color: var(--text); }
+    .message.err { background: rgba(247,111,111,.12); border: 1px solid rgba(247,111,111,.4); color: var(--text); }
+    footer { color: var(--text3); font-size: 12px; text-align: center; margin-top: 20px; line-height: 1.6; }
+    footer b { color: var(--text2); }
+</style>
+</head>
+<body>
+    <div class="brand">
+        <img src="../../daily-icon.png" alt="Daily logo">
+        <div class="name">Daily<span>.</span></div>
+    </div>
+    <p class="tagline">Plan beautifully. Create fearlessly. Ship together.</p>
+
+    <main class="card">
+        <span class="chip" id="statusChip"><span class="dot"></span><span id="statusText">Loading</span><span class="count" id="countText"></span></span>
+        <h1 id="title">Loading survey…</h1>
+        <p class="hint" id="hint">Anonymous survey — no name, email or sign-in. One response per device; you can re-submit to update your answers until it closes.</p>
+        <form id="form" novalidate>
+            <div id="questions"></div>
+            <button class="submit" id="submitBtn" type="submit" disabled>Submit anonymously</button>
+            <div class="message" id="message" role="status"></div>
+        </form>
+    </main>
+
+    <footer>
+        <b>Made with Daily</b> — the calm, private workspace for tasks, notes and tools.<br>
+        Your answers are anonymous: Daily stores only anonymous response data, never who you are.
+    </footer>
+
+<script>
+(function () {
+    'use strict';
+    var params = new URLSearchParams(location.search);
+    var surveyId = params.get('survey') || (location.pathname.split('/').pop() || '');
+    var apiBase = (params.get('server') || '').replace(/\/+$/, '')
+        || ((location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? location.origin : 'https://daily-2.onrender.com');
+
+    var titleEl = document.getElementById('title');
+    var hintEl = document.getElementById('hint');
+    var questionsEl = document.getElementById('questions');
+    var submitBtn = document.getElementById('submitBtn');
+    var statusChip = document.getElementById('statusChip');
+    var statusText = document.getElementById('statusText');
+    var countText = document.getElementById('countText');
+    var messageEl = document.getElementById('message');
+    var formEl = document.getElementById('form');
+
+    var survey = null;
+    var answers = {};
+    var submitted = false;
+
+    function deviceToken() {
+        try {
+            var t = localStorage.getItem('daily_survey_device_token');
+            if (!t) {
+                t = (window.crypto && window.crypto.randomUUID) ? window.crypto.randomUUID()
+                    : 'dev-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+                localStorage.setItem('daily_survey_device_token', t);
+            }
+            return t;
+        } catch (e) { return 'anonymous-device'; }
+    }
+    function showMessage(kind, text) {
+        messageEl.className = 'message show ' + kind;
+        messageEl.textContent = text;
+    }
+    function api(path, opts) {
+        return fetch(apiBase + path, opts).then(function (r) { return r.json().catch(function () { return null; }); });
+    }
+    function isEmpty(v) {
+        return v === undefined || v === null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length);
+    }
+    function pillRow(q, values, renderLabel) {
+        var wrap = document.createElement('div');
+        wrap.className = 'pills';
+        values.forEach(function (val) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'pill' + (answers[q.id] === val ? ' selected' : '');
+            b.textContent = renderLabel ? renderLabel(val) : String(val);
+            b.disabled = survey.status !== 'open';
+            b.setAttribute('aria-pressed', answers[q.id] === val ? 'true' : 'false');
+            b.addEventListener('click', function () {
+                answers[q.id] = val;
+                renderQuestions();
+            });
+            wrap.appendChild(b);
+        });
+        return wrap;
+    }
+    function optionList(q) {
+        var wrap = document.createElement('div');
+        var multiple = q.type === 'multi';
+        (q.options || []).forEach(function (o) {
+            var isSel = multiple ? (Array.isArray(answers[q.id]) && answers[q.id].indexOf(o.id) !== -1) : answers[q.id] === o.id;
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'option' + (multiple ? ' multi' : '') + (isSel ? ' selected' : '');
+            btn.disabled = survey.status !== 'open';
+            btn.setAttribute('aria-pressed', isSel ? 'true' : 'false');
+            var mark = document.createElement('span');
+            mark.className = 'mark';
+            var label = document.createElement('span');
+            label.textContent = o.text;
+            btn.appendChild(mark);
+            btn.appendChild(label);
+            btn.addEventListener('click', function () {
+                if (multiple) {
+                    var cur = Array.isArray(answers[q.id]) ? answers[q.id].slice() : [];
+                    answers[q.id] = cur.indexOf(o.id) !== -1 ? cur.filter(function (x) { return x !== o.id; }) : cur.concat([o.id]);
+                } else {
+                    answers[q.id] = o.id;
+                }
+                renderQuestions();
+            });
+            wrap.appendChild(btn);
+        });
+        return wrap;
+    }
+    function renderQuestions() {
+        questionsEl.textContent = '';
+        ((survey.template && survey.template.questions) || []).forEach(function (q) {
+            var block = document.createElement('div');
+            block.className = 'qblock';
+            var label = document.createElement('p');
+            label.className = 'qlabel';
+            label.textContent = q.label || '';
+            if (q.required) {
+                var req = document.createElement('span');
+                req.className = 'req';
+                req.textContent = ' *';
+                label.appendChild(req);
+            }
+            block.appendChild(label);
+            if (q.help) {
+                var help = document.createElement('p');
+                help.className = 'qhelp';
+                help.textContent = q.help;
+                block.appendChild(help);
+            }
+            if (q.type === 'rating') {
+                var max = q.scaleMax || 5;
+                var vals = [];
+                for (var n = 1; n <= max; n++) vals.push(n);
+                block.appendChild(pillRow(q, vals));
+            } else if (q.type === 'nps') {
+                var npsVals = [];
+                for (var m = 0; m <= 10; m++) npsVals.push(m);
+                block.appendChild(pillRow(q, npsVals));
+            } else if (q.type === 'yesno') {
+                block.appendChild(pillRow(q, ['yes', 'no'], function (v) { return v === 'yes' ? 'Yes' : 'No'; }));
+            } else if (q.type === 'choice' || q.type === 'multi') {
+                block.appendChild(optionList(q));
+            } else if (q.type === 'longtext') {
+                var ta = document.createElement('textarea');
+                ta.className = 'textar';
+                ta.placeholder = 'Write your answer…';
+                ta.disabled = survey.status !== 'open';
+                ta.value = typeof answers[q.id] === 'string' ? answers[q.id] : '';
+                ta.addEventListener('input', function () { answers[q.id] = ta.value; });
+                block.appendChild(ta);
+            } else {
+                var inp = document.createElement('input');
+                inp.type = 'text';
+                inp.className = 'textin';
+                inp.placeholder = 'Type your answer…';
+                inp.disabled = survey.status !== 'open';
+                inp.value = typeof answers[q.id] === 'string' ? answers[q.id] : '';
+                inp.addEventListener('input', function () { answers[q.id] = inp.value; });
+                block.appendChild(inp);
+            }
+            questionsEl.appendChild(block);
+        });
+    }
+    function refreshCount() {
+        return api('/surveys/' + encodeURIComponent(surveyId) + '/results').then(function (res) {
+            if (res && res.ok) countText.textContent = res.total + (res.total === 1 ? ' response' : ' responses');
+        });
+    }
+    formEl.addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (!survey || survey.status !== 'open') return;
+        var missing = null;
+        ((survey.template && survey.template.questions) || []).forEach(function (q) {
+            if (q.required && isEmpty(answers[q.id]) && !missing) missing = q;
+        });
+        if (missing) {
+            showMessage('err', 'Please answer the required question: “' + (missing.label || '') + '”');
+            return;
+        }
+        submitBtn.disabled = true;
+        var original = submitBtn.textContent;
+        submitBtn.textContent = 'Recording…';
+        api('/surveys/' + encodeURIComponent(surveyId) + '/responses', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ respondentToken: deviceToken(), answers: answers })
+        }).then(function (res) {
+            if (res && res.ok) {
+                submitted = true;
+                showMessage('ok', 'Response recorded anonymously ✓ Thank you. You can re-submit to update your answers until the survey closes.');
+                submitBtn.textContent = 'Update response';
+                submitBtn.disabled = false;
+                refreshCount();
+            } else if (res && res.error === 'This survey is closed') {
+                survey.status = 'closed';
+                showMessage('err', 'This survey has closed — thank you for trying.');
+                statusText.textContent = 'Closed';
+                statusChip.classList.add('closed');
+                renderQuestions();
+            } else {
+                showMessage('err', 'Could not reach the survey server. Your answers are still on this page — please try again in a moment.');
+            }
+            submitBtn.disabled = survey.status !== 'open';
+            if (survey.status === 'open' && !submitted) submitBtn.textContent = original;
+        }).catch(function () {
+            showMessage('err', 'Could not reach the survey server. Please try again in a moment.');
+            submitBtn.disabled = survey.status !== 'open';
+            submitBtn.textContent = original;
+        });
+    });
+    if (!surveyId) {
+        titleEl.textContent = 'Survey not found';
+        hintEl.textContent = 'This share link is missing its survey id. Ask the sender for a fresh link.';
+        statusText.textContent = 'Unavailable';
+        submitBtn.style.display = 'none';
+        return;
+    }
+    api('/surveys/' + encodeURIComponent(surveyId)).then(function (res) {
+        if (!res || !res.ok || !res.survey) {
+            titleEl.textContent = 'Survey not found';
+            hintEl.textContent = 'This survey may have been removed, or the survey server is unreachable right now.';
+            statusText.textContent = 'Unavailable';
+            submitBtn.style.display = 'none';
+            return;
+        }
+        survey = res.survey;
+        document.title = survey.title + ' — Daily survey';
+        titleEl.textContent = survey.title;
+        statusText.textContent = survey.status === 'open' ? 'Open now' : 'Closed';
+        statusChip.classList.toggle('closed', survey.status !== 'open');
+        countText.textContent = res.total + (res.total === 1 ? ' response' : ' responses');
+        renderQuestions();
+        submitBtn.disabled = survey.status !== 'open';
+        if (survey.status !== 'open') {
+            submitBtn.textContent = 'This survey is closed';
+            showMessage('err', 'This survey is closed — thank you for your interest.');
+        }
+    }).catch(function () {
+        titleEl.textContent = 'Could not load this survey';
+        hintEl.textContent = 'The survey server did not respond. Please try again in a moment.';
+        statusText.textContent = 'Unavailable';
+        submitBtn.style.display = 'none';
+    });
+})();
+</script>
+</body>
+</html>
