@@ -1,17 +1,17 @@
-# Graph Report - Daily  (2026-12-13)
+# Graph Report - Daily  (2026-12-14)
 
 ## Corpus Check
-- 48 files · ~362,032 words
+- 51 files · ~373,444 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 3)
 
 ## Summary
-- 1745 nodes · 4457 edges · 69 communities (65 shown, 4 thin omitted)
-- Extraction: 81% EXTRACTED · 19% INFERRED · 0% AMBIGUOUS · INFERRED: 864 edges (avg confidence: 0.85)
+- 1798 nodes · 4563 edges · 72 communities (68 shown, 4 thin omitted)
+- Extraction: 81% EXTRACTED · 19% INFERRED · 0% AMBIGUOUS · INFERRED: 886 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `73badf0a`
+- Built from commit: `6e1378b5`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -68,37 +68,42 @@
 - layout-tools.test.js
 - typography-tools.test.js
 - shortcuts
-- parseXmlTree
+- utf8ToBytes
 - ObjectStub
 - invite-qr.js
 - Text
 - createSyncServer
 - drawAnnotationText
 - Textbox
-- utf8ToBytes
 - fakeStringFromPattern
 - dtkPascal
+- XmlTree
 - rankRasterFonts
 - ref_node_test
 - ref_node_vm
 - createSyncServer
 - context
-- XmlTree
+- ref_node_test
 - scanShapeFor
+- ScrumPoker
+- ref_node_assert
+- parseXmlTree
 
 ## God Nodes (most connected - your core abstractions)
-1. `h()` - 59 edges
+1. `h()` - 65 edges
 2. `DeveloperToolkit()` - 58 edges
 3. `mount()` - 53 edges
 4. `canvasOf()` - 50 edges
 5. `CaseStringUtilities()` - 48 edges
 6. `commit()` - 46 edges
 7. `createOrgService()` - 45 edges
-8. `ApiTester()` - 33 edges
-9. `fail()` - 32 edges
-10. `YamlJsonConverter()` - 31 edges
+8. `ScrumPoker()` - 36 edges
+9. `ApiTester()` - 33 edges
+10. `fail()` - 32 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `deviceRoom()` --calls--> `createSyncServer()`  [EXTRACTED]
+  tests/sync-engine.test.js → Backend/server.js
 - `peer()` --calls--> `createEngine()`  [EXTRACTED]
   tests/sync-engine.test.js → src/core/sync-engine.js
 - `createSyncServer()` --calls--> `createEngine()`  [EXTRACTED]
@@ -107,13 +112,11 @@
   Backend/server.js → src/core/sync-engine.js
 - `createSyncServer()` --calls--> `recordsEqual()`  [EXTRACTED]
   Backend/server.js → src/core/sync-engine.js
-- `createSyncServer()` --calls--> `validRecords()`  [EXTRACTED]
-  Backend/server.js → src/core/sync-engine.js
 
 ## Import Cycles
 - None detected.
 
-## Communities (69 total, 4 thin omitted)
+## Communities (72 total, 4 thin omitted)
 
 ### Community 0 - "h"
 Cohesion: 0.12
@@ -156,8 +159,8 @@ Cohesion: 0.10
 Nodes (45): buildTokens(), clamp(), colorScale(), contrastChecksFor(), contrastRatio(), DesignSystemStudio(), applySubfeature(), copyText() (+37 more)
 
 ### Community 10 - "layout-tools.js"
-Cohesion: 0.11
-Nodes (44): aspectRatioLabel(), buildFlexCss(), buildGridCss(), clamp(), cssVariablesForSpacing(), finiteOr(), formatNumber(), frameDimensions() (+36 more)
+Cohesion: 0.09
+Nodes (48): PillSelect(), chooseAt(), moveHighlight(), onTriggerKeyDown(), aspectRatioLabel(), buildFlexCss(), buildGridCss(), clamp() (+40 more)
 
 ### Community 11 - "typography-tools.js"
 Cohesion: 0.12
@@ -208,8 +211,8 @@ Cohesion: 0.21
 Nodes (25): cardResult(), cleanTitle(), columnTokenPool(), commonPrefixLen(), contentTokens(), editDistance(), featureLabel(), featurePhrases() (+17 more)
 
 ### Community 23 - "server.js"
-Cohesion: 0.12
-Nodes (12): createFileSharing(), { createHmac, timingSafeEqual }, iceConfiguration(), WebSocket, { diffChars }, fs, http, path (+4 more)
+Cohesion: 0.11
+Nodes (13): createFileSharing(), { createHmac, timingSafeEqual }, iceConfiguration(), WebSocket, aggregateSurveyAnswers(), { diffChars }, fs, http (+5 more)
 
 ### Community 24 - "addCanvas"
 Cohesion: 0.19
@@ -225,7 +228,7 @@ Nodes (17): author, dependencies, diff@^9.0.0, pg@^8.23.1, ws@^8.21.0, descripti
 
 ### Community 27 - "sync-engine.test.js"
 Cohesion: 0.18
-Nodes (8): finalBoardHarness(), assert, empty(), { once }, paired(), peer(), snapshot(), test
+Nodes (8): assert, deviceRoom(), empty(), { once }, paired(), peer(), snapshot(), test
 
 ### Community 28 - "JsonTree"
 Cohesion: 0.36
@@ -280,7 +283,7 @@ Cohesion: 0.23
 Nodes (12): embeddedFontBytes(), find(), extract(), formatSelection(), importFiles(), loadCore(), loadFont(), loadScript() (+4 more)
 
 ### Community 41 - "ref_node_fs"
-Cohesion: 0.20
+Cohesion: 0.22
 Nodes (6): assert, fs, path, source, test, vm
 
 ### Community 42 - "assets-tools.test.js"
@@ -288,11 +291,11 @@ Cohesion: 0.20
 Nodes (8): assert, fs, helpers(), loadApi(), path, source, test, vm
 
 ### Community 43 - "ref_node_path"
-Cohesion: 0.20
+Cohesion: 0.22
 Nodes (7): RFC-6238, assert, fs, path, source, test, vm
 
 ### Community 44 - "ref_node_assert"
-Cohesion: 0.20
+Cohesion: 0.22
 Nodes (6): assert, fs, path, source, test, vm
 
 ### Community 45 - "applyMarkdown"
@@ -308,7 +311,7 @@ Cohesion: 0.22
 Nodes (10): derBytes(), distinguishedName(), importTrustFiles(), loadPki(), pdfDate(), readTrustFile(), signatureOutcome(), verifyCertificateTrust() (+2 more)
 
 ### Community 48 - "code-highlight.test.js"
-Cohesion: 0.24
+Cohesion: 0.22
 Nodes (9): api(), assert, classes(), fs, path, roundTrip(), source, test (+1 more)
 
 ### Community 49 - "layout-tools.test.js"
@@ -323,33 +326,33 @@ Nodes (6): assert, fs, path, source, test, vm
 Cohesion: 0.29
 Nodes (8): continueList(), growSticky(), indentLines(), romanMarker(), setTextValue(), shortcuts(), transformLines(), undo()
 
-### Community 52 - "parseXmlTree"
-Cohesion: 0.67
-Nodes (4): parseXmlAttributes(), parseXmlTree(), addText(), parent()
+### Community 52 - "utf8ToBytes"
+Cohesion: 0.21
+Nodes (18): buildJwt(), buildSampleJwt(), encodeBase64Bytes(), encodeBase64Text(), hashFileBytes(), hashMd5(), hashSha1(), hashSha256() (+10 more)
 
 ### Community 54 - "invite-qr.js"
 Cohesion: 0.47
 Nodes (3): imageFor(), InviteQr(), widget()
 
 ### Community 56 - "createSyncServer"
-Cohesion: 0.31
-Nodes (8): merge(), replace(), flatten(), mergeRecords(), mergeRegister(), recordsEqual(), settleRecords(), validRecords()
+Cohesion: 0.24
+Nodes (9): merge(), replace(), flatten(), mergeRecords(), mergeRegister(), recordsEqual(), settleRecords(), validRecords() (+1 more)
 
 ### Community 57 - "drawAnnotationText"
 Cohesion: 0.50
 Nodes (5): annotationFont(), drawAnnotationText(), paragraphGap(), patchFabricText(), textBaseline()
 
-### Community 59 - "utf8ToBytes"
-Cohesion: 0.21
-Nodes (18): buildJwt(), buildSampleJwt(), encodeBase64Bytes(), encodeBase64Text(), hashFileBytes(), hashMd5(), hashSha1(), hashSha256() (+10 more)
-
-### Community 60 - "fakeStringFromPattern"
+### Community 59 - "fakeStringFromPattern"
 Cohesion: 0.42
 Nodes (12): fakeStringFromPattern(), fail(), parseAlternation(), parseAtom(), parseClass(), addChar(), addPool(), parseClassChar() (+4 more)
 
-### Community 61 - "dtkPascal"
+### Community 60 - "dtkPascal"
 Cohesion: 0.16
 Nodes (17): dtkCamel(), dtkPascal(), dtkSnake(), generateCodeFromJson(), jsonToCSharp(), typeFor(), jsonToGo(), typeFor() (+9 more)
+
+### Community 61 - "XmlTree"
+Cohesion: 0.40
+Nodes (10): xmlTagColor(), XmlTree(), childElements(), closeTagNode(), openTagNodes(), pushRow(), renderElement(), renderNode() (+2 more)
 
 ### Community 62 - "rankRasterFonts"
 Cohesion: 0.28
@@ -364,35 +367,47 @@ Cohesion: 0.20
 Nodes (6): assert, fs, path, source, test, vm
 
 ### Community 65 - "createSyncServer"
-Cohesion: 0.25
-Nodes (9): aggregateSurveyAnswers(), createSyncServer(), broadcastPeers(), commitStatus(), failCommit(), getSurveyPool(), send(), surveyDb() (+1 more)
+Cohesion: 0.24
+Nodes (11): createSyncServer(), broadcastPeers(), commitStatus(), failCommit(), getSurveyPool(), handlePokerConnection(), pokerBroadcast(), pokerPublicState() (+3 more)
 
-### Community 67 - "XmlTree"
-Cohesion: 0.40
-Nodes (10): xmlTagColor(), XmlTree(), childElements(), closeTagNode(), openTagNodes(), pushRow(), renderElement(), renderNode() (+2 more)
+### Community 67 - "ref_node_test"
+Cohesion: 0.33
+Nodes (3): assert, { once }, test
 
 ### Community 68 - "scanShapeFor"
 Cohesion: 0.67
 Nodes (3): scanHelperHarness(), scanShapeFor(), syntheticScanFrame()
 
+### Community 69 - "ScrumPoker"
+Cohesion: 0.10
+Nodes (27): generatePokerCode(), normalizePokerCode(), pokerDeckValues(), pokerDefaultRelay(), pokerQrDraw(), pokerShareUrl(), pokerVoteStats(), ScrumPoker() (+19 more)
+
+### Community 70 - "ref_node_assert"
+Cohesion: 0.22
+Nodes (5): assert, fs, http, path, test
+
+### Community 71 - "parseXmlTree"
+Cohesion: 0.67
+Nodes (4): parseXmlAttributes(), parseXmlTree(), addText(), parent()
+
 ## Knowledge Gaps
 - **1 isolated node(s):** `RFC-6238`
-  These have ≤1 connection - possible missing edges. (Counts symbols only; 310 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+  These have ≤1 connection - possible missing edges. (Counts symbols only; 325 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **4 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `createOrgService()` connect `createOrgService` to `createSyncServer`, `server.js`?**
-  _High betweenness centrality (0.008) - this node is a cross-community bridge._
+- **Why does `h()` connect `h` to `developer-tools.js`, `ScrumPoker`, `DeveloperToolkit`, `FakeTestDataGenerator`, `ApiTester`, `JsonTree`, `XmlTree`, `GeneratorTool`?**
+  _High betweenness centrality (0.007) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `DeveloperToolkit()` (e.g. with `developer-tools.js` and `onSubfeature()`) actually correct?**
   _`DeveloperToolkit()` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `RFC-6238` to the rest of the system?**
   _1 weakly-connected nodes found - possible missing edges._
 - **Should `h` be split into smaller, more focused modules?**
   _Cohesion score 0.12316384180790961 - nodes in this community are weakly interconnected._
-- **Why does `Text` connect `Text` to `frontend.test.js`?**
-  _High betweenness centrality (0.005) - this node is a cross-community bridge._
+- **Why does `PillSelect()` connect `layout-tools.js` to `case-string-utilities.js`?**
+  _High betweenness centrality (0.004) - this node is a cross-community bridge._
 - **Are the 11 inferred relationships involving `CaseStringUtilities()` (e.g. with `case-string-utilities.js` and `Btn()`) actually correct?**
   _`CaseStringUtilities()` has 11 INFERRED edges - model-reasoned connections that need verification._
 - **Should `case-string-utilities.js` be split into smaller, more focused modules?**

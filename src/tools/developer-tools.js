@@ -243,6 +243,20 @@
     }
 
     function Select(props) {
+        var PillSelect = window.PillSelect;
+        if (PillSelect) {
+            return h(PillSelect, {
+                value: props.value,
+                ariaLabel: props.title || props.label,
+                title: props.title,
+                disabled: props.disabled,
+                style: props.style,
+                options: (props.options || []).map(function (option) {
+                    return typeof option === 'string' ? { value: option, label: option } : { value: option.value, label: option.label };
+                }),
+                onChange: function (value) { props.onChange(value); }
+            });
+        }
         return h('select', {
             value: props.value,
             onChange: function (event) { props.onChange(event.target.value); },
@@ -7037,6 +7051,627 @@
         catch (e) { throw new Error('Invalid JSON: ' + errorMessage(e)); }
     }
 
+    /* ══════════════════════════════════════════════════════════
+       SCRUM POKER — live story-point estimation rooms
+       Host creates a room, shares its link/QR code, everyone picks a
+       Fibonacci card in secret, host reveals. Rooms are relayed by the
+       Daily sync server in `mode=poker` (ephemeral, no database) and
+       vanish when the last participant leaves. Without a relay the
+       same board works solo on this device for practice.
+       ══════════════════════════════════════════════════════════ */
+
+    var POKER_DECKS = {
+        fibonacci: { label: 'Fibonacci', values: ['0', '1', '2', '3', '5', '8', '13', '20', '40', '100'] },
+        tshirt: { label: 'T-shirt sizes', values: ['XS', 'S', 'M', 'L', 'XL', 'XXL'] },
+        sequential: { label: '1 – 10', values: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'] }
+    };
+    var POKER_SPECIALS = ['?', 'coffee'];
+    /* Unambiguous alphabet (no I, L, O, 0, 1) so codes read well over a call. */
+    var POKER_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+    function pokerDeckValues(deckId) {
+        var deck = POKER_DECKS[deckId] || POKER_DECKS.fibonacci;
+        return POKER_SPECIALS.concat(deck.values);
+    }
+    function generatePokerCode(rng) {
+        var random = typeof rng === 'function' ? rng : function () { return Math.random(); };
+        var out = '';
+        for (var i = 0; i < 6; i++) {
+            var index = Math.floor(random() * POKER_CODE_ALPHABET.length);
+            if (index < 0) index = 0;
+            if (index >= POKER_CODE_ALPHABET.length) index = POKER_CODE_ALPHABET.length - 1;
+            out += POKER_CODE_ALPHABET[index];
+        }
+        return out;
+    }
+    function normalizePokerCode(value) {
+        return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+    }
+    function pokerVoteStats(votes) {
+        var cast = [];
+        var numeric = [];
+        (votes || []).forEach(function (vote) {
+            if (vote == null) return;
+            var text = String(vote).trim();
+            if (!text) return;
+            cast.push(text);
+            if (/^-?\d+(\.\d+)?$/.test(text)) numeric.push(Number(text));
+        });
+        if (!numeric.length) return { count: 0, average: null, min: null, max: null, consensus: false };
+        var total = numeric.reduce(function (a, b) { return a + b; }, 0);
+        var consensus = numeric.length > 1 && cast.length === numeric.length
+            && numeric.every(function (n) { return n === numeric[0]; });
+        return {
+            count: numeric.length,
+            average: Math.round(total / numeric.length * 10) / 10,
+            min: Math.min.apply(null, numeric),
+            max: Math.max.apply(null, numeric),
+            consensus: consensus
+        };
+    }
+    function pokerDefaultRelay(syncServerParam, dailyRelay, protocol, hostname, origin) {
+        if (syncServerParam) return String(syncServerParam);
+        if (dailyRelay) return String(dailyRelay);
+        var local = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+        if (local && origin && /^https?:$/.test(protocol || '')) return String(origin).replace(/^http/, 'ws');
+        return 'wss://daily-2.onrender.com';
+    }
+    function pokerShareUrl(pageHref, relay, code) {
+        var clean = normalizePokerCode(code);
+        if (!clean) return '';
+        var url;
+        try { url = new URL(pageHref); } catch (e) { return ''; }
+        if (url.protocol === 'file:') {
+            if (!relay) return '';
+            try { url = new URL(relay); } catch (e) { return ''; }
+            url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
+            url.pathname = '/index.html';
+        }
+        url.search = '';
+        url.hash = '';
+        url.searchParams.set('poker', clean);
+        var relayText = String(relay || '').replace(/\/+$/, '');
+        if (relayText) url.searchParams.set('syncServer', relayText);
+        return url.href;
+    }
+    /* Same drawing rules as invite-qr.js: black modules on white so any
+       phone camera can scan it whatever the Daily theme is. */
+    function pokerQrDraw(canvas, value) {
+        try {
+            var qr = (typeof window !== 'undefined' && window.qrcode) || null;
+            if (!qr || !canvas) return false;
+            var code = qr(0, 'M');
+            code.addData(String(value), 'Byte');
+            code.make();
+            var modules = code.getModuleCount();
+            var scale = Math.max(4, Math.ceil(240 / (modules + 8)));
+            var size = (modules + 8) * scale;
+            canvas.width = size;
+            canvas.height = size;
+            var ctx = canvas.getContext('2d');
+            if (!ctx) return false;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, size, size);
+            ctx.fillStyle = '#111111';
+            for (var row = 0; row < modules; row++) {
+                for (var col = 0; col < modules; col++) {
+                    if (code.isDark(row, col)) ctx.fillRect((col + 4) * scale, (row + 4) * scale, scale, scale);
+                }
+            }
+            return true;
+        } catch (e) { return false; }
+    }
+
+    function ScrumPoker(props) {
+        var Panel = props.Panel;
+        var onClose = props.onClose;
+        var Icon = props.Icon;
+        var useState = window.React.useState;
+        var useEffect = window.React.useEffect;
+        var useRef = window.React.useRef;
+
+        function urlParam(name) {
+            try { return new URLSearchParams(window.location.search).get(name) || ''; }
+            catch (e) { return ''; }
+        }
+        function relayUrl() {
+            var chosen = String(props.serverUrl || '').trim();
+            if (chosen) return chosen;
+            return pokerDefaultRelay(urlParam('syncServer'),
+                (typeof window !== 'undefined' && window.DAILY_RELAY) || '',
+                window.location.protocol, window.location.hostname, window.location.origin);
+        }
+        function displayNameOf(value) { return String(value || '').trim().slice(0, 40) || 'Guest'; }
+
+        var myIdPair = useState(function () {
+            var saved = lsGet('daily_dtk_poker_id', '');
+            if (saved) return saved;
+            var id = newId();
+            lsSet('daily_dtk_poker_id', id);
+            return id;
+        });
+        var myId = myIdPair[0];
+        var namePair = useDraft('daily_dtk_poker_name', lsGet('daily_collab_name', '') || '');
+        var name = namePair[0], setName = namePair[1];
+        var deckPair = useDraft('daily_dtk_poker_deck', 'fibonacci');
+        var deckId = deckPair[0], setDeckId = deckPair[1];
+        var initialCodePair = useState(function () { return normalizePokerCode(urlParam('poker')); });
+        var initialCode = initialCodePair[0];
+        var joinCodePair = useState(initialCode);
+        var joinCode = joinCodePair[0], setJoinCode = joinCodePair[1];
+        var inRoomPair = useState(false);
+        var inRoom = inRoomPair[0], setInRoom = inRoomPair[1];
+        var soloPair = useState(false);
+        var solo = soloPair[0], setSolo = soloPair[1];
+        var statusPair = useState('idle');
+        var status = statusPair[0], setStatus = statusPair[1];
+        var errorPair = useState('');
+        var roomError = errorPair[0], setRoomError = errorPair[1];
+        var serverStatePair = useState(null);
+        var serverState = serverStatePair[0], setServerState = serverStatePair[1];
+        var soloVotePair = useState(null);
+        var soloVote = soloVotePair[0], setSoloVote = soloVotePair[1];
+        var soloRevealedPair = useState(false);
+        var soloRevealed = soloRevealedPair[0], setSoloRevealed = soloRevealedPair[1];
+        var soloTopicPair = useState('');
+        var soloTopic = soloTopicPair[0], setSoloTopic = soloTopicPair[1];
+        var topicDraftPair = useState('');
+        var topicDraft = topicDraftPair[0], setTopicDraft = topicDraftPair[1];
+        var wasHostPair = useState(false);
+        var wasHost = wasHostPair[0], setWasHost = wasHostPair[1];
+        var copiedPair = useCopiedFlag();
+        var copied = copiedPair[0], markCopied = copiedPair[1];
+        var qrOkPair = useState(false);
+        var qrOk = qrOkPair[0], setQrOk = qrOkPair[1];
+        var wsRef = useRef(null);
+        var leaveRef = useRef(false);
+        var qrRef = useRef(null);
+
+        function send(message) {
+            var ws = wsRef.current;
+            if (ws && ws.readyState === 1) {
+                try { ws.send(JSON.stringify(message)); return true; } catch (e) { }
+            }
+            return false;
+        }
+        function connect(code, host) {
+            var clean = normalizePokerCode(code);
+            if (clean.length < 4) { setRoomError('Enter the room code from the host first.'); return; }
+            setRoomError('');
+            setStatus('connecting');
+            setWasHost(!!host);
+            leaveRef.current = false;
+            try { if (wsRef.current) wsRef.current.close(); } catch (e) { }
+            var relay = relayUrl().replace(/\/+$/, '');
+            var ws;
+            try {
+                ws = new WebSocket(relay + '/?mode=poker&room=' + encodeURIComponent(clean) + (host ? '&host=1' : ''));
+            } catch (e) {
+                setStatus('error');
+                setRoomError('Could not open a connection to the Daily relay. Check your connection, or practice solo below.');
+                return;
+            }
+            wsRef.current = ws;
+            ws.onopen = function () {
+                setStatus('open');
+                ws.send(JSON.stringify({ type: 'join', id: myId, name: displayNameOf(name), deckId: host ? deckId : undefined }));
+            };
+            ws.onmessage = function (event) {
+                var message;
+                try { message = JSON.parse(event.data); } catch (e) { return; }
+                if (!message || typeof message !== 'object') return;
+                if (message.type === 'poker_state') {
+                    setServerState(message);
+                    setSolo(false);
+                    setInRoom(true);
+                    setStatus('open');
+                    setRoomError('');
+                } else if (message.type === 'poker_error') {
+                    setRoomError(message.message || 'Something went wrong in the poker room.');
+                    if (message.fatal) setStatus('error');
+                }
+            };
+            ws.onerror = function () { setStatus('error'); };
+            ws.onclose = function () {
+                if (wsRef.current && wsRef.current !== ws) return;
+                if (wsRef.current === ws) wsRef.current = null;
+                if (leaveRef.current) return;
+                setStatus(function (prev) { return prev === 'error' ? 'error' : 'closed'; });
+                setRoomError(function (prev) {
+                    return prev || 'Connection to the room was lost. Reconnect to carry on estimating.';
+                });
+            };
+        }
+        function leave() {
+            leaveRef.current = true;
+            try { if (wsRef.current) wsRef.current.close(); } catch (e) { }
+            wsRef.current = null;
+            setServerState(null);
+            setSoloVote(null);
+            setSoloRevealed(false);
+            setSoloTopic('');
+            setInRoom(false);
+            setSolo(false);
+            setStatus('idle');
+            setRoomError('');
+            setWasHost(false);
+        }
+        function createRoom() {
+            var code = generatePokerCode();
+            setJoinCode(code);
+            connect(code, true);
+        }
+        function joinRoom() { connect(joinCode, false); }
+        function startSolo() {
+            setRoomError('');
+            setSolo(true);
+            setInRoom(true);
+            setServerState(null);
+            setStatus('idle');
+        }
+        useEffect(function () {
+            if (initialCode) connect(initialCode, false);
+            return function () {
+                leaveRef.current = true;
+                try { if (wsRef.current) wsRef.current.close(); } catch (e) { }
+                wsRef.current = null;
+            };
+        }, []);
+
+        var isSolo = solo && inRoom;
+        var isHost = isSolo || !!(serverState && serverState.hostId === myId);
+        var revealed = isSolo ? soloRevealed : !!(serverState && serverState.revealed);
+        var effectiveDeckId = isSolo ? deckId : (serverState ? serverState.deckId : deckId);
+        var deckValues = pokerDeckValues(effectiveDeckId);
+        var deckOptions = Object.keys(POKER_DECKS).map(function (id) {
+            return { value: id, label: POKER_DECKS[id].label };
+        });
+        var participants = isSolo
+            ? [{ id: myId, name: displayNameOf(name), host: true, you: true, voted: soloVote != null, vote: soloVote }]
+            : (serverState ? serverState.participants.map(function (p) {
+                return Object.assign({}, p, { you: p.id === myId });
+            }) : []);
+        var me = null;
+        participants.forEach(function (p) { if (p.you) me = p; });
+        var myVote = isSolo ? soloVote : (me ? me.vote : null);
+        var votedCount = participants.filter(function (p) { return p.voted; }).length;
+        var roomCode = isSolo ? 'SOLO' : (serverState ? serverState.code : normalizePokerCode(joinCode));
+        var shareUrl = (!isSolo && serverState) ? pokerShareUrl(window.location.href, relayUrl(), roomCode) : '';
+        var serverTopic = serverState ? (serverState.topic || '') : '';
+        useEffect(function () { if (!solo) setTopicDraft(serverTopic); }, [serverTopic, solo]);
+        useEffect(function () {
+            if (!shareUrl || !qrRef.current) { setQrOk(false); return; }
+            setQrOk(pokerQrDraw(qrRef.current, shareUrl));
+        }, [shareUrl]);
+
+        function pickCard(value) {
+            if (revealed) return;
+            var next = myVote === value ? null : value;
+            if (isSolo) { setSoloVote(next); return; }
+            send({ type: 'vote', value: next });
+        }
+        function changeName(value) {
+            setName(value);
+            if (value.trim() && status === 'open') send({ type: 'name', name: value });
+        }
+        function revealToggle() {
+            if (isSolo) { setSoloRevealed(function (v) { return !v; }); return; }
+            send({ type: revealed ? 'hide' : 'reveal' });
+        }
+        function clearEstimates() {
+            if (isSolo) { setSoloVote(null); setSoloRevealed(false); return; }
+            send({ type: 'clear' });
+        }
+        function changeDeck(next) {
+            setDeckId(next);
+            if (isSolo) return;
+            if (isHost) send({ type: 'deck', deckId: next });
+        }
+        function changeTopic(value) {
+            if (isSolo) { setSoloTopic(value); return; }
+            setTopicDraft(value);
+            if (isHost) send({ type: 'topic', topic: value });
+        }
+        function copyLink() {
+            copyText(shareUrl || roomCode).then(function (ok) { if (ok) markCopied('Link copied'); });
+        }
+
+        var statusColor = status === 'open' ? 'var(--green)' : status === 'connecting' ? 'var(--amber)'
+            : status === 'error' ? 'var(--red)' : 'var(--text3)';
+        var statusText = isSolo ? 'Practice solo' : status === 'open' ? 'In room ' + roomCode
+            : status === 'connecting' ? 'Connecting…' : status === 'closed' ? 'Disconnected'
+            : status === 'error' ? 'Connection problem' : 'Not in a room';
+        var stats = pokerVoteStats(participants.map(function (p) { return p.vote; }));
+
+        function cornerDots() {
+            return [
+                { top: 7, left: 7 }, { top: 7, right: 7 }, { bottom: 7, left: 7 }, { bottom: 7, right: 7 }
+            ].map(function (pos, index) {
+                return h('span', {
+                    key: index, 'aria-hidden': 'true',
+                    style: Object.assign({
+                        position: 'absolute', width: 7, height: 7, borderRadius: '50%',
+                        border: '1.5px solid var(--blue)', opacity: 0.55
+                    }, pos)
+                });
+            });
+        }
+        function cardFace(value) {
+            if (value === 'coffee') return h(Icon, { name: 'Coffee', size: 26 });
+            return h('span', null, value);
+        }
+        function voteCell(p) {
+            if (!p.voted) return h('span', { style: { color: 'var(--text3)' } }, '—');
+            if (!revealed) {
+                return h('span', {
+                    'aria-label': 'Vote hidden', title: 'Vote hidden until the host reveals',
+                    style: {
+                        display: 'inline-flex', width: 30, height: 40, borderRadius: 7, alignItems: 'center',
+                        justifyContent: 'center', background: 'var(--bg4)', border: '1px solid var(--border)',
+                        color: 'var(--text3)', fontSize: 13, fontWeight: 700
+                    }
+                }, '?');
+            }
+            return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 700, color: 'var(--text)' } },
+                p.vote === 'coffee' ? h(Icon, { name: 'Coffee', size: 17 }) : String(p.vote));
+        }
+        function chip(text, color, extraIcon) {
+            return h('span', {
+                style: {
+                    display: 'inline-flex', alignItems: 'center', gap: 4, background: 'var(--bg4)',
+                    border: '1px solid var(--border)', borderRadius: 999, padding: '2px 9px',
+                    fontSize: 10.5, fontWeight: 700, color: color || 'var(--text2)'
+                }
+            }, extraIcon ? h(Icon, { name: extraIcon, size: 11 }) : null, text);
+        }
+        function nameField(label) {
+            return h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                h('label', { style: LABEL }, label),
+                h('input', {
+                    type: 'text', value: name, maxLength: 40, spellCheck: false,
+                    onChange: function (e) { changeName(e.target.value); },
+                    placeholder: 'Your name in the room', autocomplete: 'name',
+                    style: Object.assign({}, INPUT, { flex: '1 1 180px', padding: '6px 9px' }),
+                    'aria-label': 'Your name in the poker room'
+                })
+            );
+        }
+
+        var lobbyNode = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 760, margin: '0 auto', width: '100%' } },
+            h('div', { style: EC_CARD },
+                h('span', { style: EC_TITLE }, 'Scrum Poker — estimate together'),
+                nameField('Your name'),
+                h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                    h('label', { style: LABEL }, 'Deck',
+                        h(Select, { value: deckId, onChange: setDeckId, title: 'Card deck', options: deckOptions, style: { width: 'auto', padding: '4px 8px', marginLeft: 4 } })),
+                    h('span', { style: EC_MUTED }, 'Every deck includes ? and a coffee-break card. Changing deck resets votes.'),
+                    h(Btn, {
+                        Icon: Icon, icon: 'Plus', primary: true, disabled: status === 'connecting',
+                        onClick: createRoom, title: 'Create a room and become its host'
+                    }, status === 'connecting' ? 'Creating…' : 'Create room')
+                )
+            ),
+            h('div', { style: EC_CARD },
+                h('span', { style: EC_TITLE }, 'Join a room'),
+                h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                    h('label', { style: LABEL }, 'Room code'),
+                    h('input', {
+                        type: 'text', value: joinCode, maxLength: 12, spellCheck: false,
+                        onChange: function (e) { setJoinCode(normalizePokerCode(e.target.value)); },
+                        onKeyDown: function (e) { if (e.key === 'Enter') joinRoom(); },
+                        placeholder: 'e.g. K7P2QX', style: Object.assign({}, INPUT, { width: 170, padding: '6px 9px', fontFamily: MONO, letterSpacing: '.14em', textTransform: 'uppercase' }),
+                        'aria-label': 'Poker room code'
+                    }),
+                    h(Btn, {
+                        Icon: Icon, icon: 'LogIn', primary: true, disabled: status === 'connecting',
+                        onClick: joinRoom, title: 'Join the room with this code'
+                    }, status === 'connecting' ? 'Joining…' : 'Join room')
+                ),
+                h('span', { style: EC_MUTED }, 'Ask the host for the 6-letter code, or scan the QR code they share — it opens this room for you.'),
+                nameField('Your name')
+            ),
+            h('div', { style: EC_CARD },
+                h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                    h(Btn, { Icon: Icon, icon: 'Play', onClick: startSolo, title: 'Practice solo on this device' }, 'Practice solo')
+                )
+            )
+        );
+
+        var statChips = revealed && stats.count > 0
+            ? h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+                chip('Average ' + stats.average, 'var(--text2)'),
+                chip('Min ' + stats.min, 'var(--text2)'),
+                chip('Max ' + stats.max, 'var(--text2)'),
+                stats.consensus ? chip('Consensus', 'var(--green)', 'Check') : null)
+            : null;
+
+        var roomNode = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 880, margin: '0 auto', width: '100%' } },
+            (!isSolo && serverState && status !== 'open')
+                ? h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+                    h(Btn, {
+                        Icon: Icon, icon: 'RefreshCw', primary: true,
+                        onClick: function () { connect(roomCode, wasHost); }, title: 'Reconnect to this room'
+                    }, 'Reconnect'))
+                : null,
+            h('div', { style: EC_CARD },
+                h('div', { style: { display: 'flex', gap: 14, flexWrap: 'wrap' } },
+                    h('div', { style: { flex: '1 1 260px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 } },
+                        h('span', { style: EC_TITLE }, isSolo ? 'Practice mode' : 'Room'),
+                        h('span', { style: { fontFamily: MONO, fontSize: 26, fontWeight: 700, letterSpacing: '.12em', color: 'var(--text)' } }, roomCode),
+                        isSolo
+                            ? h('span', { style: EC_MUTED }, 'This board lives only on this device. Create a live room when your team is here and Daily will show a share link and QR code.')
+                            : h('div', { style: Object.assign({}, EC_VALUE, { fontSize: 11 }) }, shareUrl),
+                        h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+                            isSolo
+                                ? h(Btn, { Icon: Icon, icon: 'Plus', primary: true, onClick: createRoom, title: 'Create a live room' }, 'Create a live room')
+                                : h(Btn, { Icon: Icon, icon: 'Copy', onClick: copyLink, title: 'Copy the room invite link' }, copied || 'Copy link'),
+                            (!isSolo && typeof navigator !== 'undefined' && navigator.share)
+                                ? h(Btn, {
+                                    Icon: Icon, icon: 'Share2', title: 'Share the room invite link',
+                                    onClick: function () {
+                                        navigator.share({ title: 'Scrum Poker room ' + roomCode, url: shareUrl })
+                                            .catch(function () { });
+                                    }
+                                }, 'Share')
+                                : null
+                        ),
+                        isSolo ? null : h('span', { style: EC_MUTED }, 'Anyone with this link or QR code can join and vote. Estimates stay hidden until the host reveals them.'),
+                        nameField('Your name')
+                    ),
+                    isSolo ? null
+                        : h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 } },
+                            h('div', { style: { background: '#ffffff', borderRadius: 12, padding: 8, lineHeight: 0 } },
+                                h('canvas', {
+                                    ref: qrRef, width: 168, height: 168,
+                                    style: { width: 168, height: 168 },
+                                    'aria-label': 'QR code to join this poker room', title: shareUrl || undefined
+                                })),
+                            h('span', { style: { fontSize: 10, color: 'var(--text3)' } }, qrOk ? 'Scan to join' : 'Use the copy link')
+                        )
+                )
+            ),
+            h('div', { style: EC_CARD },
+                h('span', { style: EC_TITLE }, 'Story / task being estimated'),
+                isHost
+                    ? h('input', {
+                        type: 'text', value: isSolo ? soloTopic : topicDraft, maxLength: 200, spellCheck: false,
+                        onChange: function (e) { changeTopic(e.target.value); },
+                        placeholder: 'The ticket or story you are discussing (optional)',
+                        style: Object.assign({}, INPUT, { width: '100%', boxSizing: 'border-box', padding: '7px 10px' }),
+                        'aria-label': 'Story or task being estimated'
+                    })
+                    : h('span', { style: { fontSize: 12.5, color: 'var(--text2)' } },
+                        serverTopic || 'The host has not set a story yet.')
+            ),
+            h('div', { style: EC_CARD },
+                h('span', { style: EC_TITLE }, 'Pick your estimate'),
+                h('span', { style: EC_MUTED }, 'Each team member should estimate the complexity of the task (user story) to be completed. Tap your card again to change or clear it.'),
+                h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(74px, 1fr))', gap: 10 } },
+                    deckValues.map(function (value) {
+                        var selected = myVote === value;
+                        return h('button', {
+                            key: value, type: 'button', disabled: revealed,
+                            onClick: function () { pickCard(value); },
+                            'aria-pressed': selected,
+                            'aria-label': value === 'coffee' ? 'Coffee break — need a break or too big to estimate' : 'Estimate ' + value,
+                            title: value === 'coffee' ? 'Coffee break' : 'Estimate ' + value,
+                            style: {
+                                position: 'relative', aspectRatio: '3 / 4', minHeight: 88, borderRadius: 12,
+                                cursor: revealed ? 'default' : 'pointer', fontFamily: 'inherit', fontSize: 22, fontWeight: 700,
+                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                border: '1px solid ' + (selected ? 'var(--blue)' : 'var(--border)'),
+                                background: selected ? 'var(--blue-dim)' : 'var(--bg3)',
+                                color: selected ? 'var(--blue)' : 'var(--text2)',
+                                transform: selected ? 'translateY(-4px)' : 'none',
+                                transition: 'transform .12s, border-color .12s, background .12s',
+                                opacity: revealed && !selected ? 0.6 : 1
+                            }
+                        }, cornerDots(), cardFace(value));
+                    })
+                ),
+                h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                    h('label', { style: LABEL }, 'Deck',
+                        h(Select, {
+                            value: effectiveDeckId, onChange: changeDeck, disabled: !isHost,
+                            title: isHost ? 'Card deck (changing it resets votes)' : 'Card deck',
+                            options: deckOptions, style: { width: 'auto', padding: '4px 8px', marginLeft: 4 }
+                        })),
+                    isHost ? null : h('span', { style: EC_MUTED }, 'Only the host can change the deck, reveal, or delete estimates.')
+                )
+            ),
+            h('div', { style: EC_CARD },
+                h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                    h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 } },
+                        h('span', { style: EC_TITLE }, 'Reveal the cards'),
+                        h('span', { style: EC_MUTED },
+                            revealed ? 'Estimates are visible — talk through the spread, then delete to re-vote.'
+                                : 'Once everyone has submitted their effort estimates, the host reveals the cards.')
+                    ),
+                    h('span', { style: { marginLeft: 'auto', display: 'inline-flex', gap: 6, flexWrap: 'wrap' } },
+                        isHost
+                            ? [
+                                h(Btn, {
+                                    key: 'reveal', Icon: Icon, icon: revealed ? 'EyeOff' : 'Eye', primary: !revealed,
+                                    disabled: !revealed && votedCount === 0,
+                                    onClick: revealToggle, title: revealed ? 'Hide the estimates again' : 'Reveal every estimate'
+                                }, revealed ? 'Hide' : 'Show'),
+                                h(Btn, {
+                                    key: 'clear', Icon: Icon, icon: 'Trash2',
+                                    disabled: votedCount === 0 && !revealed,
+                                    onClick: clearEstimates, title: 'Delete all estimates and start a new round'
+                                }, 'Delete estimates')
+                            ]
+                            : chip(votedCount + ' of ' + participants.length + ' voted', 'var(--text2)')
+                    )
+                ),
+                statChips,
+                (revealed && stats.count === 0 && votedCount > 0)
+                    ? h('span', { style: EC_MUTED }, 'No numeric estimates to average — only ? / coffee cards this round.')
+                    : null
+            ),
+            h('div', { style: EC_CARD },
+                h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 10, paddingBottom: 8, borderBottom: '1px solid var(--border)' } },
+                    h('span', { style: EC_TITLE }, 'Name'),
+                    h('span', { style: EC_TITLE }, 'Story Points')
+                ),
+                participants.map(function (p, index) {
+                    return h('div', {
+                        key: p.id,
+                        style: {
+                            display: 'flex', alignItems: 'center', gap: 10, padding: '8px 2px',
+                            borderBottom: index === participants.length - 1 ? 'none' : '1px solid var(--border)'
+                        }
+                    },
+                        h('span', {
+                            'aria-hidden': 'true',
+                            style: {
+                                width: 26, height: 26, borderRadius: '50%', flexShrink: 0, display: 'inline-flex',
+                                alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700,
+                                background: 'var(--blue-dim)', color: 'var(--blue)'
+                            }
+                        }, String(p.name || '?').trim().charAt(0).toUpperCase() || '?'),
+                        h('div', { style: { flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+                            h('span', { style: { fontSize: 13, fontWeight: 600, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, p.name),
+                            p.you ? chip('You', 'var(--blue)') : null,
+                            p.host ? chip('Host', 'var(--amber)', 'Crown') : null
+                        ),
+                        voteCell(p)
+                    );
+                })
+            )
+        );
+
+        return h(Panel, {
+            title: 'Scrum Poker', icon: 'Layers', onClose: onClose,
+            initW: 1000, initH: 680, storageKey: 'scrumpoker'
+        },
+            h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' } },
+            h('div', { style: TOOLBAR },
+                h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: 'var(--text2)' } },
+                    h('span', {
+                        'aria-hidden': 'true',
+                        style: { width: 8, height: 8, borderRadius: '50%', background: statusColor, flexShrink: 0 }
+                    }),
+                    statusText),
+                inRoom ? h(Btn, { Icon: Icon, icon: 'LogOut', onClick: leave, title: 'Leave the room' }, 'Leave') : null,
+                h('span', { style: { marginLeft: 'auto', fontSize: 11, color: 'var(--text3)' } },
+                    participants.length
+                        ? participants.length + (participants.length === 1 ? ' person' : ' people') + ' · ' + votedCount + ' voted'
+                        : 'Fibonacci story-point estimation')
+            ),
+            h('div', {
+                style: {
+                    flex: 1, minHeight: 0, overflow: 'auto', padding: 12,
+                    display: 'flex', flexDirection: 'column', gap: 12
+                }
+            },
+                roomError ? h(ErrorNote, null, roomError) : null,
+                inRoom ? roomNode : lobbyNode
+            )
+            )
+        );
+    }
+
     function DeveloperToolkit(props) {
         var Panel = props.Panel;
         var Icon = props.Icon;
@@ -7645,6 +8280,7 @@
         EncodingSecurity: EncodingSecurity,
         FakeTestDataGenerator: FakeTestDataGenerator,
         DeveloperToolkit: DeveloperToolkit,
+        ScrumPoker: ScrumPoker,
         XmlTree: XmlTree,
         JsonTree: JsonTree,
         /* Pure helpers are exported for reuse and testing. */
@@ -7746,6 +8382,13 @@
             compareSemVer: compareSemVer,
             bumpSemVer: bumpSemVer,
             hashFileBytes: hashFileBytes,
+            pokerDecks: POKER_DECKS,
+            pokerDeckValues: pokerDeckValues,
+            generatePokerCode: generatePokerCode,
+            normalizePokerCode: normalizePokerCode,
+            pokerVoteStats: pokerVoteStats,
+            pokerDefaultRelay: pokerDefaultRelay,
+            pokerShareUrl: pokerShareUrl,
             developerToolTabs: DTK_TABS
         }
     };

@@ -13,7 +13,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Daily" />
     <link rel="apple-touch-icon" sizes="512x512" href="./daily-icon.png" />
-    <link rel="manifest" href="#" id="manifest-link" />
+    <link rel="manifest" id="manifest-link" />
     <link rel="icon" type="image/png" sizes="512x512" href="./daily-icon.png" />
     <link rel="apple-touch-icon" sizes="512x512" href="./daily-icon.png" />
 
@@ -1825,9 +1825,8 @@
         }
 
         .card-age {
-            font-size: 10px;
+            font-size: 11px;
             color: var(--text3);
-            margin-left: auto;
             display: flex;
             align-items: center;
             gap: 3px;
@@ -1860,6 +1859,94 @@
 
         .expiry-badge.warn {
             color: var(--amber)
+        }
+
+        .due-badge {
+            font-size: 10px;
+            color: var(--text3);
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            white-space: nowrap
+        }
+
+        .due-badge.today {
+            color: var(--amber);
+            font-weight: 700
+        }
+
+        .due-badge.overdue {
+            color: #fff;
+            font-weight: 700;
+            background: var(--red);
+            border-radius: 8px;
+            padding: 1px 6px
+        }
+
+        .card-labels {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+            margin-top: 5px
+        }
+
+        .card-label-chip {
+            font-size: 10.5px;
+            font-weight: 700;
+            color: #fff;
+            border-radius: 8px;
+            padding: 2px 8px;
+            letter-spacing: .2px
+        }
+
+        .card-subtask-bar {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 6px;
+            font-size: 10px;
+            color: var(--text3)
+        }
+
+        .card-subtask-track {
+            flex: 1;
+            height: 5px;
+            border-radius: 3px;
+            background: var(--border);
+            overflow: hidden
+        }
+
+        .card-subtask-fill {
+            height: 100%;
+            background: var(--green);
+            border-radius: 3px;
+            transition: width .2s
+        }
+
+        .card-blockedby {
+            margin-top: 6px;
+            font-size: 10px;
+            color: var(--red);
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            flex-wrap: wrap
+        }
+
+        .col-wip-badge {
+            font-size: 10px;
+            font-weight: 700;
+            border-radius: 8px;
+            padding: 1px 6px;
+            border: 1px solid var(--border);
+            color: var(--text3);
+            white-space: nowrap
+        }
+
+        .col-wip-badge.over {
+            color: #fff;
+            background: var(--red);
+            border-color: var(--red)
         }
 
         .card-blocker {
@@ -5961,6 +6048,7 @@
     </div>
     <script src="./src/core/code-highlight.js"></script>
     <script src="./src/core/sync-engine.js"></script>
+    <script src="./src/core/pill-select.js"></script>
     <script src="./src/core/voice-commands.js?v=3"></script>
     <link rel="stylesheet" href="./src/editors/pdf-editor.css" />
     <script src="./src/editors/pdf-editor.js"></script>
@@ -6038,6 +6126,9 @@
             </svg>;
         }
 
+        window.DailyIcon = Icon;
+        const PillSelect = window.PillSelect;
+
         const iconTextPattern = new RegExp('(' + Object.keys(ICON_SYMBOLS)
             .sort((left, right) => right.length - left.length)
             .map(symbol => symbol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'g');
@@ -6093,6 +6184,7 @@
 
         /* ── CONSTANTS ── */
         const PRIORITY_LIST = ['P0', 'P1', 'P2', 'None'];
+        const POINT_LIST = [0, 1, 2, 3, 5, 8, 13, 20, 40, 100];
         const COL_PALETTE = ['#4f8ef7', '#f7c35a', '#a78bfa', '#3ecf8e', '#f76f6f', '#fb923c', '#34d399', '#e879f9', '#60a5fa',
             '#fbbf24', '#a3e635', '#f472b6'
         ];
@@ -8980,7 +9072,75 @@
             }
         }
 
-        function CardModal({ card, col, cols, onClose, onSave, onDelete, onMove, now, timers, setTimers, addToast, onLiveChange, participants = [], displayName = 'You', onCommentActivity = null, onMention = null, onDuplicate = null, assignableMembers = [] }) {
+        /* ── CARD PLANNING FIELDS (due dates, subtasks, labels, blockers) ──
+           All additive optional card fields: older cards without them
+           render exactly as before, and sync/org JSON carries them with
+           no schema change. */
+        const CARD_LABEL_PALETTE = ['Design', 'Development', 'Bug', 'Urgent', 'Meeting', 'Research', 'Operations', 'Personal'];
+
+        function cardDateKey(ts) {
+            const d = new Date(ts);
+            if (isNaN(d.getTime())) return '';
+            const mm = String(d.getMonth() + 1).padStart(2, '0');
+            const dd = String(d.getDate()).padStart(2, '0');
+            return d.getFullYear() + '-' + mm + '-' + dd;
+        }
+
+        function cardDueInfo(card, nowTs) {
+            const due = String((card && card.dueDate) || '').slice(0, 10);
+            if (!due) return null;
+            const today = cardDateKey(nowTs || Date.now());
+            const done = !!(card && card.doneAt);
+            const start = new Date(today + 'T00:00:00').getTime();
+            const dueTime = new Date(due + 'T00:00:00').getTime();
+            const days = isNaN(dueTime) ? null : Math.round((dueTime - start) / 864e5);
+            return {
+                due, done, days,
+                overdue: !done && days !== null && days < 0,
+                today: !done && days === 0,
+                soon: !done && days !== null && days > 0 && days <= 7
+            };
+        }
+
+        function cardSubtaskProgress(card) {
+            const subs = Array.isArray(card && card.subtasks) ? card.subtasks : [];
+            return { total: subs.length, done: subs.filter(s => s && s.done).length };
+        }
+
+        function cardOpenBlockers(card, byId) {
+            const ids = Array.isArray(card && card.blockedBy) ? card.blockedBy : [];
+            const out = [];
+            ids.forEach(id => {
+                const target = byId && byId[id];
+                if (target && target.id !== card.id && !target.doneAt) out.push(target);
+            });
+            return out;
+        }
+
+        /* Backlog planning areas: 'Next Sprint' first, 'Backlog' last,
+           custom areas (Bugs, Features…) in creation order between. */
+        function groupBacklogCards(items, groupNames) {
+            const order = [];
+            const map = {};
+            const ensure = name => { if (!map[name]) { map[name] = []; order.push(name); } };
+            (groupNames || []).forEach(ensure);
+            (items || []).forEach(card => ensure(card.backlogGroup || 'Backlog'));
+            (items || []).forEach(card => { map[card.backlogGroup || 'Backlog'].push(card); });
+            const rank = n => n === 'Next Sprint' ? 0 : n === 'Backlog' ? 2 : 1;
+            order.sort((a, b) => rank(a) - rank(b));
+            return order.map(name => ({ name, cards: map[name] }));
+        }
+
+        function cleanCardLabels(list) {
+            const out = [];
+            (Array.isArray(list) ? list : []).forEach(v => {
+                const t = String(v || '').trim().slice(0, 24);
+                if (t && !out.includes(t)) out.push(t);
+            });
+            return out.slice(0, 12);
+        }
+
+        function CardModal({ card, col, cols, onClose, onSave, onDelete, onMove, now, timers, setTimers, addToast, onLiveChange, participants = [], displayName = 'You', onCommentActivity = null, onMention = null, onDuplicate = null, assignableMembers = [], allCards = [] }) {
             const confirm = useConfirm();
             const [editing, setEditing] = useState(!card.content);
             const [task, setTask] = useState(card.task);
@@ -8988,9 +9148,27 @@
             const [content, setContent] = useState(card.content || '');
             const [expiryDays, setExpiryDays] = useState(card.expiryDays ?? null);
             const [assigneeId, setAssigneeId] = useState(card.assigneeId || '');
+            const [points, setPoints] = useState(card.points ?? null);
+            const [dueDate, setDueDate] = useState(card.dueDate ? String(card.dueDate).slice(0, 10) : '');
+            const [labels, setLabels] = useState(cleanCardLabels(card.labels));
+            const [labelDraft, setLabelDraft] = useState('');
+            const [subtasks, setSubtasks] = useState(Array.isArray(card.subtasks) ? card.subtasks : []);
+            const [subDraft, setSubDraft] = useState('');
+            const [blockedBy, setBlockedBy] = useState(Array.isArray(card.blockedBy) ? card.blockedBy : []);
+            const [blockPick, setBlockPick] = useState('');
+            const [showBlockAdd, setShowBlockAdd] = useState(false);
+            const [showSubtasks, setShowSubtasks] = useState(false);
+            const [showDeps, setShowDeps] = useState(false);
+            const [descFocus, setDescFocus] = useState(false);
             const [color, setColor] = useState(card.color || '');
+            const priorityFlagColor = { P0: '#e5484d', P1: '#f76f6f', P2: '#e6a23c', None: 'var(--text3)' }[priority] || 'var(--text3)';
+            const cardColorName = !color ? 'None' : ({
+                '#4f8ef7': 'Blue', '#3ecf8e': 'Green', '#f7c35a': 'Yellow', '#a78bfa': 'Purple',
+                '#f76f6f': 'Red', '#fb923c': 'Orange', '#34d399': 'Emerald', '#e879f9': 'Fuchsia',
+                '#f472b6': 'Pink', '#60a5fa': 'Sky', '#fbbf24': 'Amber'
+            }[String(color).toLowerCase()] || String(color).toUpperCase());
             const [commentDraft, setCommentDraft] = useState('');
-            const [commentsOpen, setCommentsOpen] = useState(() => { try { return typeof window === 'undefined' || !window.matchMedia || !window.matchMedia('(max-width: 760px)').matches; } catch { return true; } });
+            const [commentsOpen, setCommentsOpen] = useState(false);
             const cardComments = Array.isArray(card.comments) ? card.comments : [];
             function saveComments(nextComments) {
                 const updated = { ...card, comments: nextComments, updatedAt: new Date().toISOString() };
@@ -9053,7 +9231,26 @@
                 setColor(card.color || '');
                 setExpiryDays(card.expiryDays ?? null);
                 setAssigneeId(card.assigneeId || '');
+                setPoints(card.points ?? null);
+                setDueDate(card.dueDate ? String(card.dueDate).slice(0, 10) : '');
+                setLabels(cleanCardLabels(card.labels));
+                setSubtasks(Array.isArray(card.subtasks) ? card.subtasks : []);
+                setBlockedBy(Array.isArray(card.blockedBy) ? card.blockedBy : []);
             }, [card, editing, !!onLiveChange]);
+
+            function changeDue(v) {
+                setDueDate(v);
+                if (onLiveChange) onLiveChange(card.id, { dueDate: v || null });
+            }
+            function changeLabels(next) {
+                editField('labels', cleanCardLabels(next), setLabels);
+            }
+            function changeSubtasks(next) {
+                editField('subtasks', next, setSubtasks);
+            }
+            function changeBlockedBy(next) {
+                editField('blockedBy', next.filter(id => id && id !== card.id), setBlockedBy);
+            }
 
             function editField(field, value, setter) {
                 setter(value);
@@ -9071,7 +9268,10 @@
             function saveCard() {
                 if (!onLiveChange) onSave({
                     ...card, task, priority, content, expiryDays, color,
-                    assigneeId: assigneeId || null, updatedAt: new Date()
+                    points: points ?? undefined,
+                    assigneeId: assigneeId || null,
+                    dueDate: dueDate || null, labels, subtasks, blockedBy,
+                    updatedAt: new Date()
                         .toISOString()
                 });
                 setEditing(false);
@@ -9286,33 +9486,220 @@
                         }}>
                             {editing ? (
                                 <>
-                                    <div className="frow" style={mobile ? { gridTemplateColumns: '1fr 1fr 1fr' } :
-                                        {}}>
-                                        <div><label className="flabel">Priority</label><select className="fselect"
-                                            value={priority} onChange={e => editField('priority', e.target.value, setPriority)}>
-                                            {PRIORITY_LIST.map(p => <option key={p}>{p}</option>)}</select></div>
-                                        <div><label className="flabel">Move to</label><select className="fselect"
-                                            value={col} onChange={e => onMove(card.id, col, e.target.value)}>
-                                            {cols.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
-                                        </select></div>
-                                        <div><label className="flabel">Auto-delete</label><select
-                                            className="fselect" value={expiryDays ?? ''} onChange={e =>
-                                                editField('expiryDays', e.target.value ? Number(e.target
-                                                    .value) : null, setExpiryDays)}><option value=''>Never</option><option
-                                                        value='3'>3d</option><option value='7'>7d</option><option
-                                                            value='14'>14d</option></select></div>
+                                    <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 12 }}>Properties</div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px 24px' }}>
+                                        <div>
+                                            <label className="flabel">Status</label>
+                                            <PillSelect ariaLabel="Status" value={col} dotColor={colData.color || 'var(--blue)'}
+                                                style={{ width: '100%' }}
+                                                options={cols.map(c => ({ value: c.id, label: c.label }))}
+                                                onChange={v => onMove(card.id, col, v)} />
+                                        </div>
+                                        {assignableMembers.length > 0 ? (
+                                            <div>
+                                                <label className="flabel">Assigned to</label>
+                                                <PillSelect ariaLabel="Assigned to" value={assigneeId} style={{ width: '100%' }}
+                                                    prefix={<Icon name="User" size={13} style={{ color: 'var(--text3)', flexShrink: 0 }} />}
+                                                    options={[{ value: '', label: 'Unassigned' }, ...assignableMembers.map(m => ({ value: m.id, label: m.name }))]}
+                                                    onChange={v => editField('assigneeId', v || null, setAssigneeId)} />
+                                            </div>
+                                        ) : (
+                                            <div>
+                                                <label className="flabel">Priority</label>
+                                                <PillSelect ariaLabel="Priority" value={priority} style={{ width: '100%' }}
+                                                    prefix={<Icon name="Flag" size={13} style={{ color: priorityFlagColor, flexShrink: 0 }} />}
+                                                    options={PRIORITY_LIST.map(p => ({ value: p, label: p }))}
+                                                    onChange={v => editField('priority', v, setPriority)} />
+                                            </div>
+                                        )}
                                         {assignableMembers.length > 0 && (
-                                            <div><label className="flabel">Assigned to</label><select className="fselect"
-                                                value={assigneeId} onChange={e => editField('assigneeId', e.target.value || null, setAssigneeId)}>
-                                                <option value=''>Unassigned</option>
-                                                {assignableMembers.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-                                            </select></div>
+                                            <div>
+                                                <label className="flabel">Priority</label>
+                                                <PillSelect ariaLabel="Priority" value={priority} style={{ width: '100%' }}
+                                                    prefix={<Icon name="Flag" size={13} style={{ color: priorityFlagColor, flexShrink: 0 }} />}
+                                                    options={PRIORITY_LIST.map(p => ({ value: p, label: p }))}
+                                                    onChange={v => editField('priority', v, setPriority)} />
+                                            </div>
+                                        )}
+                                        <div>
+                                            <label className="flabel">Point</label>
+                                            <PillSelect ariaLabel="Point" value={points ?? ''} style={{ width: '100%' }}
+                                                prefix={<Icon name="Target" size={13} style={{ color: 'var(--blue)', flexShrink: 0 }} />}
+                                                options={[{ value: '', label: 'None' },
+                                                    ...POINT_LIST.map(n => ({ value: String(n), label: String(n) })),
+                                                    ...(points != null && !POINT_LIST.includes(Number(points)) ? [{ value: String(points), label: String(points) }] : [])]}
+                                                onChange={v => editField('points', v === '' ? null : Number(v), setPoints)} />
+                                        </div>
+                                        <div>
+                                            <label className="flabel">Auto-delete</label>
+                                            <PillSelect ariaLabel="Auto-delete" value={expiryDays ?? ''} style={{ width: '100%' }}
+                                                options={[{ value: '', label: 'Never' }, { value: '3', label: '3 days' }, { value: '7', label: '7 days' }, { value: '14', label: '14 days' }]}
+                                                onChange={v => editField('expiryDays', v ? Number(v) : null, setExpiryDays)} />
+                                        </div>
+                                        <div>
+                                            <label className="flabel">Color</label>
+                                            <span title="Click to pick a color"
+                                                style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 7, cursor: 'pointer', height: 31, whiteSpace: 'nowrap' }}>
+                                                <span style={{ width: 11, height: 11, borderRadius: '50%', background: color || 'transparent', border: '1.5px solid var(--border2, var(--border))', display: 'inline-block', flexShrink: 0 }} />
+                                                <span style={{ fontSize: 13, fontWeight: 500 }}>{cardColorName}</span>
+                                                <input type="color" aria-label="Card color" title="Card color"
+                                                    value={/^#[0-9a-f]{6}$/i.test(color || '') ? color : '#4f8ef7'}
+                                                    onChange={e => editField('color', e.target.value, setColor)}
+                                                    style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer', width: '100%', height: '100%' }} />
+                                            </span>
+                                        </div>
+                                        <div style={assignableMembers.length > 0 ? undefined : { gridColumn: '1 / -1' }}>
+                                            <label className="flabel">Labels</label>
+                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
+                                                {labels.map(label => (
+                                                    <span key={label} className="card-label-chip" style={{ background: teamAvatarColor(label), display: 'inline-flex', alignItems: 'center', gap: 4, borderRadius: 7, padding: '3px 5px 3px 10px', fontSize: 12 }}>
+                                                        {label}
+                                                        <button type="button" aria-label={'Remove label ' + label}
+                                                            style={{ border: 'none', background: 'transparent', color: '#fff', cursor: 'pointer', padding: 0, display: 'flex' }}
+                                                            onClick={() => changeLabels(labels.filter(x => x !== label))}>
+                                                            <Icon name="X" size={10} />
+                                                        </button>
+                                                    </span>
+                                                ))}
+                                                <input style={{ flex: '0 1 110px', minWidth: 80, border: 'none', background: 'transparent', outline: 'none', color: 'var(--text)', fontSize: 12.5, padding: '2px 0' }}
+                                                    value={labelDraft} maxLength={24} placeholder={labels.length ? '' : 'Add label'}
+                                                    aria-label="Add a label"
+                                                    onChange={e => setLabelDraft(e.target.value)}
+                                                    onKeyDown={e => {
+                                                        if (e.key === 'Enter' && labelDraft.trim()) {
+                                                            changeLabels([...labels, labelDraft.trim()]);
+                                                            setLabelDraft('');
+                                                        }
+                                                    }} />
+                                            </div>
+                                        </div>
+                                        <div style={{ display: 'flex', alignItems: 'center' }}>
+                                            <button type="button" aria-expanded={showSubtasks}
+                                                style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'transparent', border: 'none', outline: 'none', color: showSubtasks ? 'var(--blue)' : 'var(--text2)', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', padding: '4px 2px' }}
+                                                onClick={() => setShowSubtasks(v => !v)}>
+                                                <Icon name="ListChecks" size="1em" /> Subtask{subtasks.length ? ' (' + subtasks.length + ')' : ''}
+                                            </button>
+                                        </div>
+                                        <div style={{ display: 'flex', alignItems: 'center' }}>
+                                            <button type="button" aria-expanded={showDeps}
+                                                style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'transparent', border: 'none', outline: 'none', color: showDeps ? 'var(--blue)' : 'var(--text2)', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', padding: '4px 2px' }}
+                                                onClick={() => setShowDeps(v => !v)}>
+                                                <Icon name="Link2" size="1em" /> Dependency{blockedBy.length ? ' (' + blockedBy.length + ')' : ''}
+                                            </button>
+                                        </div>
+                                    </div>
+<div style={{ borderTop: '1px solid var(--border)', margin: '18px 0' }} />
+                                                                        {showSubtasks && (<>
+<div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 8 }}>
+                                        <span style={{ fontSize: 15, fontWeight: 600 }}>Subtasks</span>
+                                        <span style={{ fontSize: 11, color: 'var(--text3)' }}>{subtasks.filter(s => s.done).length} of {subtasks.length} completed</span>
+                                    </div>
+                                    {subtasks.length > 0 && (
+                                        <div style={{ height: 6, borderRadius: 3, background: 'var(--border)', overflow: 'hidden', marginBottom: 10 }}>
+                                            <div style={{ height: '100%', width: Math.round(subtasks.filter(s => s.done).length / subtasks.length * 100) + '%', background: 'var(--blue)', borderRadius: 3, transition: 'width .2s' }} />
+                                        </div>
+                                    )}
+                                    {subtasks.map((sub, index) => (
+                                        <div key={sub.id || index} style={{ display: 'flex', gap: 9, alignItems: 'center', padding: '4px 2px' }}>
+                                            <button type="button" role="checkbox" aria-checked={!!sub.done} aria-label={sub.done ? 'Mark subtask not done' : 'Mark subtask done'}
+                                                onClick={() => changeSubtasks(subtasks.map((s, i) => i === index ? { ...s, done: !s.done } : s))}
+                                                style={{
+                                                    width: 18, height: 18, borderRadius: '50%', flexShrink: 0, padding: 0,
+                                                    display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
+                                                    border: '1.5px solid ' + (sub.done ? 'var(--blue)' : 'var(--border)'),
+                                                    background: sub.done ? 'transparent' : 'var(--border)', color: 'var(--blue)'
+                                                }}>
+                                                {sub.done && <Icon name="Check" size={11} />}
+                                            </button>
+                                            <span style={{ flex: 1, fontSize: 13, textDecoration: sub.done ? 'line-through' : 'none', color: sub.done ? 'var(--text3)' : 'var(--text)' }}>{sub.text}</span>
+                                            <button type="button" className="ibtn" aria-label="Delete subtask"
+                                                onClick={() => changeSubtasks(subtasks.filter((_, i) => i !== index))}>
+                                                <Icon name="X" size={13} />
+                                            </button>
+                                        </div>
+                                    ))}
+                                    <div style={{ display: 'flex', gap: 7, alignItems: 'center', padding: '5px 2px' }}>
+                                        <span style={{ color: 'var(--blue)', fontSize: 15, lineHeight: 1, flexShrink: 0 }}>+</span>
+                                        <input style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', color: 'var(--text)', fontSize: 13, padding: '2px 0' }}
+                                            value={subDraft} placeholder="Add a subtask" aria-label="Add a subtask"
+                                            onChange={e => setSubDraft(e.target.value)}
+                                            onKeyDown={e => {
+                                                if (e.key === 'Enter' && subDraft.trim()) {
+                                                    changeSubtasks([...subtasks, { id: uid(), text: subDraft.trim(), done: false }]);
+                                                    setSubDraft('');
+                                                }
+                                            }} />
+                                    </div>
+                                                                        </>)}
+                                    {showDeps && (<>
+<div style={{ borderTop: '1px solid var(--border)', margin: '18px 0' }} />
+                                    <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 10 }}>Dependencies</div>
+                                    <div style={{ background: 'var(--bg3)', borderRadius: 12, padding: '10px 12px 12px' }}>
+                                        <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: .8, color: 'var(--text3)', textTransform: 'uppercase', marginBottom: 7 }}>Blocked by</div>
+                                        {blockedBy.length === 0 ? (
+                                            <div style={{ fontSize: 12, color: 'var(--text3)', marginBottom: 4 }}>No blockers</div>
+                                        ) : (
+                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 4 }}>
+                                                {blockedBy.map(id => {
+                                                    const target = allCards.find(c => c.id === id);
+                                                    const done = !!(target && target.doneAt);
+                                                    return (
+                                                        <span key={id} style={{
+                                                            display: 'inline-flex', gap: 4, alignItems: 'center', fontSize: 11.5, fontWeight: 600, padding: '3px 4px 3px 9px',
+                                                            borderRadius: 7, background: done ? 'var(--green-dim)' : 'var(--red-dim)',
+                                                            color: done ? 'var(--green)' : 'var(--red)'
+                                                        }}>
+                                                            {target ? target.task : 'Unknown card'}
+                                                            <Icon name={done ? 'Check' : 'ArrowUpRight'} size={11} />
+                                                            <button type="button" aria-label="Remove blocker"
+                                                                style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', padding: 0, display: 'flex' }}
+                                                                onClick={() => changeBlockedBy(blockedBy.filter(x => x !== id))}>
+                                                                <Icon name="X" size={11} />
+                                                            </button>
+                                                        </span>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+                                        {showBlockAdd ? (
+                                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                                                <PillSelect ariaLabel="Choose a card that blocks this one" value={blockPick}
+                                                    style={{ flex: '1 1 200px' }}
+                                                    options={[{ value: '', label: 'Choose a card…' },
+                                                        ...allCards.filter(c => c.id !== card.id && !blockedBy.includes(c.id))
+                                                            .map(c => ({ value: c.id, label: c.task }))]}
+                                                    onChange={setBlockPick} />
+                                                <button type="button" className="btn" style={{ padding: '4px 10px', fontSize: 11 }}
+                                                    disabled={!blockPick}
+                                                    onClick={() => { changeBlockedBy([...blockedBy, blockPick]); setBlockPick(''); setShowBlockAdd(false); }}>
+                                                    Add
+                                                </button>
+                                                <button type="button" className="btn" style={{ padding: '4px 10px', fontSize: 11 }}
+                                                    onClick={() => setShowBlockAdd(false)}>
+                                                    Cancel
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <button type="button"
+                                                onClick={() => setShowBlockAdd(true)}
+                                                style={{ border: 'none', background: 'transparent', color: 'var(--blue)', cursor: 'pointer', fontSize: 12.5, fontWeight: 600, padding: '2px 0' }}>
+                                                + Add dependency
+                                            </button>
                                         )}
                                     </div>
-                                    <div className="fgroup"><label className="flabel">Card Color</label><
-                                        CardColorPicker color={color} onChange={value => editField('color', value, setColor)} /></div>
-                                    <div className="fgroup"><label className="flabel">Notes</label><MdEditor
-                                        value={content} onChange={value => editField('content', value, setContent)} /></div>
+                                                                        </>)}
+<div style={{ borderTop: '1px solid var(--border)', margin: '18px 0' }} />
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                                        <span style={{ fontSize: 15, fontWeight: 600 }}>Description &amp; Notes</span>
+                                        <button type="button" className="ibtn" aria-pressed={descFocus}
+                                            title={descFocus ? 'Exit focus mode' : 'Focus mode'}
+                                            aria-label={descFocus ? 'Exit focus mode' : 'Focus mode'}
+                                            style={descFocus ? { background: 'var(--blue-dim)', color: 'var(--blue)' } : undefined}
+                                            onClick={() => setDescFocus(v => !v)}>
+                                            <Icon name={descFocus ? 'Minimize2' : 'Maximize2'} size={14} />
+                                        </button>
+                                    </div>
+                                    <MdEditor value={content} fill={descFocus} typewriter={descFocus} onChange={value => editField('content', value, setContent)} />
                                     {onLiveChange && <p style={{ fontSize: 11, color: 'var(--green)' }}>Live editing: changes are shared as you type. Close to finish.</p>}
                                 </>
                             ) : (
@@ -9321,15 +9708,19 @@
                                     if (onLiveChange) onLiveChange(card.id, { content: v });
                                     else onSave({
                                         ...card, task, priority, content: v, expiryDays, color,
+                                        points: points ?? undefined,
                                         assigneeId: assigneeId || null,
+                                        dueDate: dueDate || null, labels, subtasks, blockedBy,
                                         updatedAt: new Date().toISOString()
                                     });
                                 }} imageSizes={imageSizes}
                                     onImageResize={handleImageResize} />
                             )}
-                            <div className="fgroup ig-comments" style={{ marginTop: 16, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+                            <div id="card-comments" className="fgroup ig-comments" style={{ marginTop: 16, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
                                 <button type="button" className="ig-comments-toggle flabel" aria-expanded={commentsOpen} onClick={() => setCommentsOpen(v => !v)}>
-                                    Comments · {cardComments.length} <Icon name={commentsOpen ? 'ChevronUp' : 'ChevronDown'} size={13} />
+                                    {commentsOpen
+                                        ? <>Comments · {cardComments.length} <Icon name="ChevronUp" size={13} /></>
+                                        : <>+ Add comment{cardComments.length ? ' (' + cardComments.length + ')' : ''} <Icon name="ChevronDown" size={13} /></>}
                                 </button>
                                 {commentsOpen && (<>
                                 {cardComments.length ? cardComments.map(comment => {
@@ -9383,6 +9774,11 @@
                             setPriority(card.priority);
                             setColor(card.color || '');
                             setAssigneeId(card.assigneeId || '');
+                            setPoints(card.points ?? null);
+                            setDueDate(card.dueDate ? String(card.dueDate).slice(0, 10) : '');
+                            setLabels(cleanCardLabels(card.labels));
+                            setSubtasks(Array.isArray(card.subtasks) ? card.subtasks : []);
+                            setBlockedBy(Array.isArray(card.blockedBy) ? card.blockedBy : []);
                         }}>{onLiveChange ? 'Finish editing' : 'Cancel'}</button>{!onLiveChange && <button className="btn primary"
                             onClick={saveCard}>Save</button>}</div>}
                     </div>
@@ -9391,18 +9787,21 @@
         }
 
         /* ── ADD CARD MODAL ── */
-        function AddCardModal({ defaultCol, cols, onClose, onAdd }) {
+        function AddCardModal({ defaultCol, cols, onClose, onAdd, backlogGroup = null }) {
             const [col, setCol] = useState(defaultCol);
             const [task, setTask] = useState('');
             const [priority, setPriority] = useState('None');
             const [content, setContent] = useState('');
             const [color, setColor] = useState('');
+            const [labelsText, setLabelsText] = useState('');
 
             function add() {
                 if (!task.trim()) return;
                 onAdd(col, {
                     id: uid(), task: task.trim(), priority, content, color, createdAt: new Date()
-                        .toISOString(), expiryDays: null
+                        .toISOString(), expiryDays: null,
+                    labels: cleanCardLabels(labelsText.split(',')),
+                    ...(backlogGroup ? { backlogGroup } : null)
                 });
                 onClose();
             }
@@ -9431,13 +9830,17 @@
                                 display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10,
                                 marginBottom: 14
                             }}>
-                                <div><label className="flabel">Status</label><select className="fselect" value={
-                                    col} onChange={e => setCol(e.target.value)}>{cols.map(c => <option
-                                        key={c.id} value={c.id}>{c.label}</option>)}</select></div>
-                                <div><label className="flabel">Priority</label><select className="fselect" value={
-                                    priority} onChange={e => setPriority(e.target.value)}>{PRIORITY_LIST
-                                        .map(p => <option key={p}>{p}</option>)}</select></div>
+                                <div><label className="flabel">Status</label>
+                                    <PillSelect ariaLabel="Status" value={col} style={{ width: '100%' }}
+                                        options={[...(backlogGroup ? [{ value: 'BACKLOG', label: 'Backlog' }] : []), ...cols.map(c => ({ value: c.id, label: c.label }))]}
+                                        onChange={setCol} /></div>
+                                <div><label className="flabel">Priority</label>
+                                    <PillSelect ariaLabel="Priority" value={priority} style={{ width: '100%' }}
+                                        options={PRIORITY_LIST.map(p => ({ value: p, label: p }))}
+                                        onChange={setPriority} /></div>
                             </div>
+                            <div className="fgroup"><label className="flabel">Labels (comma-separated)</label><input className="finput" value={labelsText}
+                                placeholder="Design, Urgent" onChange={e => setLabelsText(e.target.value)} /></div>
                             <div className="fgroup"><label className="flabel">Card Color</label><CardColorPicker
                                 color={color} onChange={setColor} /></div>
                             <div className="fgroup"><label className="flabel">Notes (optional)</label>
@@ -9538,11 +9941,11 @@
                    is ready by the time the user hits Send — mobile browsers are
                    the least patient with a sleeping server. */
                 if (endpoint) {
-                    /* Ping /feedback (not /) with no-cors: the request still wakes the
-                       relay, but can never surface a CORS console error — even against
-                       an older backend build that lacks CORS headers on static routes. */
+                    /* Wake the relay with a plain GET to its root (always 200,
+                       static or JSON) using no-cors so it can never surface a
+                       CORS console error, even against an older backend. */
                     const origin = endpoint.replace(/\/feedback$/, '');
-                    fetch(origin + '/feedback', { cache: 'no-store', mode: 'no-cors' }).catch(() => { });
+                    fetch(origin + '/', { cache: 'no-store', mode: 'no-cors' }).catch(() => { });
                 }
                 return () => { document.body.style.overflow = ''; };
             }, []);
@@ -9675,9 +10078,30 @@
         }
 
         /* ── CARD COMPONENT ── */
-        function Card({ card, onOpen, onDragStart, onDragOver, onDropOnCard, onHoldStart, holding, onQuickMove, onHideCard, now, timer, viewers = [], assignee = null }) {
+        function Card({ card, onOpen, onDragStart, onDragOver, onDropOnCard, onHoldStart, holding, onQuickMove, onHideCard, now, timer, viewers = [], assignee = null, assignees = [], onAssign = null, blockedByTitles = [] }) {
             const [dragSide, setDragSide] = useState(null);
+            const [menuOpen, setMenuOpen] = useState(false);
+            const menuRef = useRef(null);
+            useEffect(() => {
+                if (!menuOpen) return;
+                function onDoc(e) { if (menuRef.current && !menuRef.current.contains(e.target)) setMenuOpen(false); }
+                document.addEventListener('pointerdown', onDoc);
+                return () => document.removeEventListener('pointerdown', onDoc);
+            }, [menuOpen]);
+            const [assignOpen, setAssignOpen] = useState(false);
+            const assignRef = useRef(null);
+            useEffect(() => {
+                if (!assignOpen) return;
+                function onDoc(e) { if (assignRef.current && !assignRef.current.contains(e.target)) setAssignOpen(false); }
+                document.addEventListener('pointerdown', onDoc);
+                return () => document.removeEventListener('pointerdown', onDoc);
+            }, [assignOpen]);
+            const canReassign = !!(onAssign && assignees && assignees.length);
+            const hasPoints = card.points !== undefined && card.points !== null && card.points !== '';
+            const priorityPill = { P0: { background: 'rgba(229,72,77,.16)', color: '#e5484d' }, P1: { background: 'rgba(247,111,111,.14)', color: '#f76f6f' }, P2: { background: 'rgba(247,195,90,.16)', color: '#d9930d' } }[card.priority];
             const blocker = parseBlocker(card.content);
+            const subProgress = cardSubtaskProgress(card);
+            const dueInfo = cardDueInfo(card, now);
             const days = Math.floor(((now || Date.now()) - new Date(card.createdAt).getTime()) / 864e5);
             const ac = ageClass(card.createdAt, now);
             const ageText = fmtAge(card.createdAt, now);
@@ -9714,10 +10138,64 @@
                     }}
                     onDragEnd={() => setDragSide(null)} onClick={() => onOpen(card)}
                     style={{ borderLeft: card.color ? `3px solid ${card.color}` : undefined }}>
-                    <div className="card-title">{card.task}</div>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+                        <div className="card-title" style={{ flex: 1, minWidth: 0 }}>{card.task}</div>
+                        <span ref={menuRef} style={{ position: 'relative', display: 'flex', flexShrink: 0 }}>
+                            <button type="button" className="chbtn" title="Card actions" aria-label={'Card actions: ' + card.task}
+                                aria-haspopup="menu" aria-expanded={menuOpen}
+                                onClick={e => { e.stopPropagation(); setAssignOpen(false); setMenuOpen(v => !v); }}>
+                                <Icon name="MoreHorizontal" size={15} />
+                            </button>
+                            {menuOpen && (
+                                <div className="col-menu" role="menu" aria-label={'Card actions: ' + card.task}
+                                    onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); setMenuOpen(false); } }}>
+                                    <button type="button" role="menuitem"
+                                        onClick={e => { e.stopPropagation(); setMenuOpen(false); onQuickMove(card.id); }}>
+                                        <Icon name="ArrowRightLeft" size={13} /> Move to column…
+                                    </button>
+                                    <button type="button" role="menuitem"
+                                        onClick={e => { e.stopPropagation(); setMenuOpen(false); onHideCard(card.id); }}>
+                                        <Icon name="EyeOff" size={13} /> Hide card
+                                    </button>
+                                </div>
+                            )}
+                        </span>
+                    </div>
+                    {((card.priority && card.priority !== 'None') || (Array.isArray(card.labels) && card.labels.length > 0) || hasPoints) && (
+                        <div className="card-labels">
+                            {card.priority && card.priority !== 'None' && priorityPill && (
+                                <span className="card-label-chip" style={priorityPill}>{card.priority}</span>
+                            )}
+                            {(card.labels || []).map(label => (
+                                <span key={label} className="card-label-chip" style={{ background: teamAvatarColor(label) + '2e', color: teamAvatarColor(label) }}>{label}</span>
+                            ))}
+                            {hasPoints && (
+                                <span className="card-label-chip" title="Story points" style={{ background: 'rgba(79,142,247,.16)', color: 'var(--blue)' }}>{card.points} pts</span>
+                            )}
+                        </div>
+                    )}
+                    {subProgress.total > 0 && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 6, fontSize: 11.5, fontWeight: 600, color: 'var(--text2)' }}
+                            title={subProgress.done + ' of ' + subProgress.total + ' subtasks done'}>
+                            <Icon name="ListChecks" size="1em" />
+                            <span>{subProgress.done}/{subProgress.total} Subtask{subProgress.total === 1 ? '' : 's'}</span>
+                        </div>
+                    )}
+                    {blockedByTitles.length > 0 && (
+                        <div className="card-blockedby" title={'Blocked by: ' + blockedByTitles.join(', ')}>
+                            <Icon name="Ban" size="1em" /> Blocked by {blockedByTitles.join(', ')}
+                        </div>
+                    )}
                     <div className="card-meta">
-                        {card.priority && card.priority !== 'None' && <span className={`priority p${card.priority[1]}`}>
-                            {card.priority}</span>}
+                        <span className={`card-age ${ac}`}><Icon name="Clock" size="1em" /> {ageText}</span>
+                        {dueInfo && (
+                            <span className={'due-badge' + (dueInfo.overdue ? ' overdue' : dueInfo.today ? ' today' : '')}
+                                title={dueInfo.done ? 'Completed ' + fmtAge(dueInfo.due, now) : dueInfo.overdue ? 'Overdue' : dueInfo.today ? 'Due today' : 'Due ' + dueInfo.due}>
+                                <Icon name="CalendarDays" size="1em" />
+                                {new Date(dueInfo.due + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                                {dueInfo.overdue ? ' · overdue' : ''}
+                            </span>
+                        )}
                         {card.expiryDays && card.doneAt && (() => {
                             const rem = card.expiryDays - daysDiff(card
                                 .doneAt); return <span className={`expiry-badge${rem <= 1 ? ' warn' : ''}`}><Icon name="Trash2" size="1em" /> {rem >
@@ -9733,17 +10211,37 @@
                                 {viewers.length > 3 && <span style={{ fontSize: 10, color: 'var(--text3)' }}>+{viewers.length - 3}</span>}
                             </span>
                         )}
-                        <span className={`card-age ${ac}`}><Icon name="Clock" size="1em" /> {ageText}</span>
-                        <button className="chbtn" title="Move to any column" aria-label={'Move card: ' + card.task}
-                            onClick={e => { e.stopPropagation(); onQuickMove(card.id); }}>
-                            <Icon name="ArrowRightLeft" size={14} /></button>
-                        <button className="chbtn" title="Hide card" aria-label={'Hide card: ' + card.task}
-                            onClick={e => { e.stopPropagation(); onHideCard(card.id); }}>
-                            <Icon name="EyeOff" size={14} /></button>
                         {assignee && (
-                            <span title={'Assigned to ' + assignee.name} aria-label={'Assigned to ' + assignee.name}
-                                style={{ marginLeft: 'auto', display: 'flex' }}>
-                                {teamAvatar(assignee)}
+                            <span ref={assignRef} title={'Assigned to ' + assignee.name} aria-label={'Assigned to ' + assignee.name}
+                                style={{ marginLeft: 'auto', position: 'relative', display: 'flex', flexShrink: 0 }}>
+                                {canReassign ? (
+                                    <button type="button" title={'Assigned to ' + assignee.name + ' — click to reassign'}
+                                        aria-label={'Reassign ' + card.task + ' from ' + assignee.name}
+                                        aria-haspopup="menu" aria-expanded={assignOpen}
+                                        onPointerDown={e => e.stopPropagation()}
+                                        onClick={e => { e.stopPropagation(); setAssignOpen(v => !v); }}
+                                        style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', display: 'flex', flexShrink: 0 }}>
+                                        {teamAvatar(assignee, true)}
+                                    </button>
+                                ) : teamAvatar(assignee, true)}
+                                {canReassign && assignOpen && (
+                                    <div className="col-menu" role="menu" aria-label={'Reassign ' + card.task}
+                                        style={{ top: 'auto', bottom: 'calc(100% + 6px)', maxHeight: 248, overflowY: 'auto' }}
+                                        onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); setAssignOpen(false); } }}>
+                                        <button type="button" role="menuitem"
+                                            onClick={e => { e.stopPropagation(); setAssignOpen(false); onAssign(card.id, null); }}>
+                                            <Icon name="UserX" size={13} /> Unassigned
+                                        </button>
+                                        {assignees.map(m => (
+                                            <button type="button" role="menuitem" key={m.id}
+                                                onClick={e => { e.stopPropagation(); setAssignOpen(false); onAssign(card.id, m.id); }}>
+                                                {teamAvatar(m)}
+                                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</span>
+                                                {m.id === assignee.id && <span style={{ marginLeft: 'auto', display: 'flex', color: 'var(--blue)' }}><Icon name="Check" size={13} /></span>}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
                             </span>
                         )}
                     </div>
@@ -9757,8 +10255,10 @@
         /* ── COLUMN ── */
         function Column({ colData, cards, allCols, onCardDrop, onCardReorder, onColDragStart, onColDrop, onColDragOver,
             onOpen, onAddCard, onDeleteCol, onToggleLock, onRenameCol, dragCardId, isColDragging, isColDropTarget, now,
-            timers, onClearCards, onQuickMoveCard, onQuickMoveColumn, onHoldStart, holdingCardId, holdTarget, holdPreview, onHideCard, onHideColumn, viewersByCard = {}, collapsed = false, onToggleCollapse = null, assigneesById = {} }) {
+            timers, onClearCards, onQuickMoveCard, onQuickMoveColumn, onHoldStart, holdingCardId, holdTarget, holdPreview, onHideCard, onHideColumn, viewersByCard = {}, collapsed = false, onToggleCollapse = null, assigneesById = {}, allCardsById = {}, totalCount = null, onSetWipLimit = null, onAssignCard = null }) {
             const [renaming, setRenaming] = useState(false);
+            const [wipEditing, setWipEditing] = useState(false);
+            const [wipVal, setWipVal] = useState('');
             const [renameVal, setRenameVal] = useState(colData.label);
             const [menuOpen, setMenuOpen] = useState(false);
             const menuRef = useRef(null);
@@ -9818,6 +10318,12 @@
                                     .label}</div>}
                         </div>
                         <span className="col-count" style={{ color: colData.color }}>{cards.length}</span>
+                        {colData.wipLimit ? (
+                            <span className={'col-wip-badge' + ((totalCount == null ? cards.length : totalCount) > colData.wipLimit ? ' over' : '')}
+                                title={'Work-in-progress limit: ' + colData.wipLimit + ' cards'}>
+                                {(totalCount == null ? cards.length : totalCount)}/{colData.wipLimit}
+                            </span>
+                        ) : null}
                         {blockerCount > 0 && <span className="col-blocker-badge"><Icon name="CircleAlert" size="1em" />{blockerCount}</span>}
 
                         <div className="col-hdr-actions" ref={menuRef}>
@@ -9849,6 +10355,27 @@
                                         onClick={() => { setMenuOpen(false); setRenaming(true); }}>
                                         <Icon name="Pencil" size={13} /> Rename
                                     </button>
+                                    {onSetWipLimit && (
+                                        <>
+                                            <button type="button" role="menuitem"
+                                                onClick={() => { setWipVal(colData.wipLimit ? String(colData.wipLimit) : ''); setWipEditing(v => !v); }}>
+                                                <Icon name="Gauge" size={13} /> WIP limit{colData.wipLimit ? ' (' + colData.wipLimit + ')' : ''}
+                                            </button>
+                                            {wipEditing && (
+                                                <div style={{ display: 'flex', gap: 4, padding: '4px 8px 8px', alignItems: 'center' }}>
+                                                    <input type="number" min="1" className="finput" style={{ width: 72, padding: '3px 6px' }}
+                                                        value={wipVal} placeholder="None" aria-label="WIP limit"
+                                                        onChange={e => setWipVal(e.target.value)} />
+                                                    <button type="button" className="btn" style={{ padding: '3px 9px', fontSize: 11 }}
+                                                        onClick={() => {
+                                                            const n = parseInt(wipVal, 10);
+                                                            onSetWipLimit(colData.id, Number.isFinite(n) && n > 0 ? n : null);
+                                                            setMenuOpen(false);
+                                                        }}>Set</button>
+                                                </div>
+                                            )}
+                                        </>
+                                    )}
                                     <button type="button" role="menuitem"
                                         onClick={() => { setMenuOpen(false); onHideColumn(colData.id); }}>
                                         <Icon name="EyeOff" size={13} /> Hide column
@@ -9866,6 +10393,9 @@
                                     here</span></div>}
                         {cards.map(c => <Card key={c.id} card={c} now={now} timer={timers[c.id] || null} viewers={viewersByCard[c.id] || []}
                             assignee={(c.assigneeId && assigneesById[c.assigneeId]) || null}
+                            assignees={Object.values(assigneesById || {})}
+                            onAssign={onAssignCard}
+                            blockedByTitles={cardOpenBlockers(c, allCardsById).map(t => t.task)}
                             onOpen={onOpen}
                             onHoldStart={onHoldStart}
                             holding={holdingCardId === c.id}
@@ -9888,6 +10418,231 @@
                         <div style={{ display: 'flex', justifyContent: 'center', padding: '6px 0' }}>
                             <button type="button" className="col-collapse-btn" title="Expand column" aria-label={'Expand column ' + colData.label}
                                 onClick={() => onToggleCollapse && onToggleCollapse(colData.id)}><Icon name="ChevronsRight" size={14} /></button>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        /* ── BACKLOG (Jira-style sprint panels + ticket list) ── */
+        function BacklogView({ cols, items, groups, byId, assigneesById, now, onOpenCard, onAddTicket, onMoveToBoard, onDeleteCard, onDropOnGroup, onAddGroup, onDeleteGroup, onSetPoints, onCompleteSprint }) {
+            const confirm = useConfirm();
+            const [collapsed, setCollapsed] = useState({});
+            const [dragOver, setDragOver] = useState(null);
+            const [newGroup, setNewGroup] = useState('');
+            const [menuFor, setMenuFor] = useState(null);
+            const grouped = groupBacklogCards(items, groups);
+
+            function ticketKey(card) {
+                let h = 0;
+                const id = String(card.id || '');
+                for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+                return 'TASK-' + (100 + (h % 900));
+            }
+            async function deleteTicket(card) {
+                const ok = await confirm({
+                    title: 'Delete ticket?',
+                    message: '“' + card.task + '” will be permanently removed from the backlog.',
+                    confirmText: 'Delete',
+                    icon: '🗑️'
+                });
+                if (ok) onDeleteCard(card.id);
+            }
+            async function completeSprint(group) {
+                const ok = await confirm({
+                    title: 'Complete ' + group.name + '?',
+                    message: 'Unfinished tickets in “' + group.name + '” will move back to the Backlog.',
+                    confirmText: 'Complete sprint',
+                    icon: '🏁'
+                });
+                if (ok) onCompleteSprint(group.name);
+            }
+            const priorityIcon = p => p === 'P0'
+                ? { name: 'ChevronsUp', color: '#e5484d' }
+                : p === 'P1' ? { name: 'ChevronUp', color: '#f76f6f' } : { name: 'Equal', color: 'var(--text3)' };
+
+            return (
+                <div style={{ padding: '10px 16px 24px', overflowY: 'auto', height: '100%' }}>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
+                        <strong style={{ fontSize: 16 }}>Backlog</strong>
+                        <span style={{ fontSize: 12, color: 'var(--text3)' }}>{items.length} ticket{items.length === 1 ? '' : 's'}</span>
+                        <span style={{ display: 'inline-flex', gap: 6, marginLeft: 'auto', alignItems: 'center' }}>
+                            <input className="finput" style={{ width: 190, padding: '5px 9px', fontSize: 12 }} value={newGroup} maxLength={40}
+                                placeholder="New epic — e.g. Mobile app"
+                                aria-label="New epic name"
+                                onChange={e => setNewGroup(e.target.value)}
+                                onKeyDown={e => {
+                                    if (e.key === 'Enter' && newGroup.trim()) {
+                                        onAddGroup(newGroup.trim());
+                                        setNewGroup('');
+                                    }
+                                }} />
+                            <button type="button" className="btn" style={{ padding: '5px 12px', fontSize: 12 }}
+                                disabled={!newGroup.trim()}
+                                onClick={() => { onAddGroup(newGroup.trim()); setNewGroup(''); }}>
+                                <Icon name="Plus" size="1em" /> Add epic
+                            </button>
+                        </span>
+                    </div>
+                    {grouped.map(group => {
+                        const totalPoints = group.cards.reduce((sum, c) => sum + (Number(c.points) || 0), 0);
+                        const isSprint = /sprint/i.test(group.name);
+                        const isCollapsed = !!collapsed[group.name];
+                        return (
+                            <div key={group.name} style={{ marginBottom: 14 }}>
+                                <div
+                                    onDragOver={e => { e.preventDefault(); setDragOver(group.name); }}
+                                    onDragLeave={() => setDragOver(null)}
+                                    onDrop={e => {
+                                        e.preventDefault();
+                                        setDragOver(null);
+                                        const id = e.dataTransfer.getData('text/plain');
+                                        if (id) onDropOnGroup(id, group.name);
+                                    }}
+                                    style={{
+                                        display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px',
+                                        background: dragOver === group.name ? 'var(--blue-dim)' : 'var(--bg3)',
+                                        border: '1px solid ' + (dragOver === group.name ? 'var(--blue)' : 'var(--border)'),
+                                        borderRadius: 8
+                                    }}>
+                                    <button type="button" className="ibtn" aria-expanded={!isCollapsed}
+                                        aria-label={(isCollapsed ? 'Expand ' : 'Collapse ') + group.name}
+                                        style={{ width: 22, height: 22 }}
+                                        onClick={() => setCollapsed(prev => ({ ...prev, [group.name]: !prev[group.name] }))}>
+                                        <Icon name={isCollapsed ? 'ChevronRight' : 'ChevronDown'} size={14} />
+                                    </button>
+                                    {group.name !== 'Next Sprint' && group.name !== 'Backlog' && (
+                                        <span style={{ fontSize: 8.5, fontWeight: 700, letterSpacing: .8, color: 'var(--text3)', border: '1px solid var(--border)', borderRadius: 4, padding: '1px 5px' }}>EPIC</span>
+                                    )}
+                                    <strong style={{ fontSize: 13.5 }}>{group.name}</strong>
+                                    <span style={{ fontSize: 12, color: 'var(--text3)' }}>({group.cards.length} issue{group.cards.length === 1 ? '' : 's'})</span>
+                                    {totalPoints > 0 && (
+                                        <span title="Total story points" style={{
+                                            display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 600,
+                                            background: 'var(--bg4)', border: '1px solid var(--border)', borderRadius: 10, padding: '2px 8px', color: 'var(--text2)'
+                                        }}>
+                                            <Icon name="Target" size={11} /> {totalPoints} pts
+                                        </span>
+                                    )}
+                                    <span style={{ marginLeft: 'auto', display: 'flex', gap: 4, alignItems: 'center' }}>
+                                        {isSprint && group.cards.length > 0 && (
+                                            <button type="button" className="btn" style={{ padding: '4px 10px', fontSize: 11.5 }}
+                                                onClick={() => completeSprint(group)}>
+                                                Complete sprint
+                                            </button>
+                                        )}
+                                        {(group.name !== 'Backlog' && groups.length > 1) && (
+                                            <span style={{ position: 'relative', display: 'flex' }}>
+                                                <button type="button" className="ibtn" aria-haspopup="menu" aria-expanded={menuFor === group.name}
+                                                    aria-label={'Section actions: ' + group.name} title="Section actions"
+                                                    onClick={() => setMenuFor(menuFor === group.name ? null : group.name)}>
+                                                    <Icon name="MoreHorizontal" size={15} />
+                                                </button>
+                                                {menuFor === group.name && (
+                                                    <div className="col-menu" role="menu" aria-label={'Section actions: ' + group.name} style={{ top: 'calc(100% + 4px)' }}>
+                                                        {isSprint && group.cards.length > 0 && (
+                                                            <button type="button" role="menuitem" onClick={() => { setMenuFor(null); completeSprint(group); }}>
+                                                                <Icon name="Flag" size={13} /> Complete sprint
+                                                            </button>
+                                                        )}
+                                                        <button type="button" role="menuitem" className="danger"
+                                                            onClick={() => { setMenuFor(null); onDeleteGroup(group.name); }}>
+                                                            <Icon name="Trash2" size={13} /> Delete epic
+                                                        </button>
+                                                    </div>
+                                                )}
+                                            </span>
+                                        )}
+                                    </span>
+                                </div>
+                                {!isCollapsed && (
+                                    <div style={{ background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: 8, marginTop: 6, overflow: 'hidden' }}>
+                                        {group.cards.map(card => {
+                                            const sub = cardSubtaskProgress(card);
+                                            const due = cardDueInfo(card, now);
+                                            const assignee = (card.assigneeId && assigneesById[card.assigneeId]) || null;
+                                            const blocked = cardOpenBlockers(card, byId).length > 0;
+                                            const isBug = Array.isArray(card.labels) && card.labels.some(l => /bug/i.test(l));
+                                            const firstLabel = Array.isArray(card.labels) && card.labels[0];
+                                            const pIcon = priorityIcon(card.priority);
+                                            return (
+                                                <div key={card.id} draggable
+                                                    onDragStart={e => { e.dataTransfer.setData('text/plain', card.id); e.dataTransfer.effectAllowed = 'move'; }}
+                                                    onClick={() => onOpenCard(card, 'BACKLOG')}
+                                                    style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', borderTop: '1px solid var(--border)', cursor: 'pointer' }}>
+                                                    <span title={isBug ? 'Bug' : 'Story'} aria-hidden="true" style={{
+                                                        width: 17, height: 17, borderRadius: 4, flexShrink: 0,
+                                                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                        background: isBug ? '#e5484d' : '#4caf7d', color: '#fff'
+                                                    }}>
+                                                        <Icon name={isBug ? 'Bug' : 'Bookmark'} size={11} />
+                                                    </span>
+                                                    <span style={{ fontSize: 11.5, color: 'var(--text3)', fontFamily: "'DM Mono',monospace", flexShrink: 0 }}>{ticketKey(card)}</span>
+                                                    <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textDecoration: card.doneAt ? 'line-through' : 'none', color: card.doneAt ? 'var(--text3)' : 'var(--text)' }}>
+                                                        {card.task}
+                                                    </span>
+                                                    {sub.total > 0 && (
+                                                        <span title={sub.done + ' of ' + sub.total + ' subtasks done'} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--text2)', flexShrink: 0 }}>
+                                                            <Icon name="ListChecks" size="1em" /> {sub.done}/{sub.total}
+                                                        </span>
+                                                    )}
+                                                    {blocked && <span title="Blocked" style={{ color: 'var(--red)', display: 'flex', flexShrink: 0 }}><Icon name="Ban" size="1em" /></span>}
+                                                    {due && (
+                                                        <span className={'due-badge' + (due.overdue ? ' overdue' : due.today ? ' today' : '')} style={{ flexShrink: 0 }}>
+                                                            <Icon name="CalendarDays" size="1em" />
+                                                            {new Date(due.due + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                                                        </span>
+                                                    )}
+                                                    {firstLabel && (
+                                                        <span title={firstLabel} style={{
+                                                            background: teamAvatarColor(firstLabel) + '2e', color: teamAvatarColor(firstLabel), fontSize: 9.5, fontWeight: 700,
+                                                            borderRadius: 4, padding: '2px 7px', textTransform: 'uppercase', letterSpacing: .4,
+                                                            flexShrink: 0, maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+                                                        }}>{firstLabel}</span>
+                                                    )}
+                                                    <span onClick={e => e.stopPropagation()} style={{ display: 'flex', flexShrink: 0 }}>
+                                                        <PillSelect ariaLabel={'Move ticket to board: ' + card.task} value="" variant="plain"
+                                                            options={[{ value: '', label: 'Move to board' }, ...cols.map(c => ({ value: c.id, label: c.label }))]}
+                                                            onChange={v => { if (v) onMoveToBoard(card.id, v); }} />
+                                                    </span>
+                                                    <span onClick={e => e.stopPropagation()} style={{ display: 'flex', flexShrink: 0 }}>
+                                                        <input type="number" min="0" step="1" className="finput" value={card.points ?? ''}
+                                                            placeholder="–" title="Story points" aria-label={'Story points for ticket: ' + card.task}
+                                                            onChange={e => {
+                                                                const n = parseInt(e.target.value, 10);
+                                                                onSetPoints(card.id, Number.isFinite(n) && n > 0 ? n : null);
+                                                            }}
+                                                            style={{ width: 48, padding: '3px 6px', fontSize: 12, textAlign: 'center' }} />
+                                                    </span>
+                                                    {card.priority && card.priority !== 'None' && (
+                                                        <span title={'Priority: ' + card.priority} style={{ color: pIcon.color, display: 'flex', flexShrink: 0 }}>
+                                                            <Icon name={pIcon.name} size={15} />
+                                                        </span>
+                                                    )}
+                                                    {assignee && <span title={'Assigned to ' + assignee.name} style={{ display: 'flex', flexShrink: 0 }}>{teamAvatar(assignee)}</span>}
+                                                    <button type="button" className="ibtn" style={{ color: 'var(--red)', flexShrink: 0 }} aria-label={'Delete ticket: ' + card.task} title="Delete ticket"
+                                                        onClick={e => { e.stopPropagation(); deleteTicket(card); }}>
+                                                        <Icon name="Trash2" size={14} />
+                                                    </button>
+                                                </div>
+                                            );
+                                        })}
+                                        {group.cards.length === 0 && (
+                                            <div style={{ padding: '10px 12px', fontSize: 12, color: 'var(--text3)' }}>Drop tickets here</div>
+                                        )}
+                                        <button type="button"
+                                            onClick={() => onAddTicket(group.name)}
+                                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'transparent', border: 'none', color: 'var(--text2)', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', padding: '9px 12px' }}>
+                                            <Icon name="Plus" size="1em" /> Create issue
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })}
+                    {items.length === 0 && (
+                        <div style={{ textAlign: 'center', color: 'var(--text3)', fontSize: 13, padding: '28px 0 8px' }}>
+                            No tickets yet — create your first issue above, plan the next sprint, or add an epic to group related work.
                         </div>
                     )}
                 </div>
@@ -9950,19 +10705,19 @@
                             </div>}
                             {isCard && <h4 style={{ marginBottom: 10 }}>Or choose an exact position</h4>}
                             {isCard && <div className="fgroup">
-                                <label className="flabel" htmlFor="move-destination">Destination column</label>
-                                <select id="move-destination" className="fselect" value={destination}
-                                    onChange={e => { setDestination(e.target.value); setPosition(0); }}>
-                                    {cols.map(column => <option key={column.id} value={column.id}>{column.label}</option>)}
-                                </select>
+                                <label className="flabel">Destination column</label>
+                                <PillSelect ariaLabel="Destination column" value={destination} style={{ width: '100%' }}
+                                    options={cols.map(column => ({ value: column.id, label: column.label }))}
+                                    onChange={v => { setDestination(v); setPosition(0); }} />
                             </div>}
-                            <label className="flabel" htmlFor="move-position">Final position</label>
-                            <select id="move-position" className="fselect" value={validPosition} onChange={e => setPosition(Number(e.target.value))}>
-                                {Array.from({ length: available.length + 1 }, (_, index) => (
-                                    <option key={index} value={index}>{index + 1}{index === 0 ? ' - First' : index === available.length ? ' - Last' : ''}
-                                        {available[index] ? ' - Before ' + (available[index].task || available[index].label) : ''}</option>
-                                ))}
-                            </select>
+                            <label className="flabel">Final position</label>
+                            <PillSelect ariaLabel="Final position" value={validPosition} style={{ width: '100%' }}
+                                options={Array.from({ length: available.length + 1 }, (_, index) => ({
+                                    value: index,
+                                    label: (index + 1) + (index === 0 ? ' - First' : index === available.length ? ' - Last' : '') +
+                                        (available[index] ? ' - Before ' + (available[index].task || available[index].label) : '')
+                                }))}
+                                onChange={v => setPosition(Number(v))} />
                             {!isCard && item?.locked && <p>Unlock this column before moving it.</p>}
                             <p style={{ fontSize: 12, color: 'var(--text3)', marginTop: 10 }}>Positions include all cards, even when search is filtering the board. Drag-and-drop is still available.</p>
                         </div>
@@ -11898,10 +12653,9 @@
                         flexWrap: 'wrap', rowGap: 5, flexShrink: 0
                     }}>
                         {mode === 'ocr' && (
-                            <select value={lang} onChange={e => setLang(e.target.value)}
-                                className="fselect" style={{ width: 'auto', padding: '4px 8px', fontSize: 12 }}>
-                                {OCR_LANGS.map(l => <option key={l.code} value={l.code}>{l.label}</option>)}
-                            </select>
+                            <PillSelect ariaLabel="OCR language" value={lang}
+                                options={OCR_LANGS.map(l => ({ value: l.code, label: l.label }))}
+                                onChange={setLang} />
                         )}
 
                         <button className="btn primary" style={{ padding: '5px 16px', fontSize: 12 }}
@@ -12030,21 +12784,15 @@
                                         )}
                                     </div>
                                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8, alignItems: 'center' }}>
-                                        <select className="fselect" aria-label="Camera direction" value={cameraFacing}
-                                            style={{ flex: '1 1 120px', width: 'auto' }} onChange={event => {
-                                                setCameraReady(false); setCameraDevice(''); setCameraFacing(event.target.value);
-                                            }}>
-                                            <option value="environment">Back camera</option>
-                                            <option value="user">Front camera</option>
-                                        </select>
-                                        {cameraDevices.length > 0 && <select className="fselect" aria-label="Camera device" value={cameraDevice}
-                                            style={{ flex: '1 1 160px', width: 'auto' }} onChange={event => {
-                                                setCameraReady(false); setCameraDevice(event.target.value);
-                                            }}>
-                                            <option value="">Automatic camera</option>
-                                            {cameraDevices.map((device, index) => <option key={device.deviceId} value={device.deviceId}>
-                                                {device.label || 'Camera ' + (index + 1)}</option>)}
-                                        </select>}
+                                        <PillSelect ariaLabel="Camera direction" value={cameraFacing}
+                                            style={{ flex: '1 1 120px' }}
+                                            options={[{ value: 'environment', label: 'Back camera' }, { value: 'user', label: 'Front camera' }]}
+                                            onChange={v => { setCameraReady(false); setCameraDevice(''); setCameraFacing(v); }} />
+                                        {cameraDevices.length > 0 && <PillSelect ariaLabel="Camera device" value={cameraDevice}
+                                            style={{ flex: '1 1 160px' }}
+                                            options={[{ value: '', label: 'Automatic camera' },
+                                                ...cameraDevices.map((device, index) => ({ value: device.deviceId, label: device.label || 'Camera ' + (index + 1) }))]}
+                                            onChange={v => { setCameraReady(false); setCameraDevice(v); }} />}
                                         {mode === 'ocr' ? (
                                             <button className="btn primary" disabled={!cameraReady || busy} onClick={captureAndScan}>
                                                 <Icon name="ScanLine" />Capture &amp; scan</button>
@@ -13088,6 +13836,7 @@
             { id: 'encoding', key: '7', label: 'Encoding & Security', icon: 'ShieldCheck', body: 'Encode and decode Base64, URL and HTML, inspect a JWT header, payload and expiry, generate MD5, SHA-1 and SHA-256 hashes, create UUIDs, ULIDs, passwords and secrets, and convert Unix timestamps to readable dates in any time zone. Every operation runs locally and nothing is uploaded.' },
             { id: 'fakedata', key: '.', label: 'Fake Test Data Generator', icon: 'Dices', body: 'Generate realistic fake names, emails, phone numbers, street addresses, cities, companies and job titles in bulk, plus Luhn-valid test credit card numbers with type, expiry and CVV. Choose a US, UK or Indian locale, card brand, fields, row count up to 10,000 and an optional seed that makes the dataset reproducible, then preview the rows in a table or as JSON/CSV and copy or download the full set. In Custom schema mode you can instead paste a JSON Schema or sample JSON and generate rows in exactly that structure — nested objects and arrays, enums, formats, numeric bounds, string patterns and $refs — with JSON export preserving the shape and CSV flattening nested fields. Everything is generated locally and the card numbers are test numbers, never real cards.' },
             { id: 'devtoolkit', key: ',', label: 'Developer Toolkit', icon: 'Wrench', body: 'Twelve local developer utilities in one panel: JSON to TypeScript/Python/Go/Java/C#/Kotlin/SQL code generation, CSV/JSON/Markdown/SQL/TOML conversion, JSON Schema validation and Markdown documentation, cron parsing with next-run previews, JWT building plus HMAC and TOTP codes, JSONPath queries, file hashing, .env parsing with secret redaction, a WebSocket tester, a downloadable mock API generator, a HAR viewer, and CIDR/semver/number-base utilities. Everything runs locally; nothing is uploaded.' },
+            { id: 'poker', key: ']', label: 'Scrum Poker', icon: 'Layers', body: 'Estimate story points together in a live room: create a room, share its link or QR code, and pick Fibonacci cards in secret. Votes stay hidden until the host reveals them, then delete the estimates and vote again on the next story. Rooms are relayed live and disappear when the room empties; a solo practice board works offline on this device.' },
             { id: 'team', key: ';', label: 'Team Activity & Retrospective', icon: 'Users', body: 'One calm place for shared work: live activity (who moved, completed or commented on cards), an inbox for @mentions in card comments, a free Retrospective board (Went well / To improve / Action items with votes and one-click send to the board), meeting notes that create a Scratch tab, and a small overview of who is online now. Works with Device Sync and Collaborate; everything stays peer-to-peer on your devices.' },
             { id: 'case', key: '6', label: 'Case & String Utilities', icon: 'CaseSensitive', body: 'Convert case, slugify, clean whitespace, remove duplicate lines, sort lines and chain operations in a pipeline. Live statistics cover words, lines, sentences, reading time and frequent words; input and the selected tool are remembered on this device.' },
             { id: 'calendar', key: 'c', label: 'Calendar & Time Machine', icon: 'CalendarDays', body: 'Schedule events and reminders in Events. Switch to Time Machine to browse automatic board snapshots and manage history backups. Events and history stay on this device.' },
@@ -13110,7 +13859,7 @@
 
         const FEATURE_CATEGORIES = [
             { label: 'Project Management', icon: 'Columns3', ids: ['card', 'column', 'search'] },
-            { label: 'Developer', icon: 'Code2', ids: ['diff', 'base64', 'ocr', 'diagrams', 'files', 'json', 'xml', 'yaml', 'regex', 'case', 'sql', 'api', 'encoding', 'fakedata', 'devtoolkit'] },
+            { label: 'Developer', icon: 'Code2', ids: ['diff', 'base64', 'ocr', 'diagrams', 'files', 'json', 'xml', 'yaml', 'regex', 'case', 'sql', 'api', 'encoding', 'fakedata', 'devtoolkit', 'poker'] },
             { label: 'Team', icon: 'Users', ids: ['collaborate', 'team', 'drawing', 'ai', 'calendar', 'sync'] },
             { label: 'Design', icon: 'Image', ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem'] },
             { label: 'Tool', icon: 'Wrench', ids: ['scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts'] },
@@ -13875,10 +14624,9 @@
                             <button className="ibtn" onClick={onClose} aria-label="Review conflicts later" title="Review later"><Icon name="X" /></button>
                         </div>
                         <div className="modal-body">
-                            <select className="fselect" aria-label="Conflict to review" value={conflict.key}
-                                onChange={event => setSelectedKey(event.target.value)}>
-                                {conflicts.map(item => <option key={item.key} value={item.key}>{item.title} / {item.field}</option>)}
-                            </select>
+                            <PillSelect ariaLabel="Conflict to review" value={conflict.key} style={{ width: '100%' }}
+                                options={conflicts.map(item => ({ value: item.key, label: item.title + ' / ' + item.field }))}
+                                onChange={setSelectedKey} />
                             <div style={{ margin: '14px 0 8px', fontSize: 14, fontWeight: 600 }}>{conflict.title} / {fieldLabel}</div>
                             <div style={{ display: 'grid', gridTemplateColumns: mobile ? '1fr' : 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
                                 {conflict.values.map((value, index) => (
@@ -13894,10 +14642,9 @@
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '14px 0 8px' }}>
                                 <span style={{ fontSize: 12 }}>Compare Alternative 1 with</span>
-                                <select className="fselect" style={{ width: 'auto' }} aria-label="Compare alternative" value={Math.min(compareIndex, conflict.values.length - 1)}
-                                    onChange={event => setCompareIndex(Number(event.target.value))}>
-                                    {conflict.values.slice(1).map((value, index) => <option key={index + 1} value={index + 1}>Alternative {index + 2}</option>)}
-                                </select>
+                                <PillSelect ariaLabel="Compare alternative" value={Math.min(compareIndex, conflict.values.length - 1)}
+                                    options={conflict.values.slice(1).map((value, index) => ({ value: index + 1, label: 'Alternative ' + (index + 2) }))}
+                                    onChange={v => setCompareIndex(Number(v))} />
                             </div>
                             <div className="diff-scroll" style={{ maxHeight: 240, overflow: 'auto', border: '1px solid var(--border)' }}>
                                 {rows.map((row, index) => (
@@ -14453,13 +15200,12 @@
             return (
                 <FloatingPanel title="Diagrams" onClose={onClose} initW={900} initH={580} storageKey="kroki" panelRef={panelRef}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', background: 'var(--bg4)', borderBottom: '1px solid var(--border)', flexWrap: 'wrap', flexShrink: 0 }}>
-                        <select value={type} onChange={e => { setType(e.target.value); }} className="fselect" style={{ width: 'auto', height: 36, padding: '0 8px', fontSize: 12, lineHeight: '36px' }}>
-                            {KROKI_TYPES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
-                        </select>
-                        <select value={outputFmt} onChange={e => setOutputFmt(e.target.value)} className="fselect" style={{ width: 70, height: 36, padding: '0 8px', fontSize: 12, lineHeight: '36px' }}>
-                            <option value="svg">SVG</option>
-                            <option value="png">PNG</option>
-                        </select>
+                        <PillSelect ariaLabel="Diagram type" value={type}
+                            options={KROKI_TYPES.map(t => ({ value: t.id, label: t.label }))}
+                            onChange={setType} />
+                        <PillSelect ariaLabel="Diagram output format" value={outputFmt}
+                            options={[{ value: 'svg', label: 'SVG' }, { value: 'png', label: 'PNG' }]}
+                            onChange={setOutputFmt} />
                         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 36, fontSize: 12, color: 'var(--text2)', cursor: 'pointer', userSelect: 'none', lineHeight: 1 }}>
                             <input type="checkbox" checked={autoRender} onChange={e => setAutoRender(e.target.checked)} style={{ accentColor: 'var(--blue)', width: 16, height: 16, margin: 0, flexShrink: 0 }} />
                             Auto
@@ -14775,10 +15521,9 @@
                         background: 'var(--bg4)', borderBottom: '1px solid var(--border)',
                         flexWrap: 'wrap', rowGap: 5, flexShrink: 0
                     }}>
-                        <select value={dpmm} onChange={e => setDpmm(e.target.value)}
-                            className="fselect" aria-label="Label resolution" style={{ width: 130, padding: '3px 7px', fontSize: 11 }}>
-                            {DPMM_OPTS.map(option => <option key={option.v} value={option.v}>{option.l}</option>)}
-                        </select>
+                        <PillSelect ariaLabel="Label resolution" value={dpmm} style={{ width: 130 }}
+                            options={DPMM_OPTS.map(option => ({ value: option.v, label: option.l }))}
+                            onChange={setDpmm} />
                         <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
                             <input type="number" value={width} min="1" max="15" step="0.5"
                                 onChange={e => setWidth(e.target.value)} title="Width (inches)"
@@ -16823,12 +17568,9 @@
                                             onChange={e => setMemberRows(prev => prev.map((r, i) => i === index ? { ...r, name: e.target.value } : r))} />
                                         <input style={{ ...inputStyle, flex: '1 1 160px' }} type="email" value={row.email} placeholder="email@company.com"
                                             onChange={e => setMemberRows(prev => prev.map((r, i) => i === index ? { ...r, email: e.target.value } : r))} />
-                                        <select className="fselect" style={{ width: 120 }} value={row.role}
-                                            onChange={e => setMemberRows(prev => prev.map((r, i) => i === index ? { ...r, role: e.target.value } : r))}>
-                                            <option value="member">Member</option>
-                                            <option value="owner">Owner</option>
-                                            <option value="admin">Admin</option>
-                                        </select>
+                                        <PillSelect ariaLabel="Member role" value={row.role}
+                                            options={[{ value: 'member', label: 'Member' }, { value: 'owner', label: 'Owner' }, { value: 'admin', label: 'Admin' }]}
+                                            onChange={v => setMemberRows(prev => prev.map((r, i) => i === index ? { ...r, role: v } : r))} />
                                         <button className="btn" style={{ padding: '4px 9px', fontSize: 11 }} aria-label="Remove member row"
                                             disabled={memberRows.length <= 1}
                                             onClick={() => setMemberRows(prev => prev.filter((_, i) => i !== index))}>
@@ -16976,13 +17718,12 @@
                                                             ))}
                                                         </div>
                                                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                                                            <select className="fselect" style={{ flex: '1 1 180px' }}
-                                                                value={boardAddPick[board.id] || ''}
-                                                                onChange={e => setBoardAddPick(prev => ({ ...prev, [board.id]: e.target.value }))}>
-                                                                <option value="">Choose a team member…</option>
-                                                                {pickerMembers.filter(m => !(board.memberIds || []).includes(m.id))
-                                                                    .map(m => <option key={m.id} value={m.id}>{m.name} ({m.email})</option>)}
-                                                            </select>
+                                                            <PillSelect ariaLabel="Choose a team member" value={boardAddPick[board.id] || ''}
+                                                                style={{ flex: '1 1 180px' }}
+                                                                options={[{ value: '', label: 'Choose a team member…' },
+                                                                    ...pickerMembers.filter(m => !(board.memberIds || []).includes(m.id))
+                                                                        .map(m => ({ value: m.id, label: m.name + ' (' + m.email + ')' }))]}
+                                                                onChange={v => setBoardAddPick(prev => ({ ...prev, [board.id]: v }))} />
                                                             <button className="btn" style={{ padding: '4px 10px', fontSize: 11 }}
                                                                 disabled={busy || !boardAddPick[board.id]}
                                                                 onClick={() => boardAddPick[board.id] && addBoardMember(board, boardAddPick[board.id])}>
@@ -17090,11 +17831,10 @@
                                                 {member.id === (me && me.id) && <span style={{ fontSize: 10, color: 'var(--text3)' }}>(you)</span>}
                                                 {isOwner && member.id !== (me && me.id) && roleOptionsForManage.includes(member.role) && (
                                                     <span style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
-                                                        <select className="fselect" style={{ width: 115 }} value={member.role} disabled={busy}
-                                                            title="Change role" aria-label={'Role for ' + member.name}
-                                                            onChange={e => applyMemberRole(member, e.target.value)}>
-                                                            {roleOptionsForManage.map(r => <option key={r} value={r}>{roleLabel(r)}</option>)}
-                                                        </select>
+                                                        <PillSelect ariaLabel={'Role for ' + member.name} value={member.role} disabled={busy}
+                                                            style={{ width: 115 }}
+                                                            options={roleOptionsForManage.map(r => ({ value: r, label: roleLabel(r) }))}
+                                                            onChange={v => applyMemberRole(member, v)} />
                                                         {me && me.role === 'admin' && (
                                                             <button className="btn" style={{ padding: '3px 9px', fontSize: 11 }} disabled={busy}
                                                                 onClick={() => { setPwForId(pwForId === member.id ? null : member.id); setPwDraft(''); }}>
@@ -17131,10 +17871,9 @@
                                                         onChange={e => setNewMember(prev => ({ ...prev, name: e.target.value }))} />
                                                     <input style={{ ...inputStyle, flex: '1 1 170px' }} type="email" value={newMember.email} placeholder="email@company.com"
                                                         onChange={e => setNewMember(prev => ({ ...prev, email: e.target.value }))} />
-                                                    <select className="fselect" style={{ width: 120 }} value={newMember.role}
-                                                        onChange={e => setNewMember(prev => ({ ...prev, role: e.target.value }))}>
-                                                        {roleOptionsForManage.map(r => <option key={r} value={r}>{roleLabel(r)}</option>)}
-                                                    </select>
+                                                    <PillSelect ariaLabel="New member role" value={newMember.role}
+                                                        options={roleOptionsForManage.map(r => ({ value: r, label: roleLabel(r) }))}
+                                                        onChange={v => setNewMember(prev => ({ ...prev, role: v }))} />
                                                     <input style={{ ...inputStyle, flex: '1 1 160px' }} type="text" value={newMember.password}
                                                         placeholder="Temp password (blank = auto-generate)"
                                                         onChange={e => setNewMember(prev => ({ ...prev, password: e.target.value }))} />
@@ -17814,17 +18553,15 @@
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 14 }}>
                                 <div>
                                     <label className="flabel"><Icon name="Bell" size="1em" /> Notify</label>
-                                    <select className="fselect" value={notifyBefore}
-                                        onChange={e => setNotifyBefore(e.target.value)}>
-                                        {NOTIFY_OPTS.map(o => <option key={o.v} value={o.v}>{o.l}</option>)}
-                                    </select>
+                                    <PillSelect ariaLabel="Notify before" value={notifyBefore} style={{ width: '100%' }}
+                                        options={NOTIFY_OPTS.map(o => ({ value: o.v, label: o.l }))}
+                                        onChange={setNotifyBefore} />
                                 </div>
                                 <div>
                                     <label className="flabel"><Icon name="Repeat" /> Repeat</label>
-                                    <select className="fselect" value={repeat}
-                                        onChange={e => setRepeat(e.target.value)}>
-                                        {REPEAT_OPTS.map(o => <option key={o.v} value={o.v}>{o.l}</option>)}
-                                    </select>
+                                    <PillSelect ariaLabel="Repeat" value={repeat} style={{ width: '100%' }}
+                                        options={REPEAT_OPTS.map(o => ({ value: o.v, label: o.l }))}
+                                        onChange={setRepeat} />
                                 </div>
                             </div>
 
@@ -17838,14 +18575,13 @@
                                 </div>
                                 <div>
                                     <label className="flabel">Category</label>
-                                    <select className="fselect" value={category} aria-label="Event category"
-                                        onChange={e => {
-                                            setCategory(e.target.value);
-                                            const cat = CAL_CATEGORIES.find(c => c.name === e.target.value);
+                                    <PillSelect ariaLabel="Event category" value={category} style={{ width: '100%' }}
+                                        options={CAL_CATEGORIES.map(c => ({ value: c.name, label: c.name }))}
+                                        onChange={v => {
+                                            setCategory(v);
+                                            const cat = CAL_CATEGORIES.find(c => c.name === v);
                                             if (cat) setColor(cat.color);
-                                        }}>
-                                        {CAL_CATEGORIES.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
-                                    </select>
+                                        }} />
                                 </div>
                             </div>
 
@@ -19454,11 +20190,10 @@
                                 </button>
                                 {holidaysOpen && (
                                 <div style={{ marginTop: 10 }}>
-                                <select className="finput" value={holidayCountry} aria-label="Holiday country"
+                                <PillSelect ariaLabel="Holiday country" value={holidayCountry}
                                     style={{ width: '100%', marginBottom: 8 }}
-                                    onChange={e => { setHolidayCountry(e.target.value); setShowAllHolidays(false); }}>
-                                    {holidayCountries.map(c => <option key={c.code} value={c.code}>{c.name} ({c.code})</option>)}
-                                </select>
+                                    options={holidayCountries.map(c => ({ value: c.code, label: c.name + ' (' + c.code + ')' }))}
+                                    onChange={v => { setHolidayCountry(v); setShowAllHolidays(false); }} />
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
                                     <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 600, color: 'var(--text2)', cursor: 'pointer' }}>
                                         <input type="checkbox" checked={showHolidaysOnCal} onChange={e => setShowHolidaysOnCal(e.target.checked)} aria-label="Show holidays on calendar" />
@@ -22634,6 +23369,7 @@
             const [showEncoding, setShowEncoding] = useState(false);
             const [showFakeData, setShowFakeData] = useState(false);
             const [showDevToolkit, setShowDevToolkit] = useState(false);
+            const [showPoker, setShowPoker] = useState(() => { try { return !!new URLSearchParams(location.search).get('poker'); } catch { return false; } });
             const [showTeamPanelState, setShowTeamPanelState] = useState(false);
             const [showCase, setShowCase] = useState(false);
             const [showColor, setShowColor] = useState(false);
@@ -23622,6 +24358,23 @@
             });
             const [search, setSearch] = useState('');
             const [searchOpen, setSearchOpen] = useState(false);
+            const [boardTab, setBoardTab] = useState(() => {
+                try { return localStorage.getItem('daily_board_tab') === 'backlog' ? 'backlog' : 'board'; } catch (e) { return 'board'; }
+            });
+            useEffect(() => {
+                try { localStorage.setItem('daily_board_tab', boardTab); } catch (e) { }
+            }, [boardTab]);
+            const [backlogGroups, setBacklogGroups] = useState(() => {
+                try {
+                    const v = JSON.parse(localStorage.getItem('daily_backlog_groups_v1') || 'null');
+                    return Array.isArray(v) && v.length ? v : ['Next Sprint', 'Backlog'];
+                } catch (e) { return ['Next Sprint', 'Backlog']; }
+            });
+            useEffect(() => {
+                try { localStorage.setItem('daily_backlog_groups_v1', JSON.stringify(backlogGroups)); } catch (e) { }
+            }, [backlogGroups]);
+            const [backlogPreset, setBacklogPreset] = useState(null);
+
             const [showHidden, setShowHidden] = useState(false);
             const searchRef = useRef();
             const [pwaPrompt, setPwaPrompt] = useState(null);
@@ -23868,7 +24621,7 @@
                     if (e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
                     if (quickMove || openCard || addCardCol || showAddCol || showShortcuts || showEditor || showDraw
                         || showAi || showKroki || showBase64 || showPdf || showImage || showFileSharing || showJson || showCalendar
-                        || showOcr || showDiff || showXml || showYaml || showRegex || showSql || showApi || showCase || showEncoding || showFakeData || showDevToolkit || showTeamPanelState || showCommandPalette || showColor || showTypography || showLayout || showEffects || showAssets || showDesignSystem || showHrSurvey || showHrPoll
+                        || showOcr || showDiff || showXml || showYaml || showRegex || showSql || showApi || showCase || showEncoding || showFakeData || showDevToolkit || showPoker || showTeamPanelState || showCommandPalette || showColor || showTypography || showLayout || showEffects || showAssets || showDesignSystem || showHrSurvey || showHrPoll
                         || showSyncModal || (activeRoom && conflicts.length && showConflicts) || openFeatureCategory || mobileFeatureMenuOpen) return;
                     const feature = APP_FEATURES.find(item => item.key === e.key.toLowerCase());
                     if (!feature) return;
@@ -23907,6 +24660,7 @@
                 setShowEncoding(false);
                 setShowFakeData(false);
                 setShowDevToolkit(false);
+                setShowPoker(false);
                 setShowTeamPanelState(false);
                 setShowCommandPalette(false);
                 setShowColor(false);
@@ -24003,6 +24757,7 @@
                     encoding: () => setShowEncoding(true),
                     fakedata: () => setShowFakeData(true),
                     devtoolkit: () => setShowDevToolkit(true),
+                    poker: () => setShowPoker(true),
                     team: () => setShowTeamPanelState(true),
                     case: () => setShowCase(true),
                     calendar: () => { setCalendarInitialTab('events'); setShowCalendar(true); },
@@ -24276,6 +25031,10 @@
                 return true;
             }
             function guardCanComment() { return true; }
+
+            function onSetWipLimit(id, limit) {
+                setCols(c => c.map(x => x.id === id ? { ...x, wipLimit: limit || undefined } : x));
+            }
 
             function onRenameCol(id, label) {
                 if (label.trim()) setCols(c => c.map(x => x.id === id ? {
@@ -24639,6 +25398,76 @@
 
             function rememberLastCard(card, colId) {
                 try { localStorage.setItem('daily_home_last_card', JSON.stringify({ id: card.id, colId, task: card.task, time: Date.now() })); } catch (e) { }
+            }
+
+            function moveBacklogCardToBoard(cardId, toColId) {
+                if (!guardCanEdit()) return;
+                setCards(prev => {
+                    const src = prev.BACKLOG || [];
+                    const card = src.find(c => c.id === cardId);
+                    if (!card) return prev;
+                    const updated = { ...card };
+                    delete updated.backlogGroup;
+                    const label = (cols.find(c => c.id === toColId)?.label || '').toLowerCase();
+                    if ((toColId === 'DONE' || label === 'done') && !updated.doneAt) updated.doneAt = new Date().toISOString();
+                    return { ...prev, BACKLOG: src.filter(c => c.id !== cardId), [toColId]: [...(prev[toColId] || []), updated] };
+                });
+                captureSyncChanges();
+            }
+
+            function setBacklogGroup(cardId, group) {
+                setCards(prev => ({ ...prev, BACKLOG: (prev.BACKLOG || []).map(c => c.id === cardId ? { ...c, backlogGroup: group } : c) }));
+                captureSyncChanges();
+            }
+
+            function deleteBacklogCard(cardId) {
+                if (!guardCanEdit()) return;
+                setCards(prev => ({ ...prev, BACKLOG: (prev.BACKLOG || []).filter(c => c.id !== cardId) }));
+                captureSyncChanges();
+            }
+
+            function addBacklogGroup(name) {
+                const clean = String(name || '').trim().slice(0, 40);
+                if (!clean || backlogGroups.includes(clean)) return;
+                setBacklogGroups(prev => [...prev, clean]);
+            }
+
+            function setCardPoints(cardId, points) {
+                setCards(prev => {
+                    const out = { ...prev };
+                    Object.keys(out).forEach(colId => {
+                        out[colId] = (out[colId] || []).map(c => c.id === cardId ? { ...c, points: points || undefined } : c);
+                    });
+                    return out;
+                });
+                captureSyncChanges();
+            }
+
+            function assignCard(cardId, assigneeId) {
+                setCards(prev => {
+                    const out = { ...prev };
+                    Object.keys(out).forEach(colId => {
+                        out[colId] = (out[colId] || []).map(c => c.id === cardId ? { ...c, assigneeId: assigneeId || null } : c);
+                    });
+                    return out;
+                });
+                captureSyncChanges();
+            }
+
+            function completeSprintGroup(name) {
+                setCards(prev => ({
+                    ...prev,
+                    BACKLOG: (prev.BACKLOG || []).map(c => c.backlogGroup === name ? { ...c, backlogGroup: 'Backlog' } : c)
+                }));
+                captureSyncChanges();
+                addToast('Sprint completed — unfinished tickets moved to Backlog.');
+            }
+
+            function deleteBacklogGroup(name) {
+                if (backlogGroups.length <= 1) return;
+                setBacklogGroups(prev => prev.filter(g => g !== name));
+                setCards(prev => ({ ...prev, BACKLOG: (prev.BACKLOG || []).map(c => c.backlogGroup === name ? { ...c, backlogGroup: 'Backlog' } : c) }));
+                captureSyncChanges();
             }
 
             function onAddCard(col, card) {
@@ -25029,6 +25858,12 @@
                             .toLowerCase().includes(q)));
                     }); return out;
             }, [cards, q]);
+            const allCardsById = useMemo(() => {
+                const map = {};
+                Object.values(cards).flat().forEach(card => { if (card && card.id) map[card.id] = card; });
+                return map;
+            }, [cards]);
+
             const visibleCols = cols.filter(c => !c.hidden);
             const totalAll = visibleCols.reduce((a, c) => a + (cards[c.id] || []).filter(x => !x.hidden).length, 0);
             const totalBlockers = visibleCols.reduce((a, c) => a + (cards[c.id] || []).filter(x => !x.hidden && parseBlocker(x.content))
@@ -25051,7 +25886,7 @@
                 color: showColor, typo: showTypography, layout: showLayout,
                 effects: showEffects, assets: showAssets, designsystem: showDesignSystem, files: showFileSharing,
                 diagrams: showKroki, json: showJson, xml: showXml, yaml: showYaml,
-                regex: showRegex, sql: showSql, api: showApi, encoding: showEncoding, fakedata: showFakeData, devtoolkit: showDevToolkit, team: showTeamPanelState,
+                regex: showRegex, sql: showSql, api: showApi, encoding: showEncoding, fakedata: showFakeData, devtoolkit: showDevToolkit, poker: showPoker, team: showTeamPanelState,
                 case: showCase, calendar: showCalendar, 'hr-survey': showHrSurvey, 'hr-poll': showHrPoll,
             };
             const featureViewSetters = {
@@ -25060,7 +25895,7 @@
                 color: setShowColor, typo: setShowTypography, layout: setShowLayout,
                 effects: setShowEffects, assets: setShowAssets, designsystem: setShowDesignSystem, files: setShowFileSharing,
                 diagrams: setShowKroki, json: setShowJson, xml: setShowXml, yaml: setShowYaml,
-                regex: setShowRegex, sql: setShowSql, api: setShowApi, encoding: setShowEncoding, fakedata: setShowFakeData, devtoolkit: setShowDevToolkit, team: setShowTeamPanelState,
+                regex: setShowRegex, sql: setShowSql, api: setShowApi, encoding: setShowEncoding, fakedata: setShowFakeData, devtoolkit: setShowDevToolkit, poker: setShowPoker, team: setShowTeamPanelState,
                 case: setShowCase, calendar: setShowCalendar, 'hr-survey': setShowHrSurvey, 'hr-poll': setShowHrPoll,
             };
             const activeFeatureView = Object.keys(featureViewFlags).find(id => featureViewFlags[id]) || null;
@@ -25435,6 +26270,23 @@
                         />
                     )}
                     <div className={'feature-view-host' + (activeView === 'board' ? '' : ' is-hidden')}>
+                    <div style={{ display: 'flex', gap: 6, padding: '10px 14px 0' }}>
+                        {[['board', 'Board', 'Columns3'], ['backlog', 'Backlog', 'Layers']].map(([id, label, icon]) => (
+                            <button key={id} type="button" onClick={() => setBoardTab(id)} aria-pressed={boardTab === id}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'transparent', border: 'none', outline: 'none', color: boardTab === id ? 'var(--blue)' : 'var(--text2)', fontSize: 13, fontWeight: 600, cursor: 'pointer', padding: '5px 8px', borderBottom: '2px solid ' + (boardTab === id ? 'var(--blue)' : 'transparent') }}>
+                                <Icon name={icon} size="1em" /> {label}
+                            </button>
+                        ))}
+                    </div>
+                    {boardTab === 'backlog' ? (
+                        <div className="board-wrap"><BacklogView cols={visibleCols} items={filteredCards.BACKLOG || []} groups={backlogGroups}
+                            byId={allCardsById} assigneesById={orgBoard ? Object.fromEntries((orgBoard.members || []).map(m => [m.id, m])) : {}} now={now}
+                            onOpenCard={(card, colId) => { rememberLastCard(card, colId); setFollowHost(false); setOpenCard(card); setOpenCardCol(colId); }}
+                            onAddTicket={group => { setBacklogPreset(group); setAddCardCol('BACKLOG'); }}
+                            onMoveToBoard={moveBacklogCardToBoard} onDeleteCard={deleteBacklogCard} onDropOnGroup={setBacklogGroup}
+                            onAddGroup={addBacklogGroup} onDeleteGroup={deleteBacklogGroup}
+                            onSetPoints={setCardPoints} onCompleteSprint={completeSprintGroup} /></div>
+                    ) : (<>
                     <div className="board-wrap">
                         <div className="board" ref={boardRef} data-tour="board"
                             inert={deviceSync && ['preparing', 'applying'].includes(commitStatus?.phase) ? '' : undefined} onDragEnd={() => {
@@ -25448,6 +26300,10 @@
                                 <Column key={col.id} colData={col} cards={filteredCards[col.id] || []} allCols={visibleCols}
                                     now={now} timers={timers} viewersByCard={viewersByCard}
                                     assigneesById={orgBoard ? Object.fromEntries((orgBoard.members || []).map(m => [m.id, m])) : {}}
+                                    onAssignCard={assignCard}
+                                    allCardsById={allCardsById}
+                                    totalCount={(cards[col.id] || []).filter(x => !x.hidden).length}
+                                    onSetWipLimit={onSetWipLimit}
                                     collapsed={collapsedCols.includes(col.id)} onToggleCollapse={toggleColumnCollapse}
                                     dragCardId={dragCardId} isColDragging={dragColId === col.id} isColDropTarget={
                                         colDropTarget === col.id}
@@ -25463,7 +26319,7 @@
                                         setOpenCard(card);
                                         setOpenCardCol(col.id);
                                     }}
-                                    onAddCard={setAddCardCol} onDeleteCol={onDeleteCol} onToggleLock={onToggleLock}
+                                    onAddCard={colId => { setBacklogPreset(null); setAddCardCol(colId); }} onDeleteCol={onDeleteCol} onToggleLock={onToggleLock}
                                     onRenameCol={onRenameCol}
                                     onClearCards={onClearCards}
                                     onQuickMoveCard={id => setQuickMove({ type: 'card', id })}
@@ -25479,6 +26335,7 @@
                         {collaborative && peerStatus === 'connected' && <CollaborationCursors boardRef={boardRef}
                             cursors={remoteCursors} participants={participants} sessionId={SESSION_ID.current} />}
                     </div>
+                    </>)}
                     </div>
                     {(showDraw || mountedViews.has('drawing')) && <div className={'feature-view-host' + (activeFeatureView === 'drawing' ? '' : ' is-hidden')}><DrawPanel onClose={() => unmountFeatureView('drawing', setShowDraw)} light={light} addToast={addToast} /></div>}
                     {(showEditor || mountedViews.has('scratch')) && <div className={'feature-view-host' + (activeFeatureView === 'scratch' ? '' : ' is-hidden')}><ScratchPad content={scratch} onChange={setScratch} tabs={scratchTabs} onTabsChange={setScratchTabs} activeTab={activeScratchTab} onActiveTabChange={setActiveScratchTab} addToast={addToast} cols={cols} cards={cards} participants={participants} displayName={displayName} onOpenIssueCard={(card) => { rememberLastCard(card, card.colId || (Object.keys(cards).find(k => (cards[k] || []).some(x => x.id === card.id)) || '')); setBaseView('board'); setOpenCard(card); setOpenCardCol(Object.keys(cards).find(k => (cards[k] || []).some(x => x.id === card.id)) || ''); }} onClose={() => unmountFeatureView('scratch', setShowEditor)} /></div>}
@@ -25509,6 +26366,7 @@
                     {(showEncoding || mountedViews.has('encoding')) && <div className={'feature-view-host' + (activeFeatureView === 'encoding' ? '' : ' is-hidden')}><window.DailyDeveloperTools.EncodingSecurity Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('encoding', setShowEncoding)} /></div>}
                     {(showFakeData || mountedViews.has('fakedata')) && <div className={'feature-view-host' + (activeFeatureView === 'fakedata' ? '' : ' is-hidden')}><window.DailyDeveloperTools.FakeTestDataGenerator Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('fakedata', setShowFakeData)} /></div>}
                     {(showDevToolkit || mountedViews.has('devtoolkit')) && <div className={'feature-view-host' + (activeFeatureView === 'devtoolkit' ? '' : ' is-hidden')}><window.DailyDeveloperTools.DeveloperToolkit Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('devtoolkit', setShowDevToolkit)} /></div>}
+                    {(showPoker || mountedViews.has('poker')) && <div className={'feature-view-host' + (activeFeatureView === 'poker' ? '' : ' is-hidden')}><window.DailyDeveloperTools.ScrumPoker Panel={FloatingPanel} Icon={Icon} serverUrl={serverUrl} onClose={() => unmountFeatureView('poker', setShowPoker)} /></div>}
                     {(showTeamPanelState || mountedViews.has('team')) && <div className={'feature-view-host' + (activeFeatureView === 'team' ? '' : ' is-hidden')}><TeamPanel Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('team', setShowTeamPanelState)} participants={participants} displayName={displayName} myPeerId={myPeerId} activity={teamActivity} inbox={teamInbox} addToast={addToast} onOpenCardById={(cardId) => { const colKey = Object.keys(cards).find(k => (cards[k] || []).some(x => x.id === cardId)); const found = colKey ? cards[colKey].find(x => x.id === cardId) : null; if (found) { setBaseView('board'); setOpenCard(found); setOpenCardCol(colKey); } }} /></div>}
                     {(showCase || mountedViews.has('case')) && <div className={'feature-view-host' + (activeFeatureView === 'case' ? '' : ' is-hidden')}><window.DailyCaseStringUtilities.CaseStringUtilities Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('case', setShowCase)} /></div>}
                     {(showCalendar || mountedViews.has('calendar')) && <div className={'feature-view-host' + (activeFeatureView === 'calendar' ? '' : ' is-hidden')}><CalendarPanel key={calendarInitialTab} onClose={() => unmountFeatureView('calendar', setShowCalendar)} addToast={addToast} initialTab={calendarInitialTab} participants={participants} displayName={displayName} myPeerId={myPeerId} boardCards={cards} boardCols={cols} timers={timers} onMoveBoardCard={(cardId, fromCol, toCol) => onMoveCard(cardId, fromCol, toCol)} onOpenBoardCard={(cardId) => { const colId = Object.keys(cards).find(k => (cards[k] || []).some(x => x.id === cardId)); const found = colId ? (cards[colId] || []).find(x => x.id === cardId) : null; if (found) { rememberLastCard(found, colId); setBaseView('board'); setOpenCard(found); setOpenCardCol(colId); } }} /></div>}
@@ -25535,12 +26393,13 @@
                         }} onSave={onSaveCard} onDelete={onDeleteCard} onMove={onMoveCard}
                         participants={participants} displayName={displayName}
                         assignableMembers={orgBoard ? orgAssignableMembers(orgBoard.members) : []}
+                        allCards={Object.values(allCardsById)}
                         onCommentActivity={(card, comment) => pushTeamActivity(displayName + ' commented on “' + card.task + '”', comment.text.slice(0, 80), card.id, SESSION_ID.current, displayName)}
                         onMention={(person, card, comment) => pushTeamMention('@' + person.name + ' mentioned on “' + card.task + '”', comment.text.slice(0, 90), card.id, comment.id, comment.authorId || 'me', comment.author)}
                         onDuplicate={onDuplicateCard}
                         onLiveChange={collaborative ? onLiveCardChange : undefined} /></CardErrorBoundary>)}
-                    {addCardCol && <AddCardModal defaultCol={addCardCol} cols={cols} onClose={() => setAddCardCol(
-                        null)} onAdd={onAddCard} />}
+                    {addCardCol && <AddCardModal defaultCol={addCardCol} cols={cols} backlogGroup={backlogPreset} onClose={() => { setAddCardCol(
+                        null); setBacklogPreset(null); }} onAdd={onAddCard} />}
                     {showAddCol && <AddColModal onClose={() => setShowAddCol(false)} onAdd={onAddCol} />}
                     {quickMove && <QuickMoveModal key={quickMove.type + quickMove.id} target={quickMove} cols={visibleCols} cards={cards}
                         onClose={() => setQuickMove(null)} onMove={onQuickMove} />}

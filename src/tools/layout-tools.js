@@ -21,6 +21,16 @@
         return window.React.createElement.apply(window.React, arguments);
     };
 
+    var PillSelect = window.PillSelect || function (props) {
+        return h('select', {
+            className: 'fselect', value: props.value, disabled: props.disabled,
+            'aria-label': props.ariaLabel, style: props.style,
+            onChange: function (e) { props.onChange(e.target.value); }
+        }, (props.options || []).map(function (o) {
+            return h('option', { key: String(o.value), value: o.value, disabled: o.disabled }, o.label);
+        }));
+    };
+
     /* ══════════════════════════════════════════════════════════
        PURE LAYOUT HELPERS
        ══════════════════════════════════════════════════════════ */
@@ -378,13 +388,11 @@
     function SelectField(props) {
         return h('div', { className: 'lt-select-field' },
             h('label', { className: 'lt-label', htmlFor: props.id }, props.label),
-            h('select', {
-                id: props.id, className: 'fselect lt-select', value: props.value,
-                onChange: function (event) { props.onChange(event.target.value); },
-                'aria-label': props.label
-            }, props.options.map(function (option) {
-                return h('option', { key: option.value, value: option.value }, option.label);
-            }))
+            h(PillSelect, {
+                value: props.value, ariaLabel: props.label, style: { width: '100%' },
+                options: props.options,
+                onChange: function (value) { props.onChange(value); }
+            })
         );
     }
 

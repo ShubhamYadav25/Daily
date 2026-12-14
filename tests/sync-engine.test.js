@@ -66,7 +66,12 @@ test('CORS headers cover the feedback preflight, root page and fallback (cross-o
     assert.equal(root.status, 200);
     assert.equal(root.headers.get('access-control-allow-origin'), '*');
 
-    const wrongMethod = await fetch(origin + '/feedback', { method: 'GET', headers: crossOrigin });
+    const wakePing = await fetch(origin + '/feedback', { method: 'GET', headers: crossOrigin });
+    assert.equal(wakePing.status, 200);
+    assert.equal(wakePing.headers.get('access-control-allow-origin'), '*');
+    assert.deepEqual(await wakePing.json(), { ok: true, service: 'daily-feedback' });
+
+    const wrongMethod = await fetch(origin + '/feedback', { method: 'PUT', headers: crossOrigin });
     assert.equal(wrongMethod.status, 405);
     assert.equal(wrongMethod.headers.get('access-control-allow-origin'), '*');
 

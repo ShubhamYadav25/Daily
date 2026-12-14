@@ -32,6 +32,16 @@
         return window.React.createElement.apply(window.React, arguments);
     }
 
+    var PillSelect = window.PillSelect || function (props) {
+        return h('select', {
+            className: 'finput', value: props.value, disabled: props.disabled,
+            'aria-label': props.ariaLabel, style: props.style,
+            onChange: function (e) { props.onChange(e.target.value); }
+        }, (props.options || []).map(function (o) {
+            return h('option', { key: String(o.value), value: o.value, disabled: o.disabled }, o.label);
+        }));
+    };
+
     function nextId(prefix) {
         try { if (typeof window !== 'undefined' && window.uid) return window.uid(); } catch (e) { }
         return (prefix || 'id') + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -787,9 +797,9 @@
                                 } }, '+ Add option')) : null,
                         q.type === 'rating' ? h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 6 } },
                             h('label', { style: Object.assign({}, LABEL, { marginBottom: 0 }) }, 'Scale max ',
-                                h('select', { className: 'finput', value: String(q.scaleMax || 5), 'aria-label': 'Rating scale maximum', style: { width: 70, padding: '4px 6px' },
-                                    onChange: function (e) { patchQuestion(q.id, { scaleMax: parseInt(e.target.value, 10) }); } },
-                                    [3, 4, 5, 6, 7, 10].map(function (n) { return h('option', { key: n, value: String(n) }, String(n)); }))),
+                                h(PillSelect, { value: String(q.scaleMax || 5), ariaLabel: 'Rating scale maximum', style: { width: 70 },
+                                    options: [3, 4, 5, 6, 7, 10].map(function (n) { return { value: String(n), label: String(n) }; }),
+                                    onChange: function (v) { patchQuestion(q.id, { scaleMax: parseInt(v, 10) }); } })),
                             h('input', { className: 'finput', value: q.minLabel || '', 'aria-label': 'Lowest label', placeholder: 'Lowest (e.g. Very poor)', style: Object.assign({}, INPUT, { width: 170 }),
                                 onChange: function (e) { patchQuestion(q.id, { minLabel: e.target.value }); } }),
                             h('input', { className: 'finput', value: q.maxLabel || '', 'aria-label': 'Highest label', placeholder: 'Highest (e.g. Excellent)', style: Object.assign({}, INPUT, { width: 170 }),
@@ -830,10 +840,10 @@
                     h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'end' } },
                         h('div', { style: { flex: '1 1 200px' } },
                             h('label', { style: LABEL }, 'Template'),
-                            h('select', { className: 'finput', value: pendingTemplateId, 'aria-label': 'Template for new survey', style: INPUT,
-                                onChange: function (e) { setPendingTemplateId(e.target.value); var t = templateById(e.target.value); if (t && !newRunTitle) setNewRunTitle(t.name); } },
-                                h('option', { value: '' }, 'Choose a template…'),
-                                allTemplates.map(function (t) { return h('option', { key: t.id, value: t.id }, t.name); }))),
+                            h(PillSelect, { value: pendingTemplateId, ariaLabel: 'Template for new survey', style: { width: '100%' },
+                                options: [{ value: '', label: 'Choose a template…' },
+                                    ...allTemplates.map(function (t) { return { value: t.id, label: t.name }; })],
+                                onChange: function (v) { setPendingTemplateId(v); var t = templateById(v); if (t && !newRunTitle) setNewRunTitle(t.name); } })),
                         h('div', { style: { flex: '1 1 200px' } },
                             h('label', { style: LABEL }, 'Survey title'),
                             h('input', { className: 'finput', value: newRunTitle, 'aria-label': 'Survey run title', placeholder: pendingTpl ? pendingTpl.name : 'Survey title', style: INPUT, onChange: function (e) { setNewRunTitle(e.target.value); } })),
@@ -908,9 +918,9 @@
                 h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'end' } },
                     h('div', { style: { flex: '1 1 240px' } },
                         h('label', { style: LABEL }, 'Survey run'),
-                        h('select', { className: 'finput', value: run.id, 'aria-label': 'Select survey run for analysis', style: INPUT,
-                            onChange: function (e) { setSelectedRunId(e.target.value); } },
-                            runs.map(function (r) { return h('option', { key: r.id, value: r.id }, r.title + ' (' + (r.responses || []).length + ' responses)'); }))),
+                        h(PillSelect, { value: run.id, ariaLabel: 'Select survey run for analysis', style: { width: '100%' },
+                            options: runs.map(function (r) { return { value: r.id, label: r.title + ' (' + (r.responses || []).length + ' responses)' }; }),
+                            onChange: setSelectedRunId })),
                     h('button', { type: 'button', className: 'btn', style: { fontSize: 12, padding: '6px 13px' }, onClick: toggleClosed },
                         run.closed ? 'Reopen survey' : 'Close survey'),
                     h('button', { type: 'button', className: 'btn', style: { fontSize: 12, padding: '6px 13px' },

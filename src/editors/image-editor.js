@@ -1651,6 +1651,13 @@
 
     window.DailyImageEditor = function ImageEditor({ Panel, Icon, onClose }) {
         const { createElement: h, useState, useRef, useEffect } = React;
+        const PillSelect = window.PillSelect || function (props) {
+            return h('select', {
+                className: 'fselect', value: props.value, disabled: props.disabled,
+                'aria-label': props.ariaLabel, style: props.style,
+                onChange: event => props.onChange(event.target.value)
+            }, (props.options || []).map(option => h('option', { key: String(option.value), value: option.value, disabled: option.disabled }, option.label)));
+        };
         const [ready, setReady] = useState(false), [busy, setBusy] = useState('Loading editor...');
         const [error, setError] = useState(''), [note, setNote] = useState('');
         const [items, setItems] = useState([]), [active, setActive] = useState(null), [tab, setTab] = useState('geometry');
@@ -3764,9 +3771,10 @@
                 }));
         };
         const select = (label, key, choices, options = {}) => h('label', { className: 'image-field' }, label,
-            h('select', {
-                disabled, value: settings[key], onChange: event => {
-                    const value = event.target.value;
+            h(PillSelect, {
+                disabled, value: settings[key], ariaLabel: label,
+                options: choices.map(([value, text]) => ({ value, label: text })),
+                onChange: value => {
                     const applied = () => { if (options.after) autoApply(() => options.after(value)); };
                     const font = key === 'fontFamily'
                         ? [...window.DailyPdfTools.FONT_CHOICES, ...OPEN_FONTS, ...GOOGLE_FONTS, ...customFonts].find(item => item.family === value)
@@ -3776,8 +3784,7 @@
                     });
                     else { config(key, value); applied(); }
                 }
-            },
-                choices.map(([value, text]) => h('option', { key: value, value }, text))));
+            }));
         const row = (...children) => h('div', { className: 'image-row' }, ...children);
         const actions = (...children) => h('div', { className: 'image-actions' }, ...children);
         const preset = (width, height) => {
@@ -3921,8 +3928,8 @@
                 h('aside', { className: 'image-inspector', id: 'image-inspector', role: 'tabpanel', 'aria-labelledby': 'image-tab-' + tab, key: tab },
                     tab === 'geometry' && h(React.Fragment, null,
                         h('h4', null, 'Crop & aspect ratio'),
-                        h('label', { className: 'image-field' }, 'Crop ratio', h('select', { value: ratio, disabled, onChange: event => { setRatio(event.target.value); startCrop(event.target.value); } },
-                            [['free', 'Freeform'], ['1', 'Square 1:1'], [String(4 / 3), '4:3'], [String(3 / 4), '3:4'], [String(16 / 9), '16:9'], [String(9 / 16), '9:16'], ['custom', 'Custom width / height']].map(([value, label]) => h('option', { value, key: value }, label)))),
+                        h('label', { className: 'image-field' }, 'Crop ratio', h(PillSelect, { value: ratio, disabled, ariaLabel: 'Crop ratio', onChange: value => { setRatio(value); startCrop(value); },
+                            options: [['free', 'Freeform'], ['1', 'Square 1:1'], [String(4 / 3), '4:3'], [String(3 / 4), '3:4'], [String(16 / 9), '16:9'], [String(9 / 16), '9:16'], ['custom', 'Custom width / height']].map(([value, label]) => ({ value, label })) })),
                         !crop && button('Show crop box', () => startCrop()),
                         crop && h(React.Fragment, null, row(cropField('X (px)', 'x'), cropField('Y (px)', 'y')), row(cropField('Width (px)', 'width'), cropField('Height (px)', 'height')),
                             actions(button('Crop image', applyCrop), button('Cancel', () => setCrop(null)))),
@@ -4181,13 +4188,15 @@
                                 type: 'range', min: 1, max: 100, value: settings.layerOpacity,
                                 onChange: event => { config('layerOpacity', event.target.value); setLayerOpacity(selection, event.target.value); }
                             })),
-                            h('label', { className: 'image-field' }, 'Blend mode', h('select', {
-                                value: settings.blend, onChange: event => { config('blend', event.target.value); setLayerBlend(selection, event.target.value); }
-                            }, [['source-over', 'Normal'], ['multiply', 'Multiply'], ['screen', 'Screen'], ['overlay', 'Overlay'],
-                            ['darken', 'Darken'], ['lighten', 'Lighten'], ['color-dodge', 'Color dodge'], ['color-burn', 'Color burn'],
-                            ['hard-light', 'Hard light'], ['soft-light', 'Soft light'], ['difference', 'Difference'], ['exclusion', 'Exclusion'],
-                            ['hue', 'Hue'], ['saturation', 'Saturation'], ['color', 'Color'], ['luminosity', 'Luminosity']]
-                                .map(([id, label]) => h('option', { key: id, value: id }, label)))),
+                            h('label', { className: 'image-field' }, 'Blend mode', h(PillSelect, {
+                                value: settings.blend, ariaLabel: 'Blend mode',
+                                options: [['source-over', 'Normal'], ['multiply', 'Multiply'], ['screen', 'Screen'], ['overlay', 'Overlay'],
+                                ['darken', 'Darken'], ['lighten', 'Lighten'], ['color-dodge', 'Color dodge'], ['color-burn', 'Color burn'],
+                                ['hard-light', 'Hard light'], ['soft-light', 'Soft light'], ['difference', 'Difference'], ['exclusion', 'Exclusion'],
+                                ['hue', 'Hue'], ['saturation', 'Saturation'], ['color', 'Color'], ['luminosity', 'Luminosity']]
+                                    .map(([value, label]) => ({ value, label })),
+                                onChange: value => { config('blend', value); setLayerBlend(selection, value); }
+                            })),
                             actions(button('Group', groupSelection), button('Ungroup', ungroupSelection),
                                 button('Duplicate', () => duplicateSelection(20)), button('Delete', removeSelection))),
                         h('h4', null, 'Align & distribute'),

@@ -402,6 +402,102 @@ test('organization helpers convert relay urls and round-trip the stored session'
     assert.equal(context.orgShareUrl('https://daily-2.onrender.com', 'abc'), 'https://daily-2.onrender.com/?orgShare=abc');
 });
 
+test('card planning helpers: due state, subtasks, blockers, labels and board filters', () => {
+    const context = {};
+    vm.createContext(context);
+    const start = source.indexOf('const CARD_LABEL_PALETTE');
+    vm.runInContext(source.slice(start, source.indexOf('function CardModal({', start)), context);
+    const now = new Date(2026, 11, 13, 12).getTime();
+    const overdue = context.cardDueInfo({ dueDate: '2026-12-10' }, now);
+    assert.equal(overdue.overdue, true);
+    assert.equal(overdue.days, -3);
+    assert.equal(context.cardDueInfo({ dueDate: '2026-12-13' }, now).today, true);
+    assert.equal(context.cardDueInfo({ dueDate: '2026-12-20' }, now).soon, true);
+    assert.equal(context.cardDueInfo({ dueDate: '2026-12-10', doneAt: '2026-12-11T00:00:00Z' }, now).overdue, false);
+    assert.equal(context.cardDueInfo({}, now), null);
+    assert.deepEqual(JSON.parse(JSON.stringify(context.cardSubtaskProgress({ subtasks: [{ done: true }, { done: false }, {}] }))), { total: 3, done: 1 });
+    const byId = { a: { id: 'a', task: 'A', doneAt: 'x' }, b: { id: 'b', task: 'B' } };
+    assert.equal(JSON.stringify(context.cardOpenBlockers({ id: 'c', blockedBy: ['a', 'b', 'c', 'missing'] }, byId).map(c => c.id)), JSON.stringify(['b']));
+    assert.deepEqual(context.cleanCardLabels([' Bug ', 'Bug', '', 'Design', 'x'.repeat(40)]).length, 3);
+    const grouped = context.groupBacklogCards(
+        [{ id: '1', backlogGroup: 'Bugs' }, { id: '2' }, { id: '3', backlogGroup: 'Next Sprint' }, { id: '4', backlogGroup: 'Bugs' }, { id: '5', backlogGroup: 'Later' }],
+        ['Next Sprint', 'Backlog']);
+    assert.equal(JSON.stringify(grouped.map(g => g.name)), JSON.stringify(['Next Sprint', 'Bugs', 'Later', 'Backlog']));
+    assert.equal(JSON.stringify(grouped.map(g => g.cards.map(c => c.id))), JSON.stringify([['3'], ['1', '4'], ['5'], ['2']]));
+    assert.equal(JSON.stringify(context.groupBacklogCards([], ['Backlog']).map(g => g.name)), JSON.stringify(['Backlog']));
+});
+
+test('backlog tab wiring: groups persisted, tickets move to board columns', () => {
+    assert.ok(source.includes('function BacklogView'));
+    assert.ok(source.includes('daily_backlog_groups_v1'));
+    assert.ok(source.includes('function moveBacklogCardToBoard'));
+    assert.ok(source.includes("['backlog', 'Backlog', 'Layers']"));
+    assert.ok(source.includes('New epic — e.g. Mobile app'));
+    assert.ok(source.includes("label: 'Move to board'"));
+    assert.equal(source.includes("label: 'TO DO'"), false);
+});
+
+test('board toolbar features were removed (no views, filters, templates or inbox)', () => {
+    assert.equal(source.includes('daily_board_view'), false);
+    assert.equal(source.includes('daily_saved_filters'), false);
+    assert.equal(source.includes('daily_inbox_v1'), false);
+    assert.equal(source.includes('function BoardCalendarView'), false);
+    assert.equal(source.includes('Add template columns'), false);
+    /* Card face actions live in the ⋯ menu, not as inline meta buttons. */
+    assert.ok(source.includes("aria-label={'Card actions: ' + card.task}"));
+    assert.ok(source.includes('Move to column…'));
+    assert.equal(source.includes('title="Move to any column"'), false);
+    /* Card detail: no subtitle/due pill up top; subtasks/deps/comments behind buttons. */
+    assert.equal(source.includes('Set due date'), false);
+    assert.equal(source.includes('{colData.label} · Created {age}'), false);
+    assert.ok(source.includes('const [showSubtasks, setShowSubtasks] = useState(false)'));
+    assert.ok(source.includes('const [showDeps, setShowDeps] = useState(false)'));
+    assert.ok(source.includes('fill={descFocus}'));
+    assert.ok(source.includes('teamAvatar(assignee, true)'));
+    assert.equal(/\.card-age \{[^}]*margin-left: auto/.test(source), false, 'age must sit flush left, not auto-centered');
+    assert.ok(source.includes('const [showDeps, setShowDeps]'));
+    assert.ok(source.includes("const [commentsOpen, setCommentsOpen] = useState(false)"));
+    /* Card face: subtask count text only (no progress bar), age first in meta row. */
+    assert.equal(source.includes('className="card-subtask-bar"'), false);
+    const cardFn = source.slice(source.indexOf('function Card({'), source.indexOf('/* ── COLUMN ── */'));
+    assert.ok(cardFn.indexOf('card-age') > -1 && cardFn.indexOf('card-age') < cardFn.indexOf('due-badge'));
+    /* Due-date editors and the color clear button are gone from the card UI. */
+    assert.equal(source.includes('aria-label="Due date"'), false);
+    assert.equal(source.includes('aria-label="Clear due date"'), false);
+    const cardModalStart = source.indexOf('function CardModal({');
+    const cardModalSegment = source.slice(cardModalStart, source.indexOf('function AddCardModal({', cardModalStart));
+    assert.equal(cardModalSegment.includes('aria-label="Clear card color"'), false);
+});
+
+test('floating pill dropdown replaces native selects in card editor and org screens', () => {
+    const pillSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'pill-select.js'), 'utf8');
+    assert.ok(pillSource.includes('function PillSelect(props)'));
+    assert.ok(pillSource.includes('root.PillSelect = PillSelect'));
+    assert.ok(pillSource.includes("e.key === 'ArrowDown'"));
+    assert.ok(pillSource.includes("'aria-activedescendant'"));
+    assert.ok(pillSource.includes('maxHeight: 280'));
+    assert.ok(pillSource.includes("overflowY: 'auto'"));
+    assert.ok(pillSource.includes("overscrollBehavior: 'contain'"));
+    assert.ok(pillSource.includes('scrollIntoView'));
+    assert.ok(source.includes('src/core/pill-select.js'));
+    assert.ok(source.includes('window.DailyIcon = Icon'));
+    assert.ok(source.includes('ariaLabel="Status"'));
+    assert.ok(source.includes('ariaLabel="Assigned to"'));
+    assert.ok(source.includes('ariaLabel="Priority"'));
+    assert.ok(source.includes('ariaLabel="Auto-delete"'));
+    assert.ok(source.includes('ariaLabel="Choose a team member"'));
+    assert.ok(source.includes('ariaLabel="New member role"'));
+    assert.equal(source.includes('aria-label="Auto-delete" value='), false);
+});
+
+test('CardModal derived color values are declared after the color state (no TDZ)', () => {
+    const start = source.indexOf('function CardModal({');
+    const colorState = source.indexOf("const [color, setColor] = useState(card.color || '');", start);
+    const colorName = source.indexOf('const cardColorName', start);
+    assert.ok(colorState > start && colorName > colorState, 'cardColorName must come after the color useState');
+    assert.ok(source.indexOf('const priorityFlagColor', start) > colorState);
+});
+
 test('share join view survives the signed-out session effect', () => {
     assert.ok(source.includes("if (!sessionToken) { if (!shareToken) setView('choose'); return; }"),
         'signed-out recipients of a share link must stay on the join view');
@@ -426,7 +522,7 @@ function harness(overrides = {}) {
         showPdf: false, showImage: false,
         showJson: false, showCalendar: false, showOcr: false, showDiff: false,
         showXml: false, showYaml: false, showRegex: false, showSql: false, showApi: false,
-        showCase: false, showFileSharing: false, showEncoding: false, showFakeData: false, showDevToolkit: false, showTeamPanelState: false, showCommandPalette: false, baseView: 'board', showColor: false, showTypography: false, showLayout: false, showEffects: false, showAssets: false, showDesignSystem: false, showHrSurvey: false, showHrPoll: false,
+        showCase: false, showFileSharing: false, showEncoding: false, showFakeData: false, showDevToolkit: false, showPoker: false, showTeamPanelState: false, showCommandPalette: false, baseView: 'board', showColor: false, showTypography: false, showLayout: false, showEffects: false, showAssets: false, showDesignSystem: false, showHrSurvey: false, showHrPoll: false,
         openFeatureCategory: null, mobileFeatureMenuOpen: false,
         showSyncModal: false, showConflicts: false,
         commitRef: { current: null },
@@ -487,7 +583,7 @@ test('letter shortcuts are case-insensitive and cover every registered feature',
 test('typing, modal editing, tour, composition, repeats and browser shortcuts do not launch features', () => {
     for (const overrides of [{ showTour: true }, { openCard: {} }, { quickMove: {} }, { showEditor: true },
         { showCalendar: true }, { showDraw: true }, { showSyncModal: true }, { showShortcuts: true },
-        { showPdf: true }, { showImage: true }, { showFakeData: true }, { showDevToolkit: true }, { showColor: true }, { showTypography: true }, { showLayout: true }, { showEffects: true }, { showAssets: true }, { showDesignSystem: true }, { showHrSurvey: true }, { showHrPoll: true }]) {
+        { showPdf: true }, { showImage: true }, { showFakeData: true }, { showDevToolkit: true }, { showPoker: true }, { showColor: true }, { showTypography: true }, { showLayout: true }, { showEffects: true }, { showAssets: true }, { showDesignSystem: true }, { showHrSurvey: true }, { showHrPoll: true }]) {
         const h = harness(overrides);
         h.press('n');
         assert.deepEqual(h.calls, []);
@@ -1082,7 +1178,7 @@ test('feature launcher categorizes every registered feature in a scrollable drop
     assert.deepEqual([...categorized].sort(), [...context.featureIds].sort());
     assert.equal(JSON.stringify(context.categories.map(group => group.label)), JSON.stringify(['Project Management', 'Developer', 'Team', 'Design', 'Tool', 'HR']));
     assert.equal(JSON.stringify(context.categories[0].ids), JSON.stringify(['card', 'column', 'search']));
-    assert.equal(JSON.stringify(context.categories[1].ids), JSON.stringify(['diff', 'base64', 'ocr', 'diagrams', 'files', 'json', 'xml', 'yaml', 'regex', 'case', 'sql', 'api', 'encoding', 'fakedata', 'devtoolkit']));
+    assert.equal(JSON.stringify(context.categories[1].ids), JSON.stringify(['diff', 'base64', 'ocr', 'diagrams', 'files', 'json', 'xml', 'yaml', 'regex', 'case', 'sql', 'api', 'encoding', 'fakedata', 'devtoolkit', 'poker']));
     assert.equal(JSON.stringify(context.categories[2].ids), JSON.stringify(['collaborate', 'team', 'drawing', 'ai', 'calendar', 'sync']));
     assert.equal(JSON.stringify(context.categories[3].ids), JSON.stringify(['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem']));
     assert.equal(JSON.stringify(context.categories[4].ids), JSON.stringify(['scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts']));
@@ -1548,7 +1644,7 @@ test('slash and language menus anchor at the caret; mobile toolbar overflows int
     assert.ok(source.includes('langQueryRef.current !== q'), 'language index resets only when the filter query changes');
 });
 
-test('feedback wake ping targets /feedback with no-cors so it cannot raise a CORS error', () => {
-    assert.ok(source.includes("fetch(origin + '/feedback', { cache: 'no-store', mode: 'no-cors' })"));
-    assert.ok(!source.includes("fetch(origin + '/', { cache: 'no-store' })"));
+test('feedback wake ping targets the relay root with no-cors so it cannot raise a CORS or 405 error', () => {
+    assert.ok(source.includes("fetch(origin + '/', { cache: 'no-store', mode: 'no-cors' })"));
+    assert.ok(!source.includes("fetch(origin + '/feedback'"));
 });

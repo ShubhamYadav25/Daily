@@ -20,6 +20,16 @@
         return window.React.createElement.apply(window.React, arguments);
     };
 
+    var PillSelect = window.PillSelect || function (props) {
+        return h('select', {
+            className: 'fselect', value: props.value, disabled: props.disabled,
+            'aria-label': props.ariaLabel, style: props.style,
+            onChange: function (e) { props.onChange(e.target.value); }
+        }, (props.options || []).map(function (o) {
+            return h('option', { key: String(o.value), value: o.value, disabled: o.disabled }, o.label);
+        }));
+    };
+
     /* ══════════════════════════════════════════════════════════
        PURE COLOUR HELPERS
        ══════════════════════════════════════════════════════════ */
@@ -1239,13 +1249,12 @@
                 }),
                 h('div', { className: 'ct-row' },
                     h('label', { className: 'ct-label', htmlFor: 'ct-palette-count' }, 'Colours'),
-                    h('select', {
-                        id: 'ct-palette-count', className: 'fselect', value: extractCount,
-                        onChange: function (e) { setExtractCount(Number(e.target.value)); },
-                        'aria-label': 'Number of colours to extract'
-                    }, [4, 5, 6, 8, 10].map(function (n) {
-                        return h('option', { key: n, value: n }, String(n));
-                    }))
+                    h(PillSelect, {
+                        value: extractCount,
+                        onChange: function (v) { setExtractCount(Number(v)); },
+                        ariaLabel: 'Number of colours to extract',
+                        options: [4, 5, 6, 8, 10].map(function (n) { return { value: n, label: String(n) }; })
+                    })
                 ),
                 imageUrl && h('img', {
                     src: imageUrl, alt: 'Uploaded image preview', className: 'ct-image-preview'
@@ -1312,13 +1321,12 @@
                 }),
                 h('div', { className: 'ct-row' },
                     h('label', { className: 'ct-label', htmlFor: 'ct-sim-source' }, 'Palette'),
-                    h('select', {
-                        id: 'ct-sim-source', className: 'fselect', value: simSource,
-                        onChange: function (e) { setSimSource(e.target.value); },
-                        'aria-label': 'Palette to simulate'
-                    }, sourceOptions.map(function (option) {
-                        return h('option', { key: option.id, value: option.id }, option.label);
-                    }))
+                    h(PillSelect, {
+                        value: simSource,
+                        onChange: setSimSource,
+                        ariaLabel: 'Palette to simulate',
+                        options: sourceOptions.map(function (option) { return { value: option.id, label: option.label }; })
+                    })
                 ),
                 h('div', null, sourceColors.map(function (hex, index) {
                     return h('div', { key: hex + '-' + index, className: 'ct-sim-row' },
@@ -1475,13 +1483,12 @@
                 gType === 'radial' && h('div', null,
                     h('div', { className: 'ct-row' },
                         h('label', { className: 'ct-label', htmlFor: 'ct-radial-shape' }, 'Shape'),
-                        h('select', {
-                            id: 'ct-radial-shape', className: 'fselect', value: gShape,
-                            onChange: function (e) { setGShape(e.target.value); },
-                            'aria-label': 'Radial gradient shape'
-                        },
-                            h('option', { value: 'circle' }, 'Circle'),
-                            h('option', { value: 'ellipse' }, 'Ellipse'))
+                        h(PillSelect, {
+                            value: gShape,
+                            onChange: setGShape,
+                            ariaLabel: 'Radial gradient shape',
+                            options: [{ value: 'circle', label: 'Circle' }, { value: 'ellipse', label: 'Ellipse' }]
+                        })
                     ),
                     h(SliderRow, {
                         label: 'Centre X', value: gCenter.x, min: 0, max: 100,

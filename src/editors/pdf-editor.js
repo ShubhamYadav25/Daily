@@ -1135,6 +1135,7 @@
 
     window.DailyPdfEditor = function PdfEditor({ Panel, Icon, MdEditor, onClose }) {
         const { createElement: h, useState, useRef, useEffect } = React;
+        const PillSelect = window.PillSelect;
         const [ready, setReady] = useState(false);
         const [busy, setBusy] = useState('Loading PDF libraries...');
         const [error, setError] = useState('');
@@ -2497,14 +2498,14 @@
                     h('summary', { 'aria-label': 'Export options' }, h(Icon, { name: 'Download', size: 18 }), h('span', null, 'Export')),
                     h('div', { className: 'pdf-export-menu' },
                         h('label', null, 'Filename', h('input', { className: 'finput', 'aria-label': 'Export filename', value: name, onChange: event => setName(event.target.value) })),
-                        h('label', null, 'Format', h('select', { className: 'fselect', 'aria-label': 'Export format', value: exportFormat, onChange: event => setExportFormat(event.target.value) },
-                            [['pdf', 'PDF document'], ['png', 'PNG images'], ['jpg', 'JPG images'], ['jpeg', 'JPEG images'], ['webp', 'WebP images'], ['text', 'Extracted text TXT'], ['fields', 'Form values JSON']].map(([value, label]) => h('option', { value, key: value }, label)))),
+                        h('label', null, 'Format', h(PillSelect, { 'aria-label': 'Export format', ariaLabel: 'Export format', value: exportFormat, onChange: setExportFormat,
+                            options: [['pdf', 'PDF document'], ['png', 'PNG images'], ['jpg', 'JPG images'], ['jpeg', 'JPEG images'], ['webp', 'WebP images'], ['text', 'Extracted text TXT'], ['fields', 'Form values JSON']].map(([value, label]) => ({ value, label })) })),
                         !['text', 'fields'].includes(exportFormat) && h(React.Fragment, null,
                             h('label', null, 'Pages', h('input', { className: 'finput', 'aria-label': 'Export page range', placeholder: 'All pages or 1,3-5', value: range, onChange: event => setRange(event.target.value) })),
                             h('label', null, exportFormat === 'pdf' ? 'Size limit' : 'Size limit per image',
                                 h('input', { type: 'number', min: 0, className: 'finput', 'aria-label': 'Export size limit', placeholder: 'No limit', value: exportLimit, onChange: event => setExportLimit(event.target.value) })),
-                            h('label', null, 'Unit', h('select', { className: 'fselect', 'aria-label': 'Export size unit', value: exportUnit, onChange: event => setExportUnit(event.target.value) },
-                                [['bytes', 'Bytes'], ['KB', 'KB'], ['MB', 'MB']].map(([value, label]) => h('option', { key: value, value }, label)))),
+                            h('label', null, 'Unit', h(PillSelect, { ariaLabel: 'Export size unit', value: exportUnit, onChange: setExportUnit,
+                                options: [['bytes', 'Bytes'], ['KB', 'KB'], ['MB', 'MB']].map(([value, label]) => ({ value, label })) })),
                             h('span', { className: 'pdf-hint' }, exportFormat === 'pdf'
                                 ? 'Small limits may rasterize pages and remove searchable text.'
                                 : 'Multiple pages download as ZIP. Small limits may reduce image dimensions.')),
@@ -2564,8 +2565,8 @@
                 button('ImagePlus', 'Add image', () => imageInput.current.click(), !page),
                 button('Signature', 'Draw signature', () => setSignature(true), !page),
                 h('span', { className: 'pdf-ribbon-divider' }),
-                h('select', { className: 'fselect pdf-stamp-choice', 'aria-label': 'Review stamp', value: stamp, onChange: event => setStamp(event.target.value) },
-                    ['Reviewed', 'Approved', 'Draft', 'Confidential'].map(value => h('option', { value, key: value }, value))),
+                h(PillSelect, { ariaLabel: 'Review stamp', value: stamp, onChange: setStamp,
+                    options: ['Reviewed', 'Approved', 'Draft', 'Confidential'].map(value => ({ value, label: value })) }),
                 button('Stamp', 'Add review stamp', () => addObject(new fabric.IText(stamp.toUpperCase(), { left: 80, top: 140,
                     fontFamily, fontWeight: 'bold', fontSize: 28, fill: color, angle: -12, annotationKind: 'stamp' })), !page)),
                 toolsTab === 'pages' && h(React.Fragment, null,
@@ -2590,9 +2591,9 @@
                             numeric('Angle', watermarkStyle.angle, -90, 90, angle => setWatermarkStyle(style => ({ ...style, angle }))),
                             h('label', null, 'Color', h('input', { type: 'color', 'aria-label': 'Watermark color', value: watermarkStyle.color,
                                 onChange: event => setWatermarkStyle(style => ({ ...style, color: event.target.value })) })),
-                            h('label', { className: 'wide' }, 'Layout', h('select', { className: 'fselect', 'aria-label': 'Watermark layout', value: watermarkStyle.layout,
-                                onChange: event => setWatermarkStyle(style => ({ ...style, layout: event.target.value })) },
-                                h('option', { value: 'center' }, 'Centered'), h('option', { value: 'tile' }, 'Tiled across page'))))),
+                            h('label', { className: 'wide' }, 'Layout', h(PillSelect, { ariaLabel: 'Watermark layout', value: watermarkStyle.layout,
+                                options: [{ value: 'center', label: 'Centered' }, { value: 'tile', label: 'Tiled across page' }],
+                                onChange: value => setWatermarkStyle(style => ({ ...style, layout: value })) })))),
                     button('Waves', 'Apply watermark to all pages', () => decoratePages('watermark'), !page || !watermark.trim()),
                     button('Trash2', 'Remove watermark from all pages', () => decoratePages('watermark', true), !page),
                     h('span', { className: 'pdf-ribbon-divider' }),
@@ -2600,23 +2601,23 @@
                     button('ListOrdered', 'Number all pages', () => decoratePages('page-number'), !page),
                     h('span', { className: 'pdf-ribbon-divider' }),
                     button('EyeOff', 'Black out: click a line or drag over sensitive content', () => setMode('blackout'), !page, { 'aria-pressed': mode === 'blackout' }),
-                    h('select', { className: 'fselect', 'aria-label': 'Sensitive content type', value: redactPattern, onChange: event => setRedactPattern(event.target.value) },
-                        h('option', { value: 'text' }, 'Text'), h('option', { value: 'email' }, 'Emails'), h('option', { value: 'phone' }, 'Phones'), h('option', { value: 'number' }, 'Numbers/IDs')),
+                    h(PillSelect, { ariaLabel: 'Sensitive content type', value: redactPattern, onChange: setRedactPattern,
+                        options: [{ value: 'text', label: 'Text' }, { value: 'email', label: 'Emails' }, { value: 'phone', label: 'Phones' }, { value: 'number', label: 'Numbers/IDs' }] }),
                     redactPattern === 'text' && h('input', { className: 'finput pdf-redact-query', 'aria-label': 'Text to black out', placeholder: 'Text to black out',
                         value: redactQuery, onChange: event => setRedactQuery(event.target.value), onKeyDown: event => { if (event.key === 'Enter') redactMatches(); } }),
                     button('Search', 'Find and black out on all pages', redactMatches, !page || (redactPattern === 'text' && !redactQuery.trim()))),
                 h('div', { className: 'pdf-view-controls' },
-                toolsTab === 'edit' && h('select', { className: 'fselect pdf-selection-scope', 'aria-label': 'PDF text selection scope', value: textScope,
+                toolsTab === 'edit' && h(PillSelect, { ariaLabel: 'PDF text selection scope', value: textScope,
                     title: 'Statement selects adjacent text on one line; Text run selects an individual PDF fragment',
-                    onChange: event => { setTextScope(event.target.value); clearSelection(); } },
-                    h('option', { value: 'statement' }, 'Statement'), h('option', { value: 'run' }, 'Text run')),
+                    options: [{ value: 'statement', label: 'Statement' }, { value: 'run', label: 'Text run' }],
+                    onChange: value => { setTextScope(value); clearSelection(); } }),
                 button('Sun', 'White editor background', () => chooseBackground('white'), false, { 'aria-pressed': workspaceBackground === 'white' }),
                 button('Moon', 'Black editor background', () => chooseBackground('black'), false, { 'aria-pressed': workspaceBackground === 'black' }),
                 button('Scan', 'Fit page to workspace', () => {
                     setZoom(Math.max(0.2, Math.min(2, (viewportRef.current.clientWidth - 32) / page.width, (viewportRef.current.clientHeight - 32) / page.height)));
                 }, !page),
-                h('select', { className: 'fselect', value: zoom, 'aria-label': 'PDF zoom', onChange: event => setZoom(Number(event.target.value)) },
-                    [...new Set([0.5, 0.75, 1, 1.25, 1.5, 2, zoom])].sort((left, right) => left - right).map(value => h('option', { key: value, value }, Math.round(value * 100) + '%'))))),
+                h(PillSelect, { value: zoom, ariaLabel: 'PDF zoom', onChange: value => setZoom(Number(value)),
+                    options: [...new Set([0.5, 0.75, 1, 1.25, 1.5, 2, zoom])].sort((left, right) => left - right).map(value => ({ value, label: Math.round(value * 100) + '%' })) }))),
             h('div', { className: 'pdf-layout' },
                 h('aside', { className: 'pdf-pages', 'aria-label': 'PDF pages' },
                     pages.map((item, index) => h('button', { key: item.id, className: 'pdf-page' + (active === index ? ' active' : ''), disabled: !!busy,
@@ -2656,10 +2657,9 @@
                     inspectorTab === 'format' && h('div', { className: 'pdf-format-panel' },
                         (!selected || isText) && h(React.Fragment, null,
                             h('label', null, 'Font', h('div', { className: 'pdf-font-picker' },
-                                h('select', { className: 'fselect', value: family, 'aria-label': 'Text font', disabled: !!busy,
-                                    style: { fontFamily: family },
-                                    onChange: event => { setFontFamily(event.target.value); formatSelection({ fontFamily: event.target.value }); } },
-                                    fonts.map(font => h('option', { value: font.family, key: font.family, disabled: font.family === '__mixed__', style: { fontFamily: font.family } }, font.label))),
+                                h(PillSelect, { value: family, ariaLabel: 'Text font', disabled: !!busy,
+                                    options: fonts.map(font => ({ value: font.family, label: font.label, disabled: font.family === '__mixed__' })),
+                                    onChange: value => { setFontFamily(value); formatSelection({ fontFamily: value }); } }),
                                 button('FileType', 'Load custom TTF or OTF font', () => fontInput.current.click(), !page))),
                             isText && !multipleText && textProfile.sourceFontLabel && h('p', { className: 'pdf-font-source' },
                                 (textProfile.sourceFontMethod === 'device' ? 'Matched device font: '
@@ -2692,12 +2692,12 @@
                                 !multipleText && textProfile.type === 'textbox' && textProfile._textLines.length === 1
                                     && textProfile.width - textProfile.calcTextWidth() < 2 && h('p', { className: 'pdf-hint' }, 'Drag the text box side handles wider (or set W below) to see alignment within the box.'),
                                 h('div', { className: 'pdf-format-actions' },
-                                    h('select', { className: 'fselect', 'aria-label': 'List style', value: '', disabled: !!busy || multipleText,
+                                    h(PillSelect, { ariaLabel: 'List style', value: '', disabled: !!busy || multipleText,
                                         title: 'Apply list markers to the selected lines (or all lines)',
-                                        onChange: event => { const kind = event.target.value; if (kind) transformLines(lines => applyListMarkers(lines, kind)); } },
-                                        h('option', { value: '' }, 'List style…'),
-                                        Object.entries(LIST_KINDS).map(([kind, [label]]) => h('option', { key: kind, value: kind }, label)),
-                                        h('option', { value: 'none' }, 'Remove list')),
+                                        options: [{ value: '', label: 'List style…' },
+                                            ...Object.entries(LIST_KINDS).map(([kind, [label]]) => ({ value: kind, label })),
+                                            { value: 'none', label: 'Remove list' }],
+                                        onChange: kind => { if (kind) transformLines(lines => applyListMarkers(lines, kind)); } }),
                                     button('IndentDecrease', 'Decrease indent (Ctrl/Cmd+[)', () => transformLines(lines => indentLines(lines, -1)), multipleText),
                                     button('IndentIncrease', 'Increase indent (Ctrl/Cmd+])', () => transformLines(lines => indentLines(lines, 1)), multipleText)),
                                 h('h3', null, 'Spacing'),
@@ -2777,11 +2777,17 @@
                             });
                             else if (field.type === 'check') control = h('input', { ...properties, type: 'checkbox', checked: value,
                                 onChange: event => updateField(field, event.target.checked) });
-                            else if (field.type === 'radio' || field.type === 'options') control = h('select', {
-                                ...properties, multiple: !!field.multiple, value: field.type === 'radio' ? value : field.multiple ? value : value[0] || '',
-                                onChange: event => updateField(field, field.type === 'radio' ? event.target.value :
+                            else if (field.type === 'radio' || field.type === 'options') control = field.multiple ? h('select', {
+                                ...properties, multiple: true, value: value,
+                                onChange: event => updateField(field,
                                     Array.from(event.target.selectedOptions).map(option => option.value).filter(Boolean))
-                            }, !field.multiple && h('option', { value: '' }, 'Not selected'), field.options.map(option => h('option', { key: option, value: option }, option)));
+                            }, field.options.map(option => h('option', { key: option, value: option }, option)))
+                                : h(PillSelect, {
+                                    value: field.type === 'radio' ? value : value[0] || '', disabled: !!busy || field.readOnly,
+                                    ariaLabel: 'PDF field: ' + field.name,
+                                    options: [{ value: '', label: 'Not selected' }, ...field.options.map(option => ({ value: option, label: option }))],
+                                    onChange: next => updateField(field, field.type === 'radio' ? next : [next])
+                                });
                             else if (field.type === 'signature') control = h('button', { className: 'btn', type: 'button', disabled: !!busy,
                                 onClick: () => { const signature = page.doc.signatures.find(item => item.name === field.name); if (signature) verifyDocumentSignature(signature); } },
                                 h(Icon, { name: 'ShieldCheck', size: 16 }), 'Verify digital signature');
@@ -2847,8 +2853,8 @@
                     h('div', { className: 'pdf-page-actions' }, button('ScanText', 'Extract current page text', () => extract(false), !page),
                         button('Scan', 'OCR current page', () => extract(true), !page),
                         button('FileInput', 'Insert extracted text as note', () => addObject(new fabric.Textbox(text, { left: 40, top: 100, width: 300, fontFamily, fontSize: 16, fill: color })), !text)),
-                    h('select', { className: 'fselect', 'aria-label': 'OCR language', defaultValue: 'eng', onChange: event => { ocrLanguage.current = event.target.value; } },
-                        [['eng', 'English'], ['hin', 'Hindi'], ['spa', 'Spanish'], ['fra', 'French'], ['deu', 'German'], ['ara', 'Arabic']].map(([value, label]) => h('option', { value, key: value }, label))),
+                    h(PillSelect, { ariaLabel: 'OCR language', value: ocrLanguage.current || 'eng', onChange: value => { ocrLanguage.current = value; },
+                        options: [['eng', 'English'], ['hin', 'Hindi'], ['spa', 'Spanish'], ['fra', 'French'], ['deu', 'German'], ['ara', 'Arabic']].map(([value, label]) => ({ value, label })) }),
                     h('textarea', { className: 'finput pdf-text', 'aria-label': 'Extracted page text', value: text, onChange: event => setText(event.target.value) })))),
             mergeFiles !== null && h('div', { className: 'pdf-dialog-backdrop' },
                 h('section', { className: 'pdf-dialog', role: 'dialog', 'aria-modal': true, 'aria-label': 'Merge PDFs' },

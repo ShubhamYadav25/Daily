@@ -735,4 +735,57 @@ test('developer toolkit jsonpath env har cidr semver and hashes are correct', ()
     assert.match(h.generateMockServerCode([{ method: 'POST', path: '/x', json: { a: 1 } }], 'python'), /"POST", "\/x"/);
 });
 
+test('Scrum Poker decks, room codes, vote stats and share links are predictable', () => {
+    const h = helpers();
+    /* Spread into this realm first: vm-context arrays fail deepStrictEqual prototypes. */
+    assert.deepEqual([...h.pokerDeckValues('fibonacci')],
+        ['?', 'coffee', '0', '1', '2', '3', '5', '8', '13', '20', '40', '100']);
+    assert.deepEqual([...h.pokerDeckValues('tshirt')], ['?', 'coffee', 'XS', 'S', 'M', 'L', 'XL', 'XXL']);
+    assert.deepEqual([...h.pokerDeckValues('nope')], [...h.pokerDeckValues('fibonacci')]);
+
+    assert.equal(h.generatePokerCode(() => 0), 'AAAAAA');
+    assert.equal(h.generatePokerCode(() => 0.999999), '999999');
+    const codes = new Set();
+    for (let i = 0; i < 200; i++) codes.add(h.generatePokerCode());
+    codes.forEach(code => {
+        assert.match(code, /^[A-Z2-9]{6}$/);
+        assert.equal(/[01ILO]/.test(code), false, 'code stays unambiguous: ' + code);
+    });
+
+    assert.equal(h.normalizePokerCode(' ab-c1 '), 'ABC1');
+    assert.equal(h.normalizePokerCode(''), '');
+
+    assert.deepEqual({ ...h.pokerVoteStats(['3', '5', '5']) },
+        { count: 3, average: 4.3, min: 3, max: 5, consensus: false });
+    assert.deepEqual({ ...h.pokerVoteStats(['8', '8']) },
+        { count: 2, average: 8, min: 8, max: 8, consensus: true });
+    assert.deepEqual({ ...h.pokerVoteStats(['5', '?']) },
+        { count: 1, average: 5, min: 5, max: 5, consensus: false });
+    assert.deepEqual({ ...h.pokerVoteStats(['?', 'coffee', null]) },
+        { count: 0, average: null, min: null, max: null, consensus: false });
+    assert.deepEqual({ ...h.pokerVoteStats([]) },
+        { count: 0, average: null, min: null, max: null, consensus: false });
+
+    const share = h.pokerShareUrl('https://app.example/index.html?old=1#frag', 'wss://relay.example/', 'ABC123');
+    const parsed = new URL(share);
+    assert.equal(parsed.searchParams.get('poker'), 'ABC123');
+    assert.equal(parsed.searchParams.get('syncServer'), 'wss://relay.example');
+    assert.equal(parsed.searchParams.has('old'), false);
+    const fromFile = h.pokerShareUrl('file:///home/user/daily/index.html', 'wss://relay.example', 'XYZ789');
+    assert.equal(new URL(fromFile).searchParams.get('poker'), 'XYZ789');
+    assert.equal(h.pokerShareUrl('https://app.example/', '', ''), '');
+
+    assert.equal(h.pokerDefaultRelay('wss://custom.example', '', 'https:', 'x.test', 'https://x.test'), 'wss://custom.example');
+    assert.equal(h.pokerDefaultRelay('', 'wss://daily.example', 'https:', 'x.test', 'https://x.test'), 'wss://daily.example');
+    assert.equal(h.pokerDefaultRelay('', '', 'http:', 'localhost', 'http://localhost:8080'), 'ws://localhost:8080');
+    assert.equal(h.pokerDefaultRelay('', '', 'https:', 'daily.example', 'https://daily.example'), 'wss://daily-2.onrender.com');
+
+    /* Scrum Poker is a standalone Developer-section panel, not a Toolkit tab. */
+    assert.equal(h.developerToolTabs.some(tab => tab.id === 'poker'), false);
+    const pokerContext = { window: {}, console, URL, URLSearchParams };
+    vm.createContext(pokerContext);
+    vm.runInContext(source, pokerContext);
+    assert.equal(typeof pokerContext.window.DailyDeveloperTools.ScrumPoker, 'function');
+});
+
 

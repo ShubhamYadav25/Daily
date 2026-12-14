@@ -145,7 +145,7 @@ function createSyncServer(options) {
             // Feedback form -> Telegram channel. Token/chat id live only in env
             // (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID) — never in frontend code.
             response.setHeader('Access-Control-Allow-Origin', '*');
-            response.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+            response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
             response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
             response.setHeader('Cache-Control', 'no-store');
             if (request.method === 'OPTIONS') {
@@ -153,8 +153,16 @@ function createSyncServer(options) {
                 response.end();
                 return;
             }
+            /* Wake/health ping: the feedback form GETs this path to warm a
+               cold-starting instance. Answer 200 (not 405) so the console
+               stays clean; nothing is submitted or rate-limited here. */
+            if (request.method === 'GET') {
+                response.writeHead(200, { 'Content-Type': 'application/json' });
+                response.end(JSON.stringify({ ok: true, service: 'daily-feedback' }));
+                return;
+            }
             if (request.method !== 'POST') {
-                response.writeHead(405, { 'Content-Type': 'application/json', Allow: 'POST, OPTIONS' });
+                response.writeHead(405, { 'Content-Type': 'application/json', Allow: 'GET, POST, OPTIONS' });
                 response.end(JSON.stringify({ error: 'Method not allowed' }));
                 return;
             }
@@ -404,6 +412,7 @@ function createSyncServer(options) {
         }
         const assets = { '/': 'index.html', '/index.html': 'index.html',
             '/src/core/sync-engine.js': 'src/core/sync-engine.js', '/src/core/code-highlight.js': 'src/core/code-highlight.js',
+            '/src/core/pill-select.js': 'src/core/pill-select.js',
             '/src/core/voice-commands.js': 'src/core/voice-commands.js',
             '/src/editors/pdf-editor.js': 'src/editors/pdf-editor.js', '/src/editors/pdf-editor.css': 'src/editors/pdf-editor.css',
             '/src/editors/pdf-unlock-worker.js': 'src/editors/pdf-unlock-worker.js',
@@ -436,6 +445,138 @@ function createSyncServer(options) {
     });
     const wss = new WebSocket.Server({ server, maxPayload: 16 * 1024 * 1024 });
     const rooms = new Map();
+
+    /* Scrum Poker (Developer section): ephemeral live-estimation rooms.
+       Separate from the sync rooms — no records, no database. A room
+       exists only while at least one participant is connected, votes are
+       stored on the relay but only ever sent to the voter themselves
+       until the host reveals them, and the earliest remaining member is
+       promoted to host if the host disconnects. */
+    const POKER_DECKS = {
+        fibonacci: ['0', '1', '2', '3', '5', '8', '13', '20', '40', '100'],
+        tshirt: ['XS', 'S', 'M', 'L', 'XL', 'XXL'],
+        sequential: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
+    };
+    const POKER_SPECIALS = ['?', 'coffee'];
+    const pokerRooms = new Map();
+    const pokerValues = deckId => POKER_SPECIALS.concat(POKER_DECKS[deckId] || POKER_DECKS.fibonacci);
+    function pokerPublicState(room, viewerId) {
+        const participants = [...room.participants.values()]
+            .sort((a, b) => (a.id === room.hostId ? -1 : b.id === room.hostId ? 1 : a.joinedAt - b.joinedAt))
+            .map(p => ({
+                id: p.id, name: p.name, host: p.id === room.hostId, online: true,
+                voted: !!p.vote, vote: (room.revealed || p.id === viewerId) ? p.vote : null
+            }));
+        return { type: 'poker_state', code: room.code, hostId: room.hostId, revealed: room.revealed,
+            deckId: room.deckId, topic: room.topic, participants };
+    }
+    function pokerBroadcast(room) {
+        room.participants.forEach(p => {
+            if (p.ws && p.ws.readyState === WebSocket.OPEN) p.ws.send(JSON.stringify(pokerPublicState(room, p.id)));
+        });
+    }
+    function handlePokerConnection(ws, params) {
+        ws.isAlive = true;
+        ws.on('pong', () => ws.isAlive = true);
+        const code = String(params.get('room') || '').toUpperCase();
+        const wantsHost = params.get('host') === '1';
+        const pokerError = (message, fatal) => send(ws, { type: 'poker_error', message, fatal: !!fatal });
+        if (!/^[A-Z0-9]{4,12}$/.test(code)) {
+            pokerError('A valid room code is required to join Scrum Poker.', true);
+            ws.close(1008, 'Room code required');
+            return;
+        }
+        let room = pokerRooms.get(code);
+        if (wantsHost && !room) {
+            room = { code, hostId: null, deckId: 'fibonacci', topic: '', revealed: false,
+                participants: new Map(), createdAt: Date.now() };
+            pokerRooms.set(code, room);
+        }
+        if (!room) {
+            pokerError('This Scrum Poker room is not open. Ask the host to create it, then scan their QR code again.', true);
+            ws.close(1008, 'Poker room unavailable');
+            return;
+        }
+        ws.on('message', raw => {
+            let message;
+            try { message = JSON.parse(raw.toString()); } catch {
+                pokerError('Invalid message');
+                return;
+            }
+            if (!message || typeof message !== 'object') return;
+            if (message.type === 'join') {
+                const id = typeof message.id === 'string' ? message.id.slice(0, 64) : '';
+                if (!id) { pokerError('Join the room again to continue.', true); return; }
+                const name = String(message.name || 'Guest').trim().slice(0, 40) || 'Guest';
+                if (wantsHost) {
+                    if (room.hostId && room.hostId !== id) {
+                        pokerError('That room code is already in use. Create a new room and try again.', true);
+                        return;
+                    }
+                    room.hostId = room.hostId || id;
+                    if (POKER_DECKS[message.deckId] && !room.participants.size) room.deckId = message.deckId;
+                }
+                const existing = room.participants.get(id);
+                if (existing && existing.ws && existing.ws !== ws) {
+                    try { existing.ws.close(1008, 'Reconnected elsewhere'); } catch { /* already gone */ }
+                }
+                if (!existing && room.participants.size >= 64) {
+                    pokerError('This room already has 64 people in it.', true);
+                    return;
+                }
+                if (existing) { existing.name = name; existing.ws = ws; }
+                else room.participants.set(id, { id, name, vote: null, joinedAt: Date.now(), ws });
+                ws._pokerId = id;
+                pokerBroadcast(room);
+                return;
+            }
+            const me = ws._pokerId ? room.participants.get(ws._pokerId) : null;
+            if (!me || me.ws !== ws) { pokerError('Join the room before voting.'); return; }
+            const isHost = me.id === room.hostId;
+            if (message.type === 'vote') {
+                if (room.revealed) return;
+                const value = message.value == null ? null : String(message.value);
+                if (value !== null && !pokerValues(room.deckId).includes(value)) return;
+                me.vote = value;
+                pokerBroadcast(room);
+            } else if (message.type === 'name') {
+                const name = String(message.name || '').trim().slice(0, 40);
+                if (name) { me.name = name; pokerBroadcast(room); }
+            } else if (message.type === 'reveal' && isHost) {
+                room.revealed = true;
+                pokerBroadcast(room);
+            } else if (message.type === 'hide' && isHost) {
+                room.revealed = false;
+                pokerBroadcast(room);
+            } else if (message.type === 'clear' && isHost) {
+                room.participants.forEach(p => { p.vote = null; });
+                room.revealed = false;
+                pokerBroadcast(room);
+            } else if (message.type === 'topic' && isHost) {
+                room.topic = String(message.topic || '').slice(0, 200);
+                pokerBroadcast(room);
+            } else if (message.type === 'deck' && isHost && POKER_DECKS[message.deckId] && message.deckId !== room.deckId) {
+                room.deckId = message.deckId;
+                room.participants.forEach(p => { p.vote = null; });
+                room.revealed = false;
+                pokerBroadcast(room);
+            }
+        });
+        ws.on('error', () => ws.terminate());
+        ws.on('close', () => {
+            const id = ws._pokerId;
+            if (!id) return;
+            const participant = room.participants.get(id);
+            if (!participant || participant.ws !== ws) return;
+            room.participants.delete(id);
+            if (room.hostId === id) {
+                const next = [...room.participants.values()].sort((a, b) => a.joinedAt - b.joinedAt)[0];
+                room.hostId = next ? next.id : null;
+            }
+            if (!room.participants.size) pokerRooms.delete(code);
+            else pokerBroadcast(room);
+        });
+    }
 
     function send(client, message) {
         if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify(message));
@@ -470,6 +611,10 @@ function createSyncServer(options) {
 
     wss.on('connection', (ws, request) => {
         const params = new URL(request.url, 'http://localhost').searchParams;
+        if (params.get('mode') === 'poker') {
+            handlePokerConnection(ws, params);
+            return;
+        }
         if (params.get('mode') === 'files') {
             fileSharing.connect(ws, request);
             return;
@@ -669,7 +814,7 @@ function createSyncServer(options) {
         fileSharing.close();
         rooms.forEach(room => clearTimeout(room.commit?.timer));
     });
-    return { server, wss, rooms };
+    return { server, wss, rooms, pokerRooms };
 }
 
 if (require.main === module) {

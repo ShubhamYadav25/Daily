@@ -22,6 +22,16 @@
         return window.React.createElement.apply(window.React, arguments);
     };
 
+    var PillSelect = window.PillSelect || function (props) {
+        return h('select', {
+            className: 'fselect', value: props.value, disabled: props.disabled,
+            'aria-label': props.ariaLabel, style: props.style,
+            onChange: function (e) { props.onChange(e.target.value); }
+        }, (props.options || []).map(function (o) {
+            return h('option', { key: String(o.value), value: o.value, disabled: o.disabled }, o.label);
+        }));
+    };
+
     /* ══════════════════════════════════════════════════════════
        PURE HELPERS
        ══════════════════════════════════════════════════════════ */
@@ -665,25 +675,26 @@
                     ),
                     h('div', { className: 'ds-card' },
                         h('div', { className: 'ds-card-title' }, 'Typography'),
-                        field('Pairing preset', h('select', {
-                            className: 'ds-input', value: pairingValue, 'aria-label': 'Font pairing preset',
-                            onChange: function (e) {
+                        field('Pairing preset', h(PillSelect, {
+                            value: pairingValue, ariaLabel: 'Font pairing preset',
+                            options: [{ value: '', label: 'Custom pairing' },
+                                ...PAIRING_PRESETS.map(function (p) { return { value: p.name, label: p.name + ' — ' + p.heading + ' / ' + p.body }; })],
+                            onChange: function (value) {
                                 var preset = null;
-                                PAIRING_PRESETS.forEach(function (p) { if (p.name === e.target.value) preset = p; });
+                                PAIRING_PRESETS.forEach(function (p) { if (p.name === value) preset = p; });
                                 if (preset) updateFoundations({ fontHeading: preset.heading, fontBody: preset.body });
                             }
-                        },
-                            h('option', { value: '' }, 'Custom pairing'),
-                            PAIRING_PRESETS.map(function (p) { return h('option', { key: p.name, value: p.name }, p.name + ' — ' + p.heading + ' / ' + p.body); })
-                        )),
-                        field('Heading font', h('select', {
-                            className: 'ds-input', value: clean.fontHeading, 'aria-label': 'Heading font',
-                            onChange: function (e) { updateFoundations({ fontHeading: e.target.value }); }
-                        }, FONT_OPTIONS.map(function (f) { return h('option', { key: 'h' + f.family, value: f.family }, f.family + ' (' + f.category + ')'); }))),
-                        field('Body font', h('select', {
-                            className: 'ds-input', value: clean.fontBody, 'aria-label': 'Body font',
-                            onChange: function (e) { updateFoundations({ fontBody: e.target.value }); }
-                        }, FONT_OPTIONS.map(function (f) { return h('option', { key: 'b' + f.family, value: f.family }, f.family + ' (' + f.category + ')'); }))),
+                        })),
+                        field('Heading font', h(PillSelect, {
+                            value: clean.fontHeading, ariaLabel: 'Heading font',
+                            options: FONT_OPTIONS.map(function (f) { return { value: f.family, label: f.family + ' (' + f.category + ')' }; }),
+                            onChange: function (value) { updateFoundations({ fontHeading: value }); }
+                        })),
+                        field('Body font', h(PillSelect, {
+                            value: clean.fontBody, ariaLabel: 'Body font',
+                            options: FONT_OPTIONS.map(function (f) { return { value: f.family, label: f.family + ' (' + f.category + ')' }; }),
+                            onChange: function (value) { updateFoundations({ fontBody: value }); }
+                        })),
                         h('div', { className: 'ds-type-preview' },
                             h('div', { style: { fontFamily: tokens.font.headingStack, fontSize: 26, fontWeight: 700, lineHeight: 1.2 } }, 'Aa — Design once'),
                             h('p', { style: { fontFamily: tokens.font.bodyStack, fontSize: 13.5, lineHeight: 1.55, margin: '6px 0 0' } }, 'Body text in ' + tokens.font.body + ' at reading size, so the pairing is judged on real copy, not just glyphs.')

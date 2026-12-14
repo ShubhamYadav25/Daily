@@ -17,6 +17,16 @@
         return window.React.createElement.apply(window.React, arguments);
     };
 
+    var PillSelect = window.PillSelect || function (props) {
+        return h('select', {
+            className: 'fselect', value: props.value, disabled: props.disabled,
+            'aria-label': props.ariaLabel, style: props.style,
+            onChange: function (e) { props.onChange(e.target.value); }
+        }, (props.options || []).map(function (o) {
+            return h('option', { key: String(o.value), value: o.value, disabled: o.disabled }, o.label);
+        }));
+    };
+
     /* ══════════════════════════════════════════════════════════
        PURE TEXT HELPERS
        ══════════════════════════════════════════════════════════ */
@@ -907,17 +917,17 @@
     }
 
     function Select(props) {
-        return h('select', {
+        return h(PillSelect, {
             value: props.value,
-            onChange: function (event) { props.onChange(event.target.value); },
+            ariaLabel: props.title || props.label,
             title: props.title,
-            'aria-label': props.title || props.label,
-            style: Object.assign({}, INPUT, { cursor: 'pointer', padding: '6px 8px' }, props.style || {})
-        }, (props.options || []).map(function (option) {
-            var value = typeof option === 'string' ? option : option.value;
-            var label = typeof option === 'string' ? option : option.label;
-            return h('option', { key: value, value: value }, label);
-        }));
+            disabled: props.disabled,
+            style: props.style,
+            options: (props.options || []).map(function (option) {
+                return typeof option === 'string' ? { value: option, label: option } : { value: option.value, label: option.label };
+            }),
+            onChange: function (value) { props.onChange(value); }
+        });
     }
 
     function Check(props) {
