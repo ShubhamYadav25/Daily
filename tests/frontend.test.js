@@ -434,6 +434,7 @@ test('backlog tab wiring: groups persisted, tickets move to board columns', () =
     assert.ok(source.includes("['backlog', 'Backlog', 'Layers']"));
     assert.ok(source.includes('New epic — e.g. Mobile app'));
     assert.ok(source.includes("label: 'Move to board'"));
+    assert.ok(source.includes("{orgSession && boardTab === 'backlog' ? ("), 'backlog view only for org sessions');
     assert.equal(source.includes("label: 'TO DO'"), false);
 });
 

@@ -38,6 +38,25 @@ const SURVEY_DDL = [
     `CREATE INDEX IF NOT EXISTS responses_survey_idx ON responses(survey_id)`
 ];
 
+/* Feedback messages are stored durably first; Telegram is a best-effort
+   notification on top. Without this table, missing Telegram env vars
+   meant submissions were lost (503) even though the database that the
+   rest of the app already uses was right there. */
+const FEEDBACK_DDL = [
+    `CREATE TABLE IF NOT EXISTS feedback_messages (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  name TEXT,
+  email TEXT,
+  rating INTEGER NOT NULL DEFAULT 0,
+  view TEXT,
+  ip_hash TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)`,
+    `CREATE INDEX IF NOT EXISTS feedback_messages_created_idx ON feedback_messages(created_at DESC)`
+];
+
 /* Public per-question aggregates for a survey from raw answer objects.
    Deliberately mirrors the client-side analysis shape, computes counts
    only — free-text values never leave the server through this path. */
@@ -126,6 +145,29 @@ function createSyncServer(options) {
     function hashRespondent(token) {
         return createHash('sha256').update(String(token)).digest('hex');
     }
+    /* Rate-limit identity behind the Render proxy: the last
+       X-Forwarded-For entry is the real client (earlier entries are
+       client-supplied). Without this everyone shares the proxy IP's
+       single bucket and feedback 429s for all users at once. */
+    function feedbackClientIp(request) {
+        const forwarded = String(request.headers['x-forwarded-for'] || '');
+        const parts = forwarded.split(',').map(v => v.trim()).filter(Boolean);
+        const candidate = parts.length ? parts[parts.length - 1] : '';
+        if (candidate && candidate.length <= 64 && /^[0-9a-fA-F:.]+$/.test(candidate)) return candidate;
+        return request.socket.remoteAddress || 'unknown';
+    }
+    let feedbackPoolReady = null;
+    function feedbackDb() {
+        const pool = getSurveyPool();
+        if (!pool) return null;
+        if (!feedbackPoolReady) {
+            feedbackPoolReady = (async () => {
+                for (const statement of FEEDBACK_DDL) await pool.query(statement);
+                return pool;
+            })().catch(error => { feedbackPoolReady = null; throw error; });
+        }
+        return feedbackPoolReady;
+    }
     /* Organizations/members/boards share the surveys Postgres pool;
        without DATABASE_URL the org API answers 503 and Individual
        mode (localStorage) is completely unaffected. */
@@ -141,6 +183,43 @@ function createSyncServer(options) {
         let pathname = new URL(request.url, 'http://localhost').pathname;
         if (/^\/poll\/[^/]+$/.test(pathname)) pathname = '/src/tools/poll-share.html';
         else if (/^\/survey\/[^/]+$/.test(pathname)) pathname = '/src/tools/survey-share.html';
+        if (pathname === '/feedback/list') {
+            /* Admin-only readback of stored feedback (SURVEY_ADMIN_TOKEN). */
+            response.setHeader('Access-Control-Allow-Origin', '*');
+            response.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+            response.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Token');
+            response.setHeader('Cache-Control', 'no-store');
+            if (request.method === 'OPTIONS') {
+                response.writeHead(204);
+                response.end();
+                return;
+            }
+            const replyList = (status, obj) => {
+                response.writeHead(status, { 'Content-Type': 'application/json' });
+                response.end(JSON.stringify(obj));
+            };
+            const expected = process.env.SURVEY_ADMIN_TOKEN || '';
+            if (!expected || request.headers['x-admin-token'] !== expected) {
+                console.warn('[feedback-debug] list rejected 401 admin token mismatch (configured=' + !!expected + ')');
+                replyList(401, { error: 'Admin token required' });
+                return;
+            }
+            (async () => {
+                try {
+                    const fdb = feedbackDb();
+                    if (!fdb) return replyList(503, { error: 'Feedback database is not configured' });
+                    const db = await fdb;
+                    const found = await db.query(
+                        'SELECT id, title, body, name, email, rating, view, created_at FROM feedback_messages ORDER BY created_at DESC LIMIT 100');
+                    console.log('[feedback-debug] list returned ' + found.rows.length + ' messages');
+                    return replyList(200, { messages: found.rows });
+                } catch (error) {
+                    console.error('feedback list failed', error && error.message);
+                    return replyList(500, { error: 'Could not load feedback' });
+                }
+            })();
+            return;
+        }
         if (pathname === '/feedback') {
             // Feedback form -> Telegram channel. Token/chat id live only in env
             // (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID) — never in frontend code.
@@ -179,59 +258,90 @@ function createSyncServer(options) {
                     response.writeHead(status, { 'Content-Type': 'application/json' });
                     response.end(JSON.stringify(obj));
                 };
-                if (tooBig) return reply(413, { error: 'Feedback too large' });
+                console.log('[feedback-debug] POST received bytes=' + size);
+                if (tooBig) { console.warn('[feedback-debug] rejected 413 too large bytes=' + size); return reply(413, { error: 'Feedback too large' }); }
                 let payload;
                 try { payload = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); }
-                catch { return reply(400, { error: 'Invalid JSON' }); }
+                catch (error) { console.warn('[feedback-debug] rejected 400 invalid JSON:', error && error.message); return reply(400, { error: 'Invalid JSON' }); }
                 // Honeypot: bots fill the hidden field — pretend success, drop silently.
-                if (typeof payload.website === 'string' && payload.website.trim()) return reply(200, { ok: true });
+                if (typeof payload.website === 'string' && payload.website.trim()) {
+                    console.warn('[feedback-debug] honeypot triggered — dropped silently (pretend ok)');
+                    return reply(200, { ok: true });
+                }
                 const title = String(payload.title || '').trim().slice(0, 200);
                 const body = String(payload.body || '').trim().slice(0, 4000);
                 const name = String(payload.name || '').trim().slice(0, 120);
                 const email = String(payload.email || '').trim().slice(0, 120);
                 const view = String(payload.view || '').trim().slice(0, 40);
                 const rating = Number.isInteger(payload.rating) ? Math.min(5, Math.max(0, payload.rating)) : 0;
-                if (!title || !body) return reply(400, { error: 'Title and body are required' });
+                if (!title || !body) {
+                    console.warn('[feedback-debug] rejected 400 missing title/body titleLen=' + title.length + ' bodyLen=' + body.length);
+                    return reply(400, { error: 'Title and body are required' });
+                }
                 // Light rate limit: 10 submissions per IP per hour.
-                const ip = request.socket.remoteAddress || 'unknown';
+                const ip = feedbackClientIp(request);
                 const now = Date.now();
                 const hits = (feedbackHits.get(ip) || []).filter(t => now - t < 3600000);
-                if (hits.length >= 10) return reply(429, { error: 'Too many submissions — please try again later' });
+                console.log('[feedback-debug] submission ip=' + ip + ' hitsInWindow=' + hits.length + ' title="' + title.slice(0, 40) + '" rating=' + rating + ' bodyLen=' + body.length + ' name=' + (name || '-') + ' view=' + (view || '-'));
+                if (hits.length >= 10) {
+                    console.warn('[feedback-debug] rate-limited 429 ip=' + ip + ' hits=' + hits.length);
+                    return reply(429, { error: 'Too many submissions — please try again later' });
+                }
                 hits.push(now);
                 feedbackHits.set(ip, hits);
+                /* Durable store first: feedback must survive even when
+                   Telegram env vars are unset or delivery fails. */
+                let stored = false;
+                console.log('[feedback-debug] store attempt dbConfigured=' + !!feedbackDb());
+                try {
+                    const fdb = feedbackDb();
+                    if (fdb) {
+                        await (await fdb).query(
+                            'INSERT INTO feedback_messages(title, body, name, email, rating, view, ip_hash) VALUES($1,$2,$3,$4,$5,$6,$7)',
+                            [title, body, name || null, email || null, rating, view || null, hashRespondent(ip)]);
+                        stored = true;
+                        console.log('[feedback-debug] stored in database');
+                    } else {
+                        console.warn('[feedback-debug] no database configured (DATABASE_URL missing) — skipping store');
+                    }
+                } catch (error) {
+                    console.error('[feedback-debug] feedback store failed', error && error.message);
+                }
+                let sent = false;
                 const token = process.env.TELEGRAM_BOT_TOKEN || '';
                 const chatId = process.env.TELEGRAM_CHAT_ID || '';
-                if (!token || !chatId) return reply(503, { error: 'Feedback is not configured yet' });
-                const stars = rating ? '★'.repeat(rating) + '☆'.repeat(5 - rating) + ' (' + rating + '/5)' : '—';
-                const text = [
-                    '📬 New Daily feedback',
-                    '',
-                    'Title: ' + title,
-                    'Rating: ' + stars,
-                    '',
-                    body,
-                    '',
-                    '—',
-                    ...(name || email ? ['From: ' + [name, email ? '<' + email + '>' : ''].filter(Boolean).join(' ')] : []),
-                    'View: ' + (view || 'unknown'),
-                    new Date().toLocaleString('en-GB', { timeZone: 'UTC' }) + ' UTC'
-                ].join('\n');
-                try {
-                    const tg = await fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true })
-                    });
-                    const data = await tg.json().catch(() => ({}));
-                    if (!tg.ok || !data.ok) {
-                        console.error('Telegram send failed', tg.status, data.description || '');
-                        return reply(502, { error: 'Could not deliver feedback' });
+                console.log('[feedback-debug] telegram configured token=' + !!token + ' chatId=' + !!chatId + ' stored=' + stored);
+                if (token && chatId) {
+                    const stars = rating ? '★'.repeat(rating) + '☆'.repeat(5 - rating) + ' (' + rating + '/5)' : '—';
+                    const text = [
+                        '📬 New Daily feedback',
+                        '',
+                        'Title: ' + title,
+                        'Rating: ' + stars,
+                        '',
+                        body,
+                        '',
+                        '—',
+                        ...(name || email ? ['From: ' + [name, email ? '<' + email + '>' : ''].filter(Boolean).join(' ')] : []),
+                        'View: ' + (view || 'unknown'),
+                        new Date().toLocaleString('en-GB', { timeZone: 'UTC' }) + ' UTC'
+                    ].join('\n');
+                    try {
+                        const tg = await fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true })
+                        });
+                        const data = await tg.json().catch(() => ({}));
+                        if (!tg.ok || !data.ok) console.error('[feedback-debug] Telegram send failed', tg.status, data.description || '(no description)');
+                        else { sent = true; console.log('[feedback-debug] telegram delivered'); }
+                    } catch (error) {
+                        console.error('[feedback-debug] Telegram send error', error && error.message);
                     }
-                    return reply(200, { ok: true });
-                } catch (error) {
-                    console.error('Telegram send error', error);
-                    return reply(502, { error: 'Could not deliver feedback' });
                 }
+                console.log('[feedback-debug] outcome stored=' + stored + ' sent=' + sent + ' -> ' + ((stored || sent) ? 200 : 503));
+                if (stored || sent) return reply(200, { ok: true });
+                return reply(503, { error: 'Feedback is not configured yet' });
             });
             return;
         }

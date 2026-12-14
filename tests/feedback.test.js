@@ -5,9 +5,9 @@ const path = require('node:path');
 const http = require('node:http');
 const { createSyncServer } = require('../Backend/server');
 
-function call(port, method, urlPath, body) {
+function call(port, method, urlPath, body, headers = {}) {
     return new Promise((resolve, reject) => {
-        const req = http.request({ host: '127.0.0.1', port, path: urlPath, method }, res => {
+        const req = http.request({ host: '127.0.0.1', port, path: urlPath, method, headers }, res => {
             let data = '';
             res.on('data', c => { data += c; });
             res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: data }));
@@ -50,6 +50,92 @@ test('feedback wake ping GET returns 200 (no 405) and POST validation still appl
         server.close();
         if (saved.token !== undefined) process.env.TELEGRAM_BOT_TOKEN = saved.token;
         if (saved.chat !== undefined) process.env.TELEGRAM_CHAT_ID = saved.chat;
+    }
+});
+
+test('feedback is stored in the database when Telegram is not configured', async () => {
+    const saved = {
+        token: process.env.TELEGRAM_BOT_TOKEN,
+        chat: process.env.TELEGRAM_CHAT_ID,
+        admin: process.env.SURVEY_ADMIN_TOKEN
+    };
+    delete process.env.TELEGRAM_BOT_TOKEN;
+    delete process.env.TELEGRAM_CHAT_ID;
+    process.env.SURVEY_ADMIN_TOKEN = 'test-admin-token';
+    const rows = [];
+    let seq = 0;
+    const fakePool = {
+        async query(sql, params = []) {
+            const s = sql.replace(/\s+/g, ' ').trim();
+            if (s.startsWith('CREATE')) return { rows: [] };
+            if (s.startsWith('INSERT INTO feedback_messages')) {
+                rows.push({
+                    id: 'fb-' + (++seq), title: params[0], body: params[1], name: params[2],
+                    email: params[3], rating: params[4], view: params[5],
+                    created_at: '2026-12-14T00:00:00Z'
+                });
+                return { rows: [] };
+            }
+            if (s.includes('FROM feedback_messages')) return { rows: [...rows].reverse() };
+            return { rows: [] };
+        }
+    };
+    const { server } = createSyncServer({ surveyPool: fakePool });
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    const port = server.address().port;
+    try {
+        const posted = await call(port, 'POST', '/feedback', JSON.stringify({
+            title: 'Board is slow', body: 'Dragging cards lags', rating: 4, name: 'Tester', view: 'board'
+        }));
+        assert.equal(posted.status, 200);
+        assert.equal(JSON.parse(posted.body).ok, true);
+        assert.equal(rows.length, 1);
+        assert.equal(rows[0].title, 'Board is slow');
+        assert.equal(rows[0].rating, 4);
+
+        const denied = await call(port, 'GET', '/feedback/list');
+        assert.equal(denied.status, 401);
+        const listed = await call(port, 'GET', '/feedback/list', null, { 'x-admin-token': 'test-admin-token' });
+        assert.equal(listed.status, 200);
+        const messages = JSON.parse(listed.body).messages;
+        assert.equal(messages.length, 1);
+        assert.equal(messages[0].title, 'Board is slow');
+    } finally {
+        server.close();
+        if (saved.token !== undefined) process.env.TELEGRAM_BOT_TOKEN = saved.token; else delete process.env.TELEGRAM_BOT_TOKEN;
+        if (saved.chat !== undefined) process.env.TELEGRAM_CHAT_ID = saved.chat; else delete process.env.TELEGRAM_CHAT_ID;
+        if (saved.admin !== undefined) process.env.SURVEY_ADMIN_TOKEN = saved.admin; else delete process.env.SURVEY_ADMIN_TOKEN;
+    }
+});
+
+test('feedback rate limit buckets by forwarded client IP, not the shared proxy', async () => {
+    const saved = { token: process.env.TELEGRAM_BOT_TOKEN, chat: process.env.TELEGRAM_CHAT_ID };
+    delete process.env.TELEGRAM_BOT_TOKEN;
+    delete process.env.TELEGRAM_CHAT_ID;
+    const fakePool = {
+        async query(sql) {
+            const s = sql.replace(/\s+/g, ' ').trim();
+            if (s.startsWith('CREATE') || s.startsWith('INSERT')) return { rows: [] };
+            return { rows: [] };
+        }
+    };
+    const { server } = createSyncServer({ surveyPool: fakePool });
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    const port = server.address().port;
+    try {
+        const payload = JSON.stringify({ title: 'Rate limit probe', body: 'checking buckets' });
+        for (let i = 0; i < 10; i++) {
+            const res = await call(port, 'POST', '/feedback', payload, { 'x-forwarded-for': '203.0.113.7' });
+            assert.equal(res.status, 200, 'submission ' + (i + 1) + ' for first client');
+        }
+        const eleventh = await call(port, 'POST', '/feedback', payload, { 'x-forwarded-for': '203.0.113.7' });
+        assert.equal(eleventh.status, 429);
+        const otherClient = await call(port, 'POST', '/feedback', payload, { 'x-forwarded-for': '203.0.113.7, 198.51.100.9' });
+        assert.equal(otherClient.status, 200, 'bucket keys on the last forwarded hop, not a spoofed first entry');
+    } finally {
+        server.close();
+        if (saved.token !== undefined) process.env.TELEGRAM_BOT_TOKEN = saved.token; else delete process.env.TELEGRAM_BOT_TOKEN;
+        if (saved.chat !== undefined) process.env.TELEGRAM_CHAT_ID = saved.chat; else delete process.env.TELEGRAM_CHAT_ID;
     }
 });
 

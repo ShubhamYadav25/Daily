@@ -9945,7 +9945,7 @@
                        static or JSON) using no-cors so it can never surface a
                        CORS console error, even against an older backend. */
                     const origin = endpoint.replace(/\/feedback$/, '');
-                    fetch(origin + '/', { cache: 'no-store', mode: 'no-cors' }).catch(() => { });
+                    fetch(origin + '/', { cache: 'no-store', mode: 'no-cors' }).catch(e => console.debug('[feedback-debug] wake ping failed', e && e.message));
                 }
                 return () => { document.body.style.overflow = ''; };
             }, []);
@@ -9953,6 +9953,7 @@
             async function postFeedback(payload) {
                 const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
                 const timer = ctrl ? setTimeout(() => ctrl.abort(), 60000) : null;
+                console.log('[feedback-debug] POST', endpoint, 'title="' + String(payload.title || '').slice(0, 40) + '"');
                 try {
                     const res = await fetch(endpoint, {
                         method: 'POST',
@@ -9961,6 +9962,7 @@
                         signal: ctrl ? ctrl.signal : undefined
                     });
                     const data = await res.json().catch(() => null);
+                    console.log('[feedback-debug] response status=' + res.status + ' ok=' + (!!data && data.ok === true));
                     /* Require explicit ok:true — an outdated relay answers unknown
                        paths with 200 {service:...}, which must not count as sent. */
                     if (!res.ok || !data?.ok) {
@@ -9969,6 +9971,9 @@
                         throw err;
                     }
                     return data;
+                } catch (err) {
+                    console.warn('[feedback-debug] POST failed', err && err.name, err && err.message, 'status=' + (err && err.status));
+                    throw err;
                 } finally {
                     if (timer) clearTimeout(timer);
                 }
@@ -9981,6 +9986,7 @@
                     /* Cold-starting relay: one retry after a pause covers most
                        wake-up delays. Validation errors are not retried. */
                     if (err && err.status === 400) throw err;
+                    console.log('[feedback-debug] first attempt failed status=' + (err && err.status) + ' — retrying once');
                     await new Promise(r => setTimeout(r, 2000));
                     return postFeedback(payload);
                 }
@@ -10010,11 +10016,14 @@
                     if (!endpoint) throw new Error('no endpoint');
                     await sendFeedback(payload);
                     addToast('Thank you! We will get back to you soon.', 'success');
-                } catch {
+                } catch (err) {
                     /* Offline or relay not configured yet: keep it on this device
                        and flush automatically next visit. */
+                    console.warn('[feedback-debug] submit failed status=' + (err && err.status) + ' — queued to outbox');
                     queueOutbox(payload);
-                    addToast('Thank you! Saved on this device — we will send it automatically and get back to you.', 'success');
+                    addToast(err && err.status === 429
+                        ? 'Too many submissions right now — saved on this device and will send automatically.'
+                        : 'Thank you! Saved on this device — we will send it automatically and get back to you.', 'success');
                 }
                 onClose();
             }
@@ -23144,6 +23153,7 @@
                 if (!queued.length) return;
                 feedbackFlushing.current = true;
                 try {
+                    console.log('[feedback-debug] flushing outbox count=' + queued.length);
                     const remaining = [];
                     for (const item of queued) {
                         try {
@@ -23153,9 +23163,14 @@
                                 body: JSON.stringify(item)
                             });
                             const data = await res.json().catch(() => null);
+                            console.log('[feedback-debug] flush item status=' + res.status + ' ok=' + (!!data && data.ok === true));
                             if (!res.ok || !data?.ok) remaining.push(item);
-                        } catch { remaining.push(item); }
+                        } catch (e) {
+                            console.warn('[feedback-debug] flush item failed', e && e.message);
+                            remaining.push(item);
+                        }
                     }
+                    console.log('[feedback-debug] flush done remaining=' + remaining.length);
                     try { localStorage.setItem('daily_feedback_outbox', JSON.stringify(remaining)); } catch { }
                 } finally {
                     feedbackFlushing.current = false;
@@ -26270,6 +26285,7 @@
                         />
                     )}
                     <div className={'feature-view-host' + (activeView === 'board' ? '' : ' is-hidden')}>
+                    {orgSession && (
                     <div style={{ display: 'flex', gap: 6, padding: '10px 14px 0' }}>
                         {[['board', 'Board', 'Columns3'], ['backlog', 'Backlog', 'Layers']].map(([id, label, icon]) => (
                             <button key={id} type="button" onClick={() => setBoardTab(id)} aria-pressed={boardTab === id}
@@ -26278,7 +26294,8 @@
                             </button>
                         ))}
                     </div>
-                    {boardTab === 'backlog' ? (
+                    )}
+                    {orgSession && boardTab === 'backlog' ? (
                         <div className="board-wrap"><BacklogView cols={visibleCols} items={filteredCards.BACKLOG || []} groups={backlogGroups}
                             byId={allCardsById} assigneesById={orgBoard ? Object.fromEntries((orgBoard.members || []).map(m => [m.id, m])) : {}} now={now}
                             onOpenCard={(card, colId) => { rememberLastCard(card, colId); setFollowHost(false); setOpenCard(card); setOpenCardCol(colId); }}
