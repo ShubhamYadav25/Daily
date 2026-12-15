@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Daily — Updated Header Design (Desktop/Tablet Current + Mobile Suggested)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{--bg:#0e0f11;--surface:#171a1e;--surface2:#1e2228;--line:#2a2f37;--text:#eceae6;--muted:#9a9a96;--soft:#6f747b;--blue:#8fb3ff;--green:#8fd6a6;--amber:#e7c77a;}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:'DM Sans',system-ui,sans-serif;background:#0a0c0f;color:var(--text);line-height:1.4;}
+  .wrap{max-width:1440px;margin:0 auto;padding:28px 24px 60px;}
+  .top h1{margin:0;font-size:28px;font-weight:600;letter-spacing:-.02em;}
+  .top p{margin:6px 0 20px;color:var(--muted);font-size:14px;max-width:900px;}
+  .stage{background:linear-gradient(180deg,#12151a,#0f1114);border:1px solid var(--line);border-radius:24px;padding:24px;overflow:auto;min-height:760px;}
+  .label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.08em;margin:0 0 12px;}
+  .caption{margin-top:10px;color:var(--muted);font-size:12px;text-align:center;}
+  .frame{background:var(--bg);border:1px solid #2a3038;border-radius:18px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.35);margin:0 auto 26px;position:relative;}
+  .frame.desktop{width:100%;max-width:1200px;}
+  .frame.tablet{width:100%;max-width:820px;}
+  .frame.phone{width:100%;max-width:390px;border-radius:28px;border-width:6px;border-color:#252a31;}
+  .frame-bar{height:32px;background:#171a1f;border-bottom:1px solid #272c34;display:flex;align-items:center;padding:0 12px;gap:6px;}
+  .frame-bar i{width:8px;height:8px;border-radius:50%;background:#3a4049;display:inline-block;}
+  .frame-bar i:nth-child(2){background:#454b55}.frame-bar i:nth-child(3){background:#565d68}
+  .frame-body{padding:16px;min-height:300px;}
+  /* header shared */
+  .hdr{height:54px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid #24292f;background:#111318;}
+  .brand{display:flex;align-items:center;gap:9px;margin-right:6px;flex:0 0 auto;}
+  .logo-tile{width:28px;height:28px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;color:#111;background:linear-gradient(135deg,#f4f1ec,#aaa59c);box-shadow:inset 0 0 0 1px rgba(255,255,255,.25);}
+  .brand-word{font-size:17px;font-weight:600;letter-spacing:-.02em;color:#f0eeea;}
+  .brand-word span{color:#8a8f96;}
+  .ibtn{width:34px;height:34px;border:1px solid #282e36;background:#181b20;color:#aeb3bb;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:15px;flex:0 0 auto;position:relative;}
+  .ibtn.primary{background:#eceae6;color:#111;border-color:#eceae6;}
+  .ibtn.active{color:var(--blue);border-color:#354a68;background:#1c2633;}
+  .ibtn small{position:absolute;bottom:2px;font-size:7px;color:inherit;opacity:.75;}
+  .pill{display:inline-flex;align-items:center;gap:7px;padding:7px 10px;border:1px solid #2a3038;border-radius:999px;color:#b8b6b1;font-size:12px;background:#16191e;}
+  .pill.blue{color:#acc4ef;border-color:#334562;background:#172130;}
+  .pill.green{color:#a9dcb8;border-color:#31513b;background:#16241b;}
+  .pill.stat{background:#1c2026;border-color:#303842;color:#d3d0cb;}
+  .hdr-right{margin-left:auto;display:flex;align-items:center;gap:6px;}
+  .search-mini{display:flex;align-items:center;gap:8px;border:1px solid #2a3038;background:#15181d;color:#7f858e;border-radius:9px;padding:7px 10px;font-size:12px;min-width:150px;}
+  .kbd{font-size:10px;border:1px solid #353b44;padding:1px 5px;border-radius:4px;color:#666c75;}
+  .avatar{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#c4b7a6,#6d665d);color:#171717;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;}
+  .more{display:inline-flex;align-items:center;gap:6px;padding:7px 10px;border-radius:9px;border:1px solid #2a3038;background:#181b20;color:#b8b6b1;font-size:12px;}
+  .space{height:1px;flex:1 1 auto;}
+  .divider{width:1px;height:22px;background:#2a3038;margin:0 4px;flex:0 0 auto;}
+  /* current desktop/tablet header: many actual icons */
+  .iconset{display:flex;gap:4px;align-items:center;}
+  /* bento */
+  .bento{display:grid;grid-template-columns:1.4fr 1fr;gap:12px;padding:16px;}
+  .tile{background:#171a1f;border:1px solid #262c34;border-radius:16px;padding:18px;}
+  .tile.hero{grid-column:1/-1;background:radial-gradient(ellipse at 80% 10%,#343a45,#171a1f 70%);min-height:170px;}
+  .tile h3{margin:0 0 12px;font-size:14px;color:#dad7d2;font-weight:600;}
+  .tile .greet{font-size:30px;font-weight:600;letter-spacing:-.02em;margin:0 0 8px;}
+  .tile .quote{color:#aaa8a3;font-size:13px;margin:0;}
+  .skeleton{height:9px;background:#272c33;border-radius:99px;margin-bottom:10px;}
+  .skeleton.w80{width:80%}.skeleton.w60{width:60%}.skeleton.w40{width:40%}
+  /* mobile more sheet */
+  .menu{position:absolute;top:60px;right:8px;width:244px;background:#161a1f;border:1px solid #2b3139;border-radius:14px;padding:10px;z-index:10;box-shadow:0 18px 40px rgba(0,0,0,.45);}
+  .menu-item{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;color:#c8c6c1;font-size:13px;}
+  .menu-head{padding:7px 10px;font-size:10px;color:#686e77;letter-spacing:.08em;text-transform:uppercase;}
+  .bottom-nav{position:absolute;left:0;right:0;bottom:0;height:58px;background:#12151a;border-top:1px solid #262c34;display:flex;align-items:center;justify-content:space-around;}
+  .bottom-nav .ibtn{border:none;background:none;flex-direction:column;gap:2px;height:44px;}
+  .summary{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:24px;}
+  .sc{background:#14171b;border:1px solid #252a30;border-radius:14px;padding:16px;}
+  .sc h4{margin:0 0 8px;font-size:13px;color:#e6e3de;}
+  .sc p{margin:0;color:var(--muted);font-size:12px;line-height:1.7;}
+  .sc.good h4{color:#bfe3c9}
+  @media(max-width:1000px){.summary{grid-template-columns:1fr;}.bento{grid-template-columns:1fr;}.tile.hero{grid-column:auto}.frame.desktop .hdr-right .pill{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>Daily — Updated Header Design</h1>
+    <p>Updated: <strong>desktop and tablet keep the current header, but the separate Home icon is removed</strong> — the logo/company mark itself redirects to Home. Mobile keeps the suggested compact bar + More sheet.</p>
+  </div>
+
+  <div class="stage">
+    <p class="label">Desktop — current header kept as-is</p>
+    <div class="frame desktop">
+      <div class="frame-bar"><i></i><i></i><i></i></div>
+      <div class="hdr">
+        <div class="brand"><span class="logo-tile">D</span><span class="brand-word">Daily<span>.</span></span></div>
+        <span class="pill stat">24 tasks</span>
+        <span class="pill" style="color:#e39a9a;border-color:#5a3131;">⚠ 2</span>
+        <span class="pill green">✓ 3</span>
+        <div class="hdr-right">
+          <span class="search-mini">Search <span class="kbd">⌘K</span></span>
+          <span class="ibtn">⌕</span>
+          <span class="ibtn">◫</span>
+          <span class="ibtn">🎙</span>
+          <span class="ibtn">✎</span>
+          <span class="ibtn">{ }</span>
+          <span class="ibtn">⌘</span>
+          <span class="ibtn">👥</span>
+          <span class="ibtn">🏢</span>
+          <span class="ibtn">?</span>
+        </div>
+      </div>
+      <div class="frame-body"><div class="bento">
+        <div class="tile hero"><p class="greet">Good morning, Satyam.</p><p class="quote">“Small steps, steady progress.”</p></div>
+        <div class="tile"><h3>Today</h3><div class="skeleton"></div><div class="skeleton w80"></div><div class="skeleton w60"></div></div>
+        <div class="tile"><h3>Quick tools</h3><div class="skeleton w40"></div><div class="skeleton w80"></div></div>
+      </div></div>
+    </div>
+    <div class="caption">Desktop: same header, only the separate Home icon is removed — the logo/brand goes Home.</div>
+
+    <p class="label" style="margin-top:34px;">Tablet — same current header view kept</p>
+    <div class="frame tablet">
+      <div class="frame-bar"><i></i><i></i><i></i></div>
+      <div class="hdr" style="height:auto;min-height:54px;flex-wrap:wrap;padding:8px 12px;row-gap:6px;">
+        <div class="brand"><span class="logo-tile">D</span><span class="brand-word">Daily<span>.</span></span></div>
+        <span class="pill stat">24</span>
+        <div class="hdr-right" style="margin-left:auto;">
+          <span class="ibtn">⌕</span>
+          <span class="ibtn">◫</span>
+          <span class="ibtn">🎙</span>
+          <span class="ibtn">▦</span>
+          <span class="ibtn">✎</span>
+          <span class="ibtn">{ }</span>
+          <span class="ibtn">⌘</span>
+          <span class="ibtn">🏢</span>
+          <span class="ibtn">?</span>
+        </div>
+      </div>
+      <div class="frame-body"><div class="bento">
+        <div class="tile hero"><p class="greet">Good morning, Satyam.</p></div>
+        <div class="tile"><h3>Today</h3><div class="skeleton"></div><div class="skeleton w60"></div></div>
+        <div class="tile"><h3>Day snapshot</h3><div class="skeleton w40"></div><div class="skeleton w80"></div></div>
+      </div></div>
+    </div>
+    <div class="caption">Tablet: same header, only the separate Home icon is removed — the logo/brand goes Home.</div>
+
+    <p class="label" style="margin-top:34px;">Mobile — suggested compact bar + one “More” sheet</p>
+    <div class="frame phone">
+      <div class="hdr" style="height:50px;padding:0 8px;">
+        <div class="brand" style="gap:6px;margin:0;"><span class="logo-tile" style="width:24px;height:24px;">D</span></div>
+        <div class="hdr-right" style="gap:4px;">
+          <span class="ibtn" style="width:30px;height:30px;">⌕</span>
+          <span class="ibtn primary" style="width:30px;height:30px;">▦</span>
+          <span class="ibtn" style="width:30px;height:30px;">✎</span>
+          <span class="more">⋯ More</span>
+        </div>
+      </div>
+      <div class="frame-body" style="padding-bottom:78px;">
+        <div class="tile" style="padding:14px;"><p style="margin:0;font-size:18px;font-weight:600;">Good morning, Satyam.</p></div>
+        <div class="tile" style="padding:14px;margin-top:10px;"><h3>Today</h3><div class="skeleton"></div><div class="skeleton w80"></div></div>
+        <div class="menu">
+          <div class="menu-head">Workspace</div>
+          <div class="menu-item">⌂ Home</div>
+          <div class="menu-item">▦ Board</div>
+          <div class="menu-item">✎ Scratch Pad</div>
+          <div class="menu-head">Features</div>
+          <div class="menu-item">{ } Developer</div>
+          <div class="menu-item">🎨 Design</div>
+          <div class="menu-item">👥 Team</div>
+          <div class="menu-head">Tools & account</div>
+          <div class="menu-item">⚙ Settings</div>
+          <div class="menu-item">↻ Sync</div>
+          <div class="menu-item">🏢 Organization</div>
+          <div class="menu-item">? Help</div>
+        </div>
+        <div class="bottom-nav">
+          <span class="ibtn active">⌂<small>Home</small></span>
+          <span class="ibtn">▦<small>Board</small></span>
+          <span class="ibtn primary">＋</span>
+          <span class="ibtn">✎<small>Notes</small></span>
+          <span class="ibtn">⋯<small>More</small></span>
+        </div>
+      </div>
+    </div>
+    <div class="caption">Mobile: compact top bar plus one bottom bar — the “More” sheet keeps every hidden icon accessible.</div>
+  </div>
+
+  <div class="summary">
+    <div class="sc good"><h4>Desktop</h4><p>Current header kept: logo/brand + stats + search + all action icons. Separate Home icon removed.</p></div>
+    <div class="sc good"><h4>Tablet</h4><p>Same current header view; separate Home icon removed. Logo/brand stays the Home action.</p></div>
+    <div class="sc"><h4>Mobile (new)</h4><p>Suggested compact bar: logo · search · board · scratch · More, plus a bottom nav and a More sheet with every icon grouped.</p></div>
+  </div>
+</div>
+</body>
+</html>

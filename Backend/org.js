@@ -961,15 +961,17 @@ function createOrgService(options) {
         for (let attempt = 0; attempt < 6; attempt++) {
             const id = generateRoomId();
             try {
+                let updatedAt = null;
                 await withTx(async db => {
-                    await db.query('INSERT INTO split_groups(id, group_data, owner_key) VALUES($1,$2,$3)',
+                    const inserted = await db.query('INSERT INTO split_groups(id, group_data, owner_key) VALUES($1,$2,$3) RETURNING updated_at',
                         [id, JSON.stringify(group), key]);
+                    updatedAt = inserted.rows[0] && inserted.rows[0].updated_at;
                     if (key) {
                         await db.query('INSERT INTO split_group_accounts(group_id, account_key) VALUES($1,$2) ON CONFLICT DO NOTHING',
                             [id, key]);
                     }
                 });
-                return { id, group };
+                return { id, group, updatedAt };
             } catch (error) {
                 if (!error || error.code !== '23505') throw error;
             }
@@ -987,10 +989,10 @@ function createOrgService(options) {
     async function saveSplitGroup(id, input) {
         const group = cleanGroupData(input && input.group);
         const row = (await q(
-            'UPDATE split_groups SET group_data = $2, updated_at = now() WHERE id = $1 RETURNING id',
+            'UPDATE split_groups SET group_data = $2, updated_at = now() WHERE id = $1 RETURNING id, updated_at',
             [cleanRoomId(id), JSON.stringify(group)])).rows[0];
         if (!row) fail(404, 'No group found with that ID');
-        return { ok: true, id: row.id };
+        return { ok: true, id: row.id, updatedAt: row.updated_at };
     }
 
     async function joinSplitGroup(auth, id, input) {

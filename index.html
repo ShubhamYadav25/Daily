@@ -189,14 +189,17 @@
                 });
             }
 
-            /* ---------- boot UI ---------- */
-            function bootMsg(msg, sub) {
-                var el = document.getElementById('boot-screen');
-                if (!el) return;
-                var m = el.querySelector('.boot-msg');
-                var s = el.querySelector('.boot-sub');
-                if (m && msg) m.textContent = msg;
-                if (s && sub !== undefined) s.textContent = sub;
+            /* The boot screen is the Faithful splash: the icon and "Daily."
+               settle in while bootProgress() drives the progress bar from the
+               real boot phases below. bootError() replaces the whole screen
+               if the first online load fails. */
+
+            /* Cosmetic only — must never throw into the boot path. */
+            function bootProgress(pct) {
+                try {
+                    var bar = document.querySelector('.boot-bar i');
+                    if (bar) bar.style.transform = 'scaleX(' + pct + ')';
+                } catch (e) { /* ignore */ }
             }
 
             function bootError(err) {
@@ -216,33 +219,33 @@
 
             async function boot() {
                 try {
-                    bootMsg('Loading Daily…', 'Reading local cache');
+                    bootProgress(.08);
                     await Promise.allSettled(STYLES.map(loadStylesheet));
+                    bootProgress(.25);
 
                     /* Fetch everything in parallel (cache/network), then
                        execute strictly in order. */
                     var codes = await Promise.all(SCRIPTS.map(function (spec) {
                         return getResource(spec.url).then(function (res) { return res.text(); }).catch(function () { return null; });
                     }));
+                    bootProgress(.55);
                     for (var i = 0; i < SCRIPTS.length; i++) {
-                        bootMsg('Loading Daily…', 'Fetching ' + SCRIPTS[i].id);
                         await loadScript(SCRIPTS[i], codes[i]);
                     }
+                    bootProgress(.78);
 
                     /* optional extras — never block the boot */
                     try {
-                        bootMsg('Loading Daily…', 'Fetching extras');
-                        await Promise.allSettled(OPTIONAL_SCRIPTS.map(loadScript));
+                        await Promise.allSettled(OPTIONAL_SCRIPTS.map(function (spec) { return loadScript(spec); }));
                     } catch (e) { /* ignore */ }
+                    bootProgress(.9);
 
                     if (typeof Babel === 'undefined') throw new Error('Babel standalone did not load');
-
-                    bootMsg('Starting…', 'Compiling application');
-                    await new Promise(function (r) { setTimeout(r, 30); });
 
                     Babel.transformScriptTags();
 
                     setTimeout(function () {
+                        bootProgress(1);
                         var el = document.getElementById('boot-screen');
                         if (el) {
                             el.classList.add('hide');
@@ -1017,11 +1020,8 @@
             box-shadow: 0 0 12px rgba(79, 142, 247, .35)
         }
 
-        /* off state looks off: slashed mic (MicOff icon), muted colour */
-        .voice-btn:not(.active) {
-            color: var(--text3)
-        }
-
+        /* The mic stays as visible as the other header icons; only the
+           listening state changes colour. */
         .voice-btn:not(.active):hover {
             color: var(--text)
         }
@@ -4260,61 +4260,173 @@
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            gap: 14px;
-            background: #0e0f11;
+            gap: 22px;
+            overflow: hidden;
+            /* Faithful splash backdrop: near-black with one static, centered
+               glow behind the icon. Zero animated layers, so nothing repaints
+               per frame while the app boots. */
+            background:
+                radial-gradient(620px 420px at 50% 38%, rgba(47, 125, 255, .10), transparent 62%),
+                #050607;
             color: #e8e9eb;
             font-family: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
             text-align: center;
             padding: 24px;
-            transition: opacity .35s ease
+            contain: paint;
+            transition: opacity .45s cubic-bezier(.4, 0, .2, 1), transform .45s cubic-bezier(.4, 0, .2, 1)
         }
 
         #boot-screen.hide {
             opacity: 0;
+            transform: translateY(-10px) scale(.985);
             pointer-events: none
         }
 
+        /* Faithful splash settle: the tile scales up flat onto the surface
+           with a slight overshoot, then rests. Transform/opacity only (no
+           blur filter): both run on the compositor and stay smooth even
+           while Babel is busy compiling on the main thread. */
+        .boot-icon-wrap {
+            position: relative;
+            z-index: 1;
+            display: inline-flex;
+            line-height: 0;
+            animation: bootIconReveal .95s cubic-bezier(.22, 1, .36, 1) both
+        }
+
+        @keyframes bootIconReveal {
+            0% {
+                opacity: 0;
+                transform: scale(.86) translate3d(0, 10px, 0)
+            }
+            70% {
+                opacity: 1;
+                transform: scale(1) translate3d(0, 0, 0)
+            }
+            85% {
+                transform: scale(1.018)
+            }
+            100% {
+                opacity: 1;
+                transform: scale(1)
+            }
+        }
+
         .boot-icon {
-            width: 72px;
-            height: 72px;
-            border-radius: 18px;
-            animation: bootPulse 1.6s ease-in-out infinite;
-            box-shadow: 0 8px 32px rgba(79, 142, 247, .28)
-        }
-
-        @keyframes bootPulse {
-            0%, 100% { transform: scale(1) }
-            50% { transform: scale(1.07) }
-        }
-
-        @media (prefers-reduced-motion: reduce) {
-            .boot-icon { animation: none }
-            .boot-spinner { animation-duration: 2.4s }
+            display: block;
+            width: min(118px, 30vmin);
+            height: auto;
+            aspect-ratio: 1;
+            border-radius: 28%;
+            filter: drop-shadow(0 22px 36px rgba(0, 0, 0, .55)) drop-shadow(0 0 28px rgba(47, 125, 255, .18))
         }
 
         .boot-logo {
-            font-size: 28px;
+            position: relative;
+            z-index: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            font-size: 34px;
             font-weight: 700;
-            letter-spacing: -1px
+            letter-spacing: -1px;
+            line-height: 1.1
         }
 
-        .boot-logo span {
-            color: #4f8ef7
+        .boot-word { display: inline-flex; align-items: flex-start }
+
+        /* Each letter rises through its own mask, left to right. The extra
+           bottom padding keeps descenders (the "y") from being clipped. */
+        .boot-mask {
+            display: inline-block;
+            overflow: hidden;
+            padding-bottom: .14em;
+            margin-bottom: -.14em
         }
 
-        .boot-spinner {
-            width: 34px;
-            height: 34px;
-            border: 3px solid #242629;
-            border-top-color: #4f8ef7;
-            border-radius: 50%;
-            animation: bootspin .8s linear infinite
+        .boot-letter {
+            display: inline-block;
+            opacity: 0;
+            animation: bootRise .72s cubic-bezier(.16, 1, .3, 1) both;
+            animation-delay: var(--d, 0ms)
         }
 
-        @keyframes bootspin {
-            to {
-                transform: rotate(360deg)
-            }
+        @keyframes bootRise {
+            from { opacity: 0; transform: translate3d(0, 118%, 0) }
+            to { opacity: 1; transform: translate3d(0, 0, 0) }
+        }
+
+        /* The signature dot drops in last and settles with a soft squash.
+           Its blue matches the dot baked into the icon. */
+        .boot-dot {
+            display: inline-block;
+            color: #2f7dff;
+            opacity: 0;
+            animation: bootDotDrop .62s cubic-bezier(.22, 1, .36, 1) both;
+            animation-delay: var(--d, 0ms)
+        }
+
+        @keyframes bootDotDrop {
+            0% { opacity: 0; transform: translate3d(0, -30px, 0) scale(.55) }
+            52% { opacity: 1; transform: translate3d(0, 2px, 0) scale(1.18, .82) }
+            74% { transform: translate3d(0, -4px, 0) scale(.94, 1.06) }
+            100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1) }
+        }
+
+        /* Progress bar + status (Faithful splash). The bootstrap script
+           drives the bar from real boot phases via bootProgress(); the
+           transition keeps phase changes smooth. Transform/opacity only. */
+        .boot-foot {
+            position: relative;
+            z-index: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 14px
+        }
+
+        .boot-bar {
+            width: 132px;
+            height: 3px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, .13);
+            overflow: hidden
+        }
+
+        .boot-bar i {
+            display: block;
+            height: 100%;
+            width: 100%;
+            border-radius: 999px;
+            background: linear-gradient(90deg, #fff, #9db9ff 55%, #2f7dff);
+            transform: scaleX(0);
+            transform-origin: left center;
+            transition: transform .5s cubic-bezier(.4, 0, .2, 1)
+        }
+
+        .boot-status {
+            font-size: 13px;
+            color: #8b9096;
+            min-height: 18px;
+            animation: bootFadeUp .5s ease .55s both
+        }
+
+        @keyframes bootFadeUp {
+            from { opacity: 0; transform: translate3d(0, 4px, 0) }
+            to { opacity: 1; transform: translate3d(0, 0, 0) }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .boot-icon-wrap,
+            .boot-letter,
+            .boot-dot,
+            .boot-status { animation: none }
+
+            .boot-letter,
+            .boot-dot,
+            .boot-status { opacity: 1 }
+
+            .boot-bar i { transition: none }
         }
 
         .boot-msg {
@@ -4926,6 +5038,72 @@
             min-width: 0;
         }
 
+        /* Card description focus mode: mirror Scratch Pad's full-screen editor,
+           with a CSS fixed overlay fallback for mobile browsers that refuse
+           requestFullscreen() on arbitrary elements. */
+        .card-desc-focus {
+            position: fixed;
+            inset: 0;
+            height: 100dvh;
+            z-index: 100000;
+            display: flex;
+            flex-direction: column;
+            padding: 12px;
+            padding-top: max(12px, env(safe-area-inset-top));
+            padding-right: max(12px, env(safe-area-inset-right));
+            padding-bottom: max(12px, env(safe-area-inset-bottom));
+            padding-left: max(12px, env(safe-area-inset-left));
+            background: var(--bg);
+        }
+
+        .card-desc-focus:fullscreen {
+            width: 100%;
+            height: 100%;
+        }
+
+        .card-desc-focus-hdr {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-shrink: 0;
+            padding: 2px 2px 10px;
+        }
+
+        .card-desc-focus-hdr > b {
+            font-size: 14px;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        .card-desc-focus-title {
+            color: var(--text2);
+            font-size: 13px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            flex: 1;
+            min-width: 0;
+        }
+
+        .card-desc-focus .scratch-editor {
+            flex: 1;
+            min-height: 0;
+        }
+
+        @media (max-width: 640px) {
+            .card-desc-focus {
+                padding: 8px;
+                padding-top: max(8px, env(safe-area-inset-top));
+                padding-right: max(8px, env(safe-area-inset-right));
+                padding-bottom: max(8px, env(safe-area-inset-bottom));
+                padding-left: max(8px, env(safe-area-inset-left));
+            }
+            .card-desc-focus-hdr { padding-bottom: 8px; gap: 6px; flex-wrap: wrap; }
+            .card-desc-focus-hdr > b { font-size: 13px; flex: 1 1 auto; }
+            .card-desc-focus-title { display: none; }
+            .card-desc-focus-hdr .btn { padding: 6px 10px; font-size: 12px; flex-shrink: 0; }
+        }
+
         .scratch-window .fp-resize.n,
         .scratch-window .fp-resize.s {
             height: 12px;
@@ -5459,8 +5637,68 @@
         @keyframes homeFogMove { from { transform: translateX(-3%); } to { transform: translateX(3%); } }
         @keyframes homeFlash { 0%,93%,95.6%,100% { opacity: 0; } 94%,95% { opacity: 1; } }
 
-        .home-calm-inner { position: relative; z-index: 2; max-width: 640px; margin: 0 auto; padding: 54px 22px 64px; }
+        .home-calm-inner { position: relative; z-index: 2; max-width: 1040px; margin: 0 auto; padding: 46px 28px 64px; }
         .home-eyebrow { font-size: 11.5px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--text3); }
+
+        /* Calm bento home: one hero tile, quick capture, work and context tiles.
+           Overrides the older single-column home spacing without touching the header. */
+        .home-bento { display: grid; grid-template-columns: 1.45fr 1fr; gap: 16px; align-items: start; }
+        .home-bento-tile { background: var(--bg2); border: 1px solid var(--border2); border-radius: 18px; padding: 20px; min-width: 0; box-shadow: 0 8px 24px rgba(0,0,0,.10); }
+        .home-bento-hero { grid-column: 1 / -1; display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding: 28px; background: radial-gradient(ellipse 70% 120% at 85% 0%, color-mix(in srgb, var(--home-accent) 16%, transparent), transparent 62%), var(--bg2); }
+        .home-bento-hero .home-eyebrow { font-size: 14px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text3); }
+        .home-bento-hero .home-h1 { font-size: 40px; margin-top: 8px; }
+        .home-bento-hero .home-quote { margin-top: 14px; max-width: 520px; }
+        .home-bento-hero-side { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; flex-shrink: 0; min-width: 180px; }
+        .home-bento-weather-big { display: flex; align-items: center; gap: 10px; font-size: 15px; color: var(--text2); white-space: nowrap; }
+        .home-bento-weather-big > span:first-child { font-size: 26px; line-height: 1; }
+        .home-bento-weather-big .w-temp { font-family: 'DM Mono', monospace; font-size: 28px; font-weight: 600; color: var(--text); }
+        .home-bento-weather-big small { display: block; margin-top: 2px; font-size: 13px; color: var(--text3); }
+        .home-bento-capture { grid-column: 1 / -1; padding: 16px 20px; }
+        .home-bento-capture .home-capture { margin-top: 0; }
+        .home-bento-capture .home-added { margin-top: 6px; }
+        .home-bento .home-section { margin-top: 0; }
+        .home-bento .home-sec-head { margin-bottom: 10px; }
+        .home-bento .home-section .home-item { padding: 13px 0; }
+        .home-bento .home-section .home-item:last-child { border-bottom: none; }
+        .home-bento .home-empty { border-bottom: none; }
+        /* Continue tile: resume card + a quiet "yesterday" note (matches the mocked bento). */
+        .home-bento-continue-card .home-sec-head { margin-bottom: 12px; }
+        .home-bento-resume { display: flex; align-items: flex-start; gap: 14px; width: 100%; text-align: left; padding: 6px 0 14px; background: none; border: none; color: var(--text); font-family: inherit; cursor: pointer; }
+        .home-bento-resume-ic { width: 42px; height: 42px; border-radius: 12px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: var(--bg3); border: 1px solid var(--border); color: var(--text2); }
+        .home-bento-resume-body { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+        .home-bento-resume-body b { font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+        .home-bento-resume-body small { font-size: 13px; color: var(--text3); margin-top: 3px; }
+        .home-bento-resume-cta { display: inline-flex; align-items: center; margin-top: 14px; padding: 6px 12px; border-radius: 999px; background: var(--bg3); border: 1px solid var(--border2); color: var(--text2); font-size: 12.5px; font-weight: 600; }
+        .home-bento-resume:hover .home-bento-resume-cta { border-color: var(--home-accent); color: var(--home-accent); }
+        .home-bento-yesterday { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+        .home-bento-yesterday-label { display: block; margin-bottom: 6px; font-size: 11.5px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--text3); }
+        .home-bento-yesterday-text { display: block; width: 100%; text-align: left; padding: 0; background: none; border: none; color: var(--text2); font-family: inherit; font-size: 13.5px; line-height: 1.5; cursor: pointer; }
+        .home-bento-yesterday-text:hover { color: var(--home-accent); }
+        .home-bento-yesterday-text.is-quiet { color: var(--text3); cursor: default; }
+        .home-bento-tools { grid-column: 1 / -1; }
+        .home-bento-tool-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+        .home-bento-tool { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 92px; padding: 14px 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg3); color: var(--text2); font-family: inherit; font-size: 13.5px; cursor: pointer; }
+        .home-bento-tool:hover { border-color: var(--border2); color: var(--text); background: var(--bg4); }
+        .home-bento-tool .home-tool-ic { margin: 0; color: var(--text2); transform: none; }
+        .home-bento-footer { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 0; padding-top: 16px; border-top: 1px solid var(--border); }
+        .home-bento-footer > span:last-child { margin-left: auto; }
+
+        @media (max-width: 900px) {
+            .home-bento { grid-template-columns: 1fr; }
+            .home-bento-hero { padding: 24px; }
+            .home-bento-hero .home-h1 { font-size: 34px; }
+            .home-bento-tool-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        }
+        @media (max-width: 640px) {
+            .home-calm-inner { padding: 24px 14px 44px; }
+            .home-bento { gap: 12px; }
+            .home-bento-hero { flex-direction: column; padding: 20px; }
+            .home-bento-hero .home-h1 { font-size: 27px; }
+            .home-bento-hero-side { align-items: flex-start; }
+            .home-bento-hero-side .home-weather { justify-content: flex-start; }
+            .home-bento-tool-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .home-bento-footer > span:last-child { margin-left: 0; }
+        }
         .home-h1 { font-size: 35px; font-weight: 600; letter-spacing: -.025em; line-height: 1.2; margin-top: 12px; }
         .home-weather { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13.5px; color: var(--text2); min-height: 20px; flex-wrap: wrap; }
         .home-weather .w-temp { font-family: 'DM Mono', monospace; color: var(--text); }
@@ -5902,9 +6140,6 @@
             .header .ibtn .ui-icon { width: 17px; height: 17px; }
             .btn .ui-icon,
             .ibtn .ui-icon { width: 17px; height: 17px; }
-            /* Home icon must not dwarf the logo (22px on mobile): smaller box + glyph */
-            .header .header-home { width: 28px; height: 28px; min-width: 28px; min-height: 28px; }
-            .header .header-home .ui-icon { width: 15px; height: 15px; }
             .btn { min-height: 36px; font-size: 13px; padding: 7px 12px; }
             .feature-view-host .btn,
             .modal .btn { min-height: 36px; font-size: 13px; padding: 7px 12px; }
@@ -6017,8 +6252,6 @@
             .header .header-tool { width: 36px; height: 36px; min-width: 36px; min-height: 36px; }
             .header .ibtn .ui-icon,
             .header .header-tool .ui-icon { width: 16px; height: 16px; }
-            .header .header-home { width: 28px; height: 28px; min-width: 28px; min-height: 28px; }
-            .header .header-home .ui-icon { width: 15px; height: 15px; }
 
             /* Icon buttons outside the header: panels/modals one size */
             .ibtn { min-width: 34px; min-height: 34px; }
@@ -6065,17 +6298,59 @@
             .fselect { min-height: 38px; }
         }
 
+        /* Calm bento mobile pass — last in the sheet so the older global home
+           media queries cannot collapse, clip or overlap the bento tiles. */
+        @media (max-width: 900px) {
+            .home-calm .home-calm-inner { max-width: 100%; padding: 22px 16px 40px !important; }
+            .home-calm .home-bento { grid-template-columns: 1fr !important; }
+            .home-calm .home-bento-tile { padding: 16px !important; border-radius: 14px; }
+            .home-calm .home-bento-hero { flex-direction: column; align-items: stretch; gap: 16px; padding: 20px !important; }
+            .home-calm .home-bento-hero-side { align-items: flex-start !important; width: 100%; }
+            .home-calm .home-bento-hero-side .home-streak-pill { margin-left: 0 !important; }
+            .home-calm .home-bento-capture { padding: 12px 14px !important; }
+            .home-calm .home-bento-capture .home-capture { margin-top: 0 !important; }
+            .home-calm .home-bento-tool-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+            .home-calm .home-bento-footer { flex-wrap: wrap; row-gap: 6px; }
+            .home-calm .home-bento-footer > span:empty { display: none; }
+            .home-calm .home-bento-footer > span:last-child { margin-left: 0 !important; }
+        }
+        @media (max-width: 640px) {
+            .home-calm .home-calm-inner { padding: 16px 12px 36px !important; }
+            .home-calm .home-bento-hero { padding: 18px !important; }
+            .home-calm .home-bento-hero .home-h1 { font-size: 27px !important; }
+            .home-calm .home-bento-weather-big { white-space: normal; flex-wrap: wrap; }
+            .home-calm .home-bento-tool-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px; }
+            .home-calm .home-bento-tool { min-height: 84px; padding: 12px 8px !important; font-size: 13px; }
+            .home-calm .home-bento-resume { gap: 11px; padding-bottom: 12px; flex-wrap: wrap; }
+            .home-calm .home-bento-resume-ic { width: 36px !important; height: 36px !important; border-radius: 10px; }
+            .home-calm .home-bento-resume-body { flex: 1 1 160px; }
+            .home-calm .home-bento-resume-body b { font-size: 15px; }
+            .home-calm .home-bento-resume-cta { margin-top: 10px; }
+            .home-calm .home-bento-yesterday { margin-top: 12px; padding-top: 12px; }
+            .home-calm .home-item { padding: 10px 0 !important; }
+            .home-calm .home-item .t { font-size: 14px !important; }
+        }
+        @media (max-width: 380px) {
+            .home-calm .home-bento-tool-grid { gap: 8px; }
+            .home-calm .home-bento-tool { min-height: 76px; font-size: 12px; }
+        }
+
     </style>
 </head>
 
 <body>
     <div id="root"></div>
     <div id="boot-screen">
-        <img class="boot-icon" src="./daily-icon.png" alt="" width="72" height="72" />
-        <div class="boot-logo">Daily<span>.</span></div>
-        <div class="boot-spinner"></div>
-        <div class="boot-msg">Loading Daily…</div>
-        <div class="boot-sub">Preparing offline cache</div>
+        <span class="boot-icon-wrap" aria-hidden="true">
+            <img class="boot-icon" src="./daily-icon.png" alt="" width="118" height="118" />
+        </span>
+        <div class="boot-logo" role="img" aria-label="Daily.">
+            <span class="boot-word" aria-hidden="true"><span class="boot-mask" style="--d:150ms"><span class="boot-letter">D</span></span><span class="boot-mask" style="--d:215ms"><span class="boot-letter">a</span></span><span class="boot-mask" style="--d:280ms"><span class="boot-letter">i</span></span><span class="boot-mask" style="--d:345ms"><span class="boot-letter">l</span></span><span class="boot-mask" style="--d:410ms"><span class="boot-letter">y</span></span><span class="boot-mask" style="--d:560ms"><span class="boot-dot">.</span></span></span>
+        </div>
+        <div class="boot-foot" aria-hidden="true">
+            <div class="boot-bar"><i></i></div>
+            <div class="boot-status">Preparing your day</div>
+        </div>
     </div>
     <script defer src="./src/core/code-highlight.js"></script>
     <script defer src="./src/core/sync-engine.js"></script>
@@ -9172,9 +9447,13 @@
             return out.slice(0, 12);
         }
 
-        function CardModal({ card, col, cols, onClose, onSave, onDelete, onMove, now, timers, setTimers, addToast, onLiveChange, participants = [], displayName = 'You', onCommentActivity = null, onMention = null, onDuplicate = null, assignableMembers = [], allCards = [] }) {
+        function CardModal({ card, col, cols, onClose, onSave, onDelete, onMove, now, timers, setTimers, addToast, onLiveChange, participants = [], displayName = 'You', onCommentActivity = null, onMention = null, onDuplicate = null, assignableMembers = [], allCards = [], isNew = false }) {
             const confirm = useConfirm();
-            const [editing, setEditing] = useState(!card.content);
+            /* Adding a card opens this same dialog in draft mode (isNew): the
+               card does not exist yet, so status is picked locally and only
+               applied when the draft is saved through onSave. */
+            const [editing, setEditing] = useState(isNew || !card.content);
+            const [draftStatus, setDraftStatus] = useState(col);
             const [task, setTask] = useState(card.task);
             const [priority, setPriority] = useState(card.priority || 'None');
             const [content, setContent] = useState(card.content || '');
@@ -9192,6 +9471,7 @@
             const [showSubtasks, setShowSubtasks] = useState(false);
             const [showDeps, setShowDeps] = useState(false);
             const [descFocus, setDescFocus] = useState(false);
+            const descFocusRef = useRef(null);
             const [color, setColor] = useState(card.color || '');
             const priorityFlagColor = { P0: '#e5484d', P1: '#f76f6f', P2: '#e6a23c', None: 'var(--text3)' }[priority] || 'var(--text3)';
             const cardColorName = !color ? 'None' : ({
@@ -9247,6 +9527,7 @@
                 } catch { return {}; }
             });
             const colData = cols.find(c => c.id === col) || cols[0];
+            const statusColData = cols.find(c => c.id === (isNew ? draftStatus : col)) || colData;
             const age = fmtAge(card.createdAt, now);
             const timer = timers[card.id] || null;
             const mobile = useIsMobile();
@@ -9298,15 +9579,56 @@
             }
 
             function saveCard() {
+                if (isNew && !task.trim()) return;
                 if (!onLiveChange) onSave({
-                    ...card, task, priority, content, expiryDays, color,
+                    ...card, task: isNew ? task.trim() : task, priority, content, expiryDays, color,
                     points: points ?? undefined,
                     assigneeId: assigneeId || null,
                     dueDate: dueDate || null, labels, subtasks, blockedBy,
                     updatedAt: new Date()
                         .toISOString()
-                });
+                }, isNew ? draftStatus : undefined);
                 setEditing(false);
+            }
+
+            /* Card description focus mode behaves like Scratch Pad: hide the
+               card chrome and fill the viewport with the editor. Native
+               fullscreen is used where supported; the fixed overlay below
+               keeps the same experience on mobile browsers without it. */
+            useEffect(() => {
+                if (!descFocus) return;
+                try { descFocusRef.current?.requestFullscreen?.().catch(() => { }); } catch (e) { }
+                /* Move straight into the editor, like Scratch Pad focus mode. */
+                const focusTimer = setTimeout(() => {
+                    try { descFocusRef.current?.querySelector('textarea')?.focus({ preventScroll: true }); } catch (e) { }
+                }, 30);
+                function onKey(e) {
+                    if (e.key !== 'Escape') return;
+                    /* Let an open Find bar or popover take the first Esc. */
+                    if (e.target && e.target.closest && e.target.closest('.md-findbar, .md-table-picker, .md-slash-menu, .md-lang-menu')) return;
+                    e.stopPropagation();
+                    exitDescFocus();
+                }
+                function onFullscreenChange() {
+                    if (!document.fullscreenElement) setDescFocus(false);
+                }
+                document.addEventListener('keydown', onKey, true);
+                document.addEventListener('fullscreenchange', onFullscreenChange);
+                return () => {
+                    clearTimeout(focusTimer);
+                    document.removeEventListener('keydown', onKey, true);
+                    document.removeEventListener('fullscreenchange', onFullscreenChange);
+                };
+            }, [descFocus]);
+
+            function exitDescFocus() {
+                setDescFocus(false);
+                try {
+                    const fs = document.fullscreenElement;
+                    if (fs && descFocusRef.current && (fs === descFocusRef.current || descFocusRef.current.contains(fs))) {
+                        document.exitFullscreen?.().catch(() => { });
+                    }
+                } catch (e) { }
             }
 
             function setTimer(mins) {
@@ -9456,24 +9778,24 @@
                                 display: 'flex', gap: 4, marginLeft: 'auto', alignItems: 'center',
                                 flexShrink: 0
                             }}>
-                                {!mobile && <span style={{
+                                {!mobile && !isNew && <span style={{
                                     fontSize: 10, color: 'var(--text3)',
                                     marginRight: 2
                                 }}><Icon name="Clock" size="1em" /> {age}</span>}
-                                {!mobile && <TimerWidgetInline {...timerProps} />}
+                                {!mobile && !isNew && <TimerWidgetInline {...timerProps} />}
                                 {!mobile && !editing && priority !== 'None' && <span className={`priority p${priority[1]}`}>
                                     {priority}</span>}
                                 {!mobile && !editing && <button className="ibtn" title="Edit" onClick={() => setEditing(true)}
                                     style={{ width: 28, height: 28, border: 'none', fontSize: 13 }} aria-label="Edit"><Icon name="Pencil" size="1em" /></button>}
-                                {!mobile && onDuplicate && <button className="ibtn" title="Duplicate card" aria-label="Duplicate card"
+                                {!mobile && !isNew && onDuplicate && <button className="ibtn" title="Duplicate card" aria-label="Duplicate card"
                                     onClick={() => onDuplicate(card)} style={{ width: 28, height: 28, border: 'none', fontSize: 13 }}><Icon name="Copy" size="1em" /></button>}
-                                {!mobile && <button className="ibtn" title="Delete" onClick={deleteThisCard} style={{
+                                {!mobile && !isNew && <button className="ibtn" title="Delete" onClick={deleteThisCard} style={{
                                     width: 28, height: 28, border: 'none',
                                     fontSize: 13, color: 'var(--red)'
                                 }} aria-label="Delete"><Icon name="Trash2" size="1em" /></button>}
                                 {!mobile && pos && <button className="ibtn" title="Reset position" onClick={() => setPos(null)}
                                     style={{ width: 28, height: 28, border: 'none', fontSize: 12 }} aria-label="Reset position"><Icon name="Focus" size="1em" /></button>}
-                                {mobile && (
+                                {mobile && !isNew && (
                                     <div style={{ position: 'relative' }}>
                                         <button className="ibtn" title="More actions" aria-label="More actions" aria-expanded={hdrMenuOpen}
                                             onClick={() => setHdrMenuOpen(v => !v)}
@@ -9522,10 +9844,10 @@
                                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px 24px' }}>
                                         <div>
                                             <label className="flabel">Status</label>
-                                            <PillSelect ariaLabel="Status" value={col} dotColor={colData.color || 'var(--blue)'}
+                                            <PillSelect ariaLabel="Status" value={isNew ? draftStatus : col} dotColor={statusColData.color || 'var(--blue)'}
                                                 style={{ width: '100%' }}
                                                 options={cols.map(c => ({ value: c.id, label: c.label }))}
-                                                onChange={v => onMove(card.id, col, v)} />
+                                                onChange={v => isNew ? setDraftStatus(v) : onMove(card.id, col, v)} />
                                         </div>
                                         {assignableMembers.length > 0 ? (
                                             <div>
@@ -9724,15 +10046,29 @@
                                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                                         <span style={{ fontSize: 15, fontWeight: 600 }}>Description &amp; Notes</span>
                                         <button type="button" className="ibtn" aria-pressed={descFocus}
-                                            title={descFocus ? 'Exit focus mode' : 'Focus mode'}
+                                            title={descFocus ? 'Exit focus mode' : 'Focus mode (full screen)'}
                                             aria-label={descFocus ? 'Exit focus mode' : 'Focus mode'}
                                             style={descFocus ? { background: 'var(--blue-dim)', color: 'var(--blue)' } : undefined}
-                                            onClick={() => setDescFocus(v => !v)}>
+                                            onClick={() => descFocus ? exitDescFocus() : setDescFocus(true)}>
                                             <Icon name={descFocus ? 'Minimize2' : 'Maximize2'} size={14} />
                                         </button>
                                     </div>
-                                    <MdEditor value={content} fill={descFocus} typewriter={descFocus} onChange={value => editField('content', value, setContent)} />
-                                    {onLiveChange && <p style={{ fontSize: 11, color: 'var(--green)' }}>Live editing: changes are shared as you type. Close to finish.</p>}
+                                    {descFocus ? ReactDOM.createPortal(
+                                        <div ref={descFocusRef} className="card-desc-focus" role="dialog" aria-modal="true"
+                                            aria-label="Card description focus mode">
+                                            <div className="card-desc-focus-hdr">
+                                                <b>Description &amp; Notes</b>
+                                                <span className="card-desc-focus-title">{task}</span>
+                                                <button type="button" className="btn" onClick={exitDescFocus}>Exit focus mode</button>
+                                                <button type="button" className="btn primary" onClick={() => { saveCard(); exitDescFocus(); }}>Save &amp; exit</button>
+                                            </div>
+                                            <MdEditor value={content} fill typewriter ariaLabel="Card description"
+                                                onChange={value => editField('content', value, setContent)} />
+                                        </div>, document.body
+                                    ) : (
+                                        <MdEditor value={content} onChange={value => editField('content', value, setContent)} />
+                                    )}
+                                    {onLiveChange && !descFocus && <p style={{ fontSize: 11, color: 'var(--green)' }}>Live editing: changes are shared as you type. Close to finish.</p>}
                                 </>
                             ) : (
                                 <MdView value={content} onChange={v => {
@@ -9748,7 +10084,7 @@
                                 }} imageSizes={imageSizes}
                                     onImageResize={handleImageResize} />
                             )}
-                            <div id="card-comments" className="fgroup ig-comments" style={{ marginTop: 16, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+                            {!isNew && (<div id="card-comments" className="fgroup ig-comments" style={{ marginTop: 16, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
                                 <button type="button" className="ig-comments-toggle flabel" aria-expanded={commentsOpen} onClick={() => setCommentsOpen(v => !v)}>
                                     {commentsOpen
                                         ? <>Comments · {cardComments.length} <Icon name="ChevronUp" size={13} /></>
@@ -9796,9 +10132,10 @@
                                     </div>
                                 </form>
                                 </>)}
-                            </div>
+                            </div>)}
                         </div>
                         {editing && <div className="modal-foot"><button className="btn" onClick={() => {
+                            if (isNew) { onClose(); return; }
                             setEditing(
                                 false);
                             setTask(card.task);
@@ -9812,76 +10149,34 @@
                             setSubtasks(Array.isArray(card.subtasks) ? card.subtasks : []);
                             setBlockedBy(Array.isArray(card.blockedBy) ? card.blockedBy : []);
                         }}>{onLiveChange ? 'Finish editing' : 'Cancel'}</button>{!onLiveChange && <button className="btn primary"
-                            onClick={saveCard}>Save</button>}</div>}
+                            disabled={isNew && !task.trim()} onClick={saveCard}>{isNew ? 'Add Card' : 'Save'}</button>}</div>}
                     </div>
                 </div>
             );
         }
 
         /* ── ADD CARD MODAL ── */
-        function AddCardModal({ defaultCol, cols, onClose, onAdd, backlogGroup = null }) {
-            const [col, setCol] = useState(defaultCol);
-            const [task, setTask] = useState('');
-            const [priority, setPriority] = useState('None');
-            const [content, setContent] = useState('');
-            const [color, setColor] = useState('');
-            const [labelsText, setLabelsText] = useState('');
-
-            function add() {
-                if (!task.trim()) return;
-                onAdd(col, {
-                    id: uid(), task: task.trim(), priority, content, color, createdAt: new Date()
-                        .toISOString(), expiryDays: null,
-                    labels: cleanCardLabels(labelsText.split(',')),
-                    ...(backlogGroup ? { backlogGroup } : null)
-                });
-                onClose();
-            }
-            const colData = cols.find(c => c.id === col) || cols[0];
-            useEffect(() => {
-                document.body.style.overflow = 'hidden';
-                return () => { document.body.style.overflow = ''; };
-            }, []);
+        /* Adding a card opens the exact same editing dialog as editing an
+           existing card: CardModal in draft (isNew) mode over a fresh card
+           object. Saving hands the picked status column to onAdd. */
+        function AddCardModal({ defaultCol, cols, onClose, onAdd, backlogGroup = null, timers, setTimers, addToast, participants = [], displayName = 'You', assignableMembers = [], allCards = [] }) {
+            const [draft] = useState(() => ({
+                id: uid(), task: '', priority: 'None', content: '', color: '',
+                createdAt: new Date().toISOString(), expiryDays: null,
+                labels: [], subtasks: [], blockedBy: [],
+                ...(backlogGroup ? { backlogGroup } : null)
+            }));
+            const dialogCols = backlogGroup ? [{ id: 'BACKLOG', label: 'Backlog', color: 'var(--text3)' }, ...cols] : cols;
             return (
-                <div className="overlay" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
-                    <div className="modal" onClick={e => e.stopPropagation()}>
-                        <div className="modal-hdr"><div style={{
-                            width: 8, height: 8, borderRadius: '50%',
-                            background: colData?.color, flexShrink: 0
-                        }} /><div className="modal-title">New Card
-                            </div><button className="ibtn" onClick={onClose} style={{
-                                width: 28, height: 28,
-                                marginLeft: 'auto', border: 'none'
-                            }} aria-label="Close" title="Close"><Icon name="X" size="1em" /></button></div>
-                        <div className="modal-body">
-                            <div className="fgroup"><label className="flabel">Task title</label><input
-                                className="finput" value={task} onChange={e => setTask(e.target.value)}
-                                placeholder="What needs to be done?" autoFocus onKeyDown={e => e.key ===
-                                    'Enter' && add()} /></div>
-                            <div style={{
-                                display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10,
-                                marginBottom: 14
-                            }}>
-                                <div><label className="flabel">Status</label>
-                                    <PillSelect ariaLabel="Status" value={col} style={{ width: '100%' }}
-                                        options={[...(backlogGroup ? [{ value: 'BACKLOG', label: 'Backlog' }] : []), ...cols.map(c => ({ value: c.id, label: c.label }))]}
-                                        onChange={setCol} /></div>
-                                <div><label className="flabel">Priority</label>
-                                    <PillSelect ariaLabel="Priority" value={priority} style={{ width: '100%' }}
-                                        options={PRIORITY_LIST.map(p => ({ value: p, label: p }))}
-                                        onChange={setPriority} /></div>
-                            </div>
-                            <div className="fgroup"><label className="flabel">Labels (comma-separated)</label><input className="finput" value={labelsText}
-                                placeholder="Design, Urgent" onChange={e => setLabelsText(e.target.value)} /></div>
-                            <div className="fgroup"><label className="flabel">Card Color</label><CardColorPicker
-                                color={color} onChange={setColor} /></div>
-                            <div className="fgroup"><label className="flabel">Notes (optional)</label>
-                                <MdEditor value={content} onChange={setContent} /></div>
-                        </div>
-                        <div className="modal-foot"><button className="btn" onClick={onClose}>Cancel</button><button
-                            className="btn primary" onClick={add} disabled={!task.trim()}>Add Card</button></div>
-                    </div>
-                </div>
+                <CardErrorBoundary key={draft.id} onClose={onClose}>
+                    <CardModal card={draft} col={defaultCol} cols={dialogCols} isNew
+                        now={Date.now()} timers={timers || {}} setTimers={setTimers || (() => { })}
+                        addToast={addToast} onClose={onClose}
+                        onSave={(saved, targetCol) => { onAdd(targetCol || defaultCol, saved); onClose(); }}
+                        onDelete={() => { }} onMove={() => { }}
+                        participants={participants} displayName={displayName}
+                        assignableMembers={assignableMembers} allCards={allCards} />
+                </CardErrorBoundary>
             );
         }
 
@@ -13905,9 +14200,10 @@
             { label: 'Developer', icon: 'Code2', ids: ['diff', 'base64', 'ocr', 'diagrams', 'files', 'json', 'xml', 'yaml', 'regex', 'case', 'sql', 'api', 'encoding', 'fakedata', 'devtoolkit', 'poker'] },
             { label: 'Team', icon: 'Users', ids: ['collaborate', 'team', 'drawing', 'ai', 'calendar', 'sync'] },
             { label: 'Design', icon: 'Image', ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem'] },
-            { label: 'Tool', icon: 'Wrench', ids: ['scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts'] },
             { label: 'HR', icon: 'HeartHandshake', ids: ['hr-survey', 'hr-poll'] },
             { label: 'Personal', icon: 'UserRound', ids: ['personal-vault', 'personal-split'] },
+            /* Keep Tool last: header order ends Tool → Organization → Feedback. */
+            { label: 'Tool', icon: 'Wrench', ids: ['scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts'] },
         ];
 
         function useGuideFocus(ref) {
@@ -17549,14 +17845,24 @@
                             <div style={{ display: 'grid', gridTemplateColumns: mobile ? '1fr' : '1fr 1fr', gap: 12 }}>
                                 <div style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 18, background: 'var(--bg3)' }}>
                                     <div style={{ fontSize: 22, marginBottom: 6 }}><Icon name="User" size={22} /></div>
-                                    <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6 }}>Individual</div>
+                                    <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6 }}>Personal</div>
                                     <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, margin: '0 0 14px' }}>
-                                        A personal workspace for your boards, notes and tools. Sign in with your name —
-                                        no account or password required.
+                                        {personalSession
+                                            ? 'Signed in as ' + personalSession.user.name + '. Your Vault and Splitwise groups follow this account.'
+                                            : 'A personal workspace for your boards, notes and tools. Guest login needs only your name and keeps data on this device — no account or email is stored.'}
                                     </p>
-                                    <button className="btn primary" style={{ padding: '6px 14px', fontSize: 12 }} onClick={() => { setError(''); setView('individual'); }}>
-                                        Continue as Individual
-                                    </button>
+                                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                        <button className="btn" style={{ padding: '6px 14px', fontSize: 12 }} onClick={() => { setError(''); setView('individual'); }}>
+                                            {guestSession ? 'Continue as guest (' + guestSession.name + ')' : 'Continue as guest'}
+                                        </button>
+                                        {/* Email sign-in is the focused, primary action here. */}
+                                        <button className="btn primary" autoFocus style={{ padding: '6px 14px', fontSize: 12 }} onClick={() => { setError(''); setView('personal'); }}>
+                                            {personalSession ? 'Account: ' + personalSession.user.name : 'Sign in with email'}
+                                        </button>
+                                    </div>
+                                    <div style={{ fontSize: 11, color: 'var(--text3)', lineHeight: 1.5, marginTop: 8 }}>
+                                        Recommended: email sign-in secures your data and helps with recovery.
+                                    </div>
                                 </div>
                                 <div style={{ border: '1px solid var(--blue)', borderRadius: 12, padding: 18, background: 'var(--bg3)' }}>
                                     <div style={{ fontSize: 22, marginBottom: 6 }}><Icon name="Building2" size={22} /></div>
@@ -17574,27 +17880,15 @@
                                         </button>
                                     </div>
                                 </div>
-                                <div style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 18, background: 'var(--bg3)' }}>
-                                    <div style={{ fontSize: 22, marginBottom: 6 }}><Icon name="KeyRound" size={22} /></div>
-                                    <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6 }}>Personal account</div>
-                                    <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, margin: '0 0 14px' }}>
-                                        Not part of an organization? Sign in with email and password to keep your Vault and
-                                        Splitwise groups with you across devices.
-                                    </p>
-                                    <button className="btn primary" style={{ padding: '6px 14px', fontSize: 12 }}
-                                        onClick={() => { setError(''); setView('personal'); }}>
-                                        {personalSession ? 'Signed in as ' + personalSession.user.name : 'Sign in / Create account'}
-                                    </button>
-                                </div>
                             </div>
                         )}
 
                         {view === 'individual' && (
                             <div style={{ maxWidth: 420, margin: mobile ? undefined : '12px auto 0' }}>
-                                <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6 }}>Individual sign-in</div>
+                                <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6 }}>Guest login</div>
                                 <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
-                                    Just your name — no email, no password. Your session stays on this device until you sign out,
-                                    and your Vault and groups come back when you sign in again.
+                                    Just your name. Guest data stays on this device and no account or email is stored.
+                                    Sign in with email if you want your Vault and groups secured and recoverable.
                                 </p>
                                 {guestSession && (
                                     <div style={{ fontSize: 12, color: 'var(--text2)', background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', marginBottom: 10 }}>
@@ -17651,12 +17945,13 @@
                                         {personalMode === 'signup' && (
                                             <>
                                                 <label style={labelStyle}>Your name</label>
-                                                <input style={inputStyle} value={personalName} maxLength={80} placeholder="e.g. Alex Morgan"
+                                                <input style={inputStyle} value={personalName} maxLength={80} placeholder="e.g. Alex Morgan" autoFocus
                                                     onChange={e => setPersonalName(e.target.value)} />
                                             </>
                                         )}
                                         <label style={{ ...labelStyle, marginTop: personalMode === 'signup' ? 10 : 0 }}>Email</label>
                                         <input style={inputStyle} type="email" autoComplete="username" value={personalEmail} placeholder="you@example.com"
+                                            autoFocus={personalMode === 'login'}
                                             onChange={e => setPersonalEmail(e.target.value)} />
                                         <label style={{ ...labelStyle, marginTop: 10 }}>Password</label>
                                         <input style={inputStyle} type="password" autoComplete={personalMode === 'login' ? 'current-password' : 'new-password'}
@@ -17683,7 +17978,7 @@
                                     Enter your work email to continue.
                                 </p>
                                 <label style={labelStyle}>Work email</label>
-                                <input style={inputStyle} type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@company.com"
+                                <input style={inputStyle} type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@company.com" autoFocus
                                     onKeyDown={e => { if (e.key === 'Enter' && !busy && email.trim()) doLookup(); }} />
                                 <div style={{ display: 'flex', gap: 6, marginTop: 12, flexWrap: 'wrap' }}>
                                     <button className="btn primary" style={{ padding: '6px 16px', fontSize: 12 }} disabled={busy || !email.trim()} onClick={doLookup}>
@@ -18108,42 +18403,25 @@
                 </>
             );
 
-            /* One full page for the whole account experience — sign-in
-               choice, organization login/signup, and the signed-in home
-               (Boards / Members / Account) all live in this single shell.
-               There is no floating panel version: one screen at a time.
-               Closing returns to the app as Individual. */
+            /* The account experience as a normal main-area view (like every
+               other feature): sign-in choice, organization login/signup and
+               the signed-in home (Boards / Members / Account) in one shell.
+               The app header already frames it, so no second logo or close
+               button is drawn here. */
             return (
-                <div style={{
-                    position: 'fixed', inset: 0, zIndex: 2000, overflowY: 'auto',
-                    background: 'radial-gradient(1100px 520px at 18% -10%, var(--blue-dim), transparent 60%), var(--bg)'
-                }}>
-                    <button type="button" className="btn" onClick={onClose} aria-label="Close"
-                        title="Close"
-                        style={{
-                            position: 'fixed', top: 14, right: 14, zIndex: 2001, width: 36, height: 36,
-                            borderRadius: '50%', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center'
-                        }}>
-                        <Icon name="X" size={16} />
-                    </button>
-                    <div style={{ maxWidth: 1020, margin: '0 auto', padding: '30px 18px 70px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
-                            <img src="./daily-icon.png" alt="" style={{ width: 42, height: 42, borderRadius: 10, display: 'block' }}
-                                onError={e => { e.currentTarget.style.display = 'none'; }} />
-                            <div>
-                                <span className="logo" style={{ marginRight: 0, fontSize: 30 }}>Daily<span>.</span></span>
-
-                            </div>
-                            {session && me && session.org && (
+                <div style={{ position: 'relative', minHeight: '100%', overflowY: 'auto' }}>
+                    <div style={{ maxWidth: 1020, margin: '0 auto', padding: '16px 18px 56px' }}>
+                        {session && me && session.org && (
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
                                 <span style={{
-                                    marginLeft: 'auto', fontSize: 12, fontWeight: 600, padding: '4px 12px 4px 6px', borderRadius: 16,
+                                    fontSize: 12, fontWeight: 600, padding: '4px 12px 4px 6px', borderRadius: 16,
                                     border: '1px solid var(--border)', background: 'var(--bg3)', color: 'var(--text)',
                                     display: 'inline-flex', alignItems: 'center', gap: 7
                                 }}>
                                     {teamAvatar(session.org)} {session.org.name} | {me.name}
                                 </span>
-                            )}
-                        </div>
+                            </div>
+                        )}
                         {panelContent}
                     </div>
                 </div>
@@ -22771,7 +23049,7 @@
         function HomeScreen(props) {
             const [homeName, setHomeName] = useState(() => { try { return localStorage.getItem('daily_home_name') || ''; } catch { return ''; } });
             const [nameDraft, setNameDraft] = useState('');
-            const [editingName, setEditingName] = useState(() => { try { return !localStorage.getItem('daily_home_name'); } catch { return true; } });
+            const [editingName, setEditingName] = useState(false);
             const [capture, setCapture] = useState('');
             const [added, setAdded] = useState(false);
             const [weather, setWeather] = useState(() => {
@@ -23029,34 +23307,36 @@
                 return items.slice(0, 3);
             }, [props.cols, props.cards, props.timers]);
 
+            /* Continue always shows Scratch Pad, exactly like the Calm Bento mockup:
+               the draft title, "Scratch Pad · edited …" and a Resume action. */
             const continueItem = (() => {
-                try {
-                    const raw = localStorage.getItem('daily_home_last_card');
-                    if (raw) {
-                        const last = JSON.parse(raw);
-                        for (const col of (props.cols || [])) {
-                            if (col.hidden) continue;
-                            const card = (props.cards[col.id] || []).find(c => c.id === last.id && !c.hidden);
-                            if (card) {
-                                return {
-                                    icon: 'Columns3', title: card.task,
-                                    meta: fmtAge(last.time || card.updatedAt || card.createdAt) + ' · ' + col.label,
-                                    onClick: () => props.onOpenCard(card, col.id)
-                                };
-                            }
-                        }
-                    }
-                } catch (e) { }
-                const tabs = props.scratchTabs || [];
-                const tab = tabs.find(t => t.id === props.activeScratchTab && t.content && t.content.trim())
-                    || tabs.find(t => t.content && t.content.trim());
-                if (tab) {
+                const openScratch = (id) => () => {
+                    if (props.onOpenScratchTab) props.onOpenScratchTab(id);
+                    else props.onFeature('scratch');
+                };
+                const tabs = [
+                    { id: 'shared', label: '', content: props.scratch || '', updatedAt: 0 },
+                    ...(props.scratchTabs || [])
+                ].filter(t => t && typeof t.content === 'string' && t.content.trim());
+                if (!tabs.length) {
                     return {
-                        icon: 'NotebookPen', title: tab.label || 'Scratch Pad', meta: 'Scratch Pad',
-                        onClick: () => props.onFeature('scratch')
+                        id: 'shared', sourceLabel: 'Scratch Pad', icon: 'NotebookPen',
+                        title: 'Scratch Pad draft', meta: 'Scratch Pad · ready when you are',
+                        onClick: openScratch('shared')
                     };
                 }
-                return null;
+                tabs.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+                const tab = tabs[0];
+                const firstLine = (tab.content.split('\n').find(line => line.trim()) || '').replace(/^#+\s*/, '').trim();
+                const title = (tab.label && tab.label !== 'Scratch' ? tab.label : (firstLine || 'Scratch Pad draft')).slice(0, 60);
+                return {
+                    id: tab.id,
+                    sourceLabel: 'Scratch Pad',
+                    icon: 'NotebookPen',
+                    title: title,
+                    meta: 'Scratch Pad' + (tab.updatedAt ? ' · edited ' + fmtAge(tab.updatedAt) : ''),
+                    onClick: openScratch(tab.id)
+                };
             })();
 
             const topTools = useMemo(() => {
@@ -23181,168 +23461,115 @@
                 <div className="home-calm">
                     <div className="home-sky" aria-hidden="true">
                         <div className={'home-sky-gradient wxg-' + kind}></div>
-                        {showSun && <div className="home-sun"></div>}
-                        {showClouds && <React.Fragment>
-                            <div className="home-cloud" style={{ top: 64, left: '5%', width: 340, height: 88 }}></div>
-                            <div className="home-cloud" style={{ top: 150, right: '3%', width: 280, height: 72, animationDuration: '92s' }}></div>
-                        </React.Fragment>}
-                        {kind === 'fog' && <React.Fragment>
-                            <div className="home-fogband" style={{ top: '16%' }}></div>
-                            <div className="home-fogband" style={{ top: '30%', animationDuration: '34s' }}></div>
-                        </React.Fragment>}
-                        {layers.rain.length > 0 && <div className="home-layer wx-rain">{layers.rain.map(d => <i key={d.key} style={{ left: d.left, height: d.height, opacity: d.opacity, animationDuration: d.duration, animationDelay: d.delay }}></i>)}</div>}
-                        {layers.hail.length > 0 && <div className="home-layer wx-hail">{layers.hail.map(d => <i key={d.key} style={{ left: d.left, width: d.width, height: d.height, opacity: d.opacity, animationDuration: d.duration, animationDelay: d.delay }}></i>)}</div>}
-                        {layers.snow.length > 0 && <div className="home-layer wx-snow">{layers.snow.map(d => <i key={d.key} style={{ left: d.left, width: d.width, height: d.height, opacity: d.opacity, animationDuration: d.duration, animationDelay: d.delay }}></i>)}</div>}
-                        {layers.stars.length > 0 && <div className="home-layer wx-stars">{layers.stars.map(d => <i key={d.key} style={{ left: d.left, top: d.top, width: d.width, height: d.height, opacity: d.opacity, animationDuration: d.duration, animationDelay: d.delay }}></i>)}</div>}
-                        {showFlash && <div className="home-layer wx-flash"></div>}
                     </div>
                     <div className="home-calm-inner">
-                        <div className="home-brand-row">
-                            <img className="home-logo-tile" src="./daily-icon.png" alt="" />
-                            <p className="home-eyebrow">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-                            {props.onOpenPalette && <button type="button" className="home-search-link" onClick={props.onOpenPalette}>Search <span className="command-kbd">⌘K</span></button>}
-                        </div>
-                        <h1 className="home-h1">{greetingPart}{homeName ? ', ' + homeName : ''}<span className="home-dot">.</span></h1>
-                        {(weather || geoBlocked || visitStreak >= 2) && (
-                            <div className="home-meta-row">
-                                {weather && (
-                                    <p className="home-weather">
-                                        <span aria-hidden="true">{weatherInfo.icon}</span>
-                                        <span className="w-temp">{Math.round(weather.temp)}°</span>
-                                        <span>{weatherInfo.label}{weather.place ? ' in ' + weather.place : ''}</span>
-                                    </p>
-                                )}
-                                {!weather && geoBlocked && (
-                                    <p className="home-weather">
-                                        <button type="button" className="home-geo-btn" onClick={enableLocation}>📍 Enable location for weather</button>
-                                    </p>
-                                )}
-                                {visitStreak >= 2 && (
-                                    <span className="home-streak-pill" title="Days in a row you've opened Daily">
-                                        <span className="flame" aria-hidden="true">🔥</span>
-                                        {visitStreak}-day streak
-                                    </span>
-                                )}
-                                <button type="button" className="home-streak-pill home-start-pill" aria-pressed={props.startView === 'board'}
-                                    title="Choose whether Daily opens on Home or your Board"
-                                    onClick={() => { if (props.onToggleStartView) props.onToggleStartView(); }}>
-                                    <Icon name={props.startView === 'board' ? 'Columns3' : 'House'} size={13} />
-                                    Opens with {props.startView === 'board' ? 'Board' : 'Home'}
-                                </button>
-                            </div>
-                        )}
-                        {editingName ? (
-                            <form className="home-name-form" onSubmit={saveName}>
-                                <span>What should we call you?</span>
-                                <input value={nameDraft} onChange={e => setNameDraft(e.target.value)} placeholder="Your first name" maxLength={24} aria-label="Your first name" />
-                                <button type="submit">Save</button>
-                            </form>
-                        ) : homeName ? (
-                            <button type="button" className="home-change-name" onClick={() => { setNameDraft(homeName); setEditingName(true); }}>✎ Change name</button>
-                        ) : null}
-                        <blockquote className="home-quote">
-                            <p>“{quote.text}”</p>
-                            {quote.author ? <footer>— {quote.author}</footer> : null}
-                        </blockquote>
-                        <form className="home-capture" onSubmit={submitCapture}>
-                            <input value={capture} onChange={e => setCapture(e.target.value)} placeholder="Add a card when you're ready…" aria-label="Add a card" />
-                            <button type="submit">Add ↵</button>
-                        </form>
-                        <p className={'home-added' + (added ? ' show' : '')}>Added to your board.</p>
+                        <div className="home-bento">
+                            <section className="home-bento-tile home-bento-hero" aria-label="Your workspace">
+                                <div>
+                                    <p className="home-eyebrow">Your workspace</p>
+                                    <h1 className="home-h1">{greetingPart}{homeName ? ', ' + homeName : ''}<span className="home-dot">.</span></h1>
+                                    {editingName ? (
+                                        <form className="home-name-form" onSubmit={saveName}>
+                                            <span>What should we call you?</span>
+                                            <input value={nameDraft} onChange={e => setNameDraft(e.target.value)} placeholder="Your first name" maxLength={24} aria-label="Your first name" />
+                                            <button type="submit">Save</button>
+                                        </form>
+                                    ) : (
+                                        <button type="button" className="home-change-name" onClick={() => { setNameDraft(homeName || ''); setEditingName(true); }}>
+                                            {homeName ? '✎ Change name' : '+ Add your name'}
+                                        </button>
+                                    )}
+                                    <blockquote className="home-quote">
+                                        <p>“{quote.text}”</p>
+                                        {quote.author ? <footer>— {quote.author}</footer> : null}
+                                    </blockquote>
+                                </div>
+                                <div className="home-bento-hero-side">
+                                    {weather && (
+                                        <div className="home-bento-weather-big">
+                                            <span aria-hidden="true">{weatherInfo.icon}</span>
+                                            <span className="w-temp">{Math.round(weather.temp)}°</span>
+                                            <span>{weatherInfo.label}{weather.place ? <small>{weather.place}</small> : null}</span>
+                                        </div>
+                                    )}
+                                    {visitStreak >= 1 && (
+                                        <span className="home-streak-pill" title="Days in a row you've opened Daily">
+                                            <span className="flame" aria-hidden="true">🔥</span>
+                                            {visitStreak}-day streak
+                                        </span>
+                                    )}
+                                </div>
+                            </section>
 
-                        <section className="home-section" aria-label="Today">
-                            <div className="home-sec-head"><h2>Today</h2><button type="button" onClick={() => props.onOpenBoard()}>Open board →</button></div>
-                            {todayItems.length ? todayItems.map(item => (
-                                <button type="button" className="home-item" key={item.key} onClick={item.onClick}>
-                                    <span className={'dot' + (item.dot ? ' ' + item.dot : '')}></span>
-                                    <span><span className="t">{item.title}</span><span className="m">{item.meta}</span></span>
-                                    <span className="when">{item.when}</span><span className="arrow">→</span>
-                                </button>
-                            )) : (
-                                <div className="home-empty">All caught up.<small>Nothing needs you today — add a card whenever you're ready.</small></div>
-                            )}
-                        </section>
+                            <section className="home-bento-tile home-bento-capture" aria-label="Quick capture">
+                                <form className="home-capture" onSubmit={submitCapture}>
+                                    <input value={capture} onChange={e => setCapture(e.target.value)} placeholder="Jot a task, idea, or reminder…" aria-label="Add a card" />
+                                    <button type="submit">Add ↵</button>
+                                </form>
+                                <p className={'home-added' + (added ? ' show' : '')}>Added to your board.</p>
+                            </section>
 
-                        {continueItem && (
-                            <button type="button" className="home-continue" onClick={continueItem.onClick}>
-                                <span className="tile"><Icon name={continueItem.icon} size={17} /></span>
-                                <span><b>{continueItem.title}</b><small>{continueItem.meta}</small></span>
-                                <span className="resume">Continue →</span>
-                            </button>
-                        )}
-
-                        {momentKind === 0 ? (
-                            <div className="home-moment">
-                                <span className={'home-breathe-circle' + (breathOn ? ' on' : '')} aria-hidden="true"></span>
-                                <span>
-                                    <b>{breathCycles >= 3 ? 'Done — notice how that feels.' : (breathOn ? breathText : 'A moment to breathe')}</b>
-                                    <small>{breathOn ? 'Cycle ' + Math.min(3, breathCycles + 1) + ' of 3 · follow the circle' : 'Three slow breaths. That is all.'}</small>
-                                </span>
-                                <button type="button" className="home-moment-btn" onClick={() => { if (breathCycles >= 3) setBreathCycles(0); setBreathOn(v => !v); }}>
-                                    {breathOn ? 'Pause' : (breathCycles >= 3 ? 'Again' : 'Begin')}
-                                </button>
-                            </div>
-                        ) : momentKind === 1 ? (
-                            <div className="home-moment">
-                                <span className="tile"><Icon name="Heart" size={17} /></span>
-                                <span>
-                                    <b>{gratitude ? 'Today, grateful for' : 'Three good things today'}</b>
-                                    <small>{gratitude ? gratitude : 'One line is enough — saved just for today.'}</small>
-                                </span>
-                                {!gratitude && !gratOpen && (
-                                    <button type="button" className="home-moment-btn" aria-expanded={false} onClick={() => setGratOpen(true)}>Add yours</button>
-                                )}
-                                {!gratitude && gratOpen && (
-                                    <form className="home-grat-form" onSubmit={saveGratitude}>
-                                        <input value={gratDraft} onChange={e => setGratDraft(e.target.value)} placeholder="Morning light, a good call…" aria-label="Today's gratitude" />
-                                        <button type="button" className="home-moment-btn" onClick={() => setGratOpen(false)}>Hide</button>
-                                        <button type="submit">Save</button>
-                                    </form>
-                                )}
-                            </div>
-                        ) : memoryCard ? (
-                            <button type="button" className="home-moment is-button" onClick={() => props.onOpenCard(memoryCard.card, memoryCard.col.id)}>
-                                <span className="tile"><Icon name="History" size={17} /></span>
-                                <span>
-                                    <b>You finished “{memoryCard.card.task}”</b>
-                                    <small>{fmtAge(memoryCard.card.doneAt)} · {memoryCard.col.label}</small>
-                                </span>
-                                <span className="resume">Remember →</span>
-                            </button>
-                        ) : momentTip ? (
-                            <button type="button" className="home-moment is-button" onClick={() => props.onFeature(momentTip.id)}>
-                                <span className="tile"><Icon name="Sparkles" size={17} /></span>
-                                <span>
-                                    <b>Try {momentTip.label} today</b>
-                                    <small>A small thing you haven't opened in a while.</small>
-                                </span>
-                                <span className="resume">Open →</span>
-                            </button>
-                        ) : null}
-
-                        <section className="home-section" aria-label="Most used tools">
-                            <div className="home-sec-head"><h2>Most used tools</h2><button type="button" onClick={() => props.onFeature('tools')}>All tools →</button></div>
-                            <div>
-                                {topTools.map((entry, index) => (
-                                    <button type="button" className="home-item" key={entry.id} onClick={() => props.onFeature(entry.id)}>
-                                        <span className="rank">{index + 1}</span>
-                                        <span className="t"><span className="home-tool-ic"><Icon name={entry.feature.icon} size={14} /></span>{entry.feature.label}</span>
-                                        {entry.count > 0 && <span className="opens">{entry.count} open{entry.count === 1 ? '' : 's'}</span>}
-                                        <span className="arrow">→</span>
+                            <section className="home-bento-tile" aria-label="Today">
+                                <div className="home-sec-head"><h2>Today</h2><button type="button" onClick={() => props.onOpenBoard()}>Open board →</button></div>
+                                {todayItems.length ? todayItems.map(item => (
+                                    <button type="button" className="home-item" key={item.key} onClick={item.onClick}>
+                                        <span className={'dot' + (item.dot ? ' ' + item.dot : '')}></span>
+                                        <span><span className="t">{item.title}</span><span className="m">{item.meta}</span></span>
+                                        <span className="when">{item.when}</span><span className="arrow">→</span>
                                     </button>
-                                ))}
-                            </div>
-                        </section>
+                                )) : (
+                                    <div className="home-empty">All caught up.<small>Nothing needs you today — add a card whenever you're ready.</small></div>
+                                )}
+                            </section>
 
-                        {(doneThisWeek > 0 || (props.inboxCount || 0) > 0 || (props.activityCount || 0) > 0) && (
-                            <p className="home-credits">
-                                {doneThisWeek > 0 ? doneThisWeek + ' done this week' : ''}
-                                {doneThisWeek > 0 && (props.inboxCount || 0) > 0 ? ' · ' : ''}
-                                {(props.inboxCount || 0) > 0 ? <button type="button" onClick={() => props.onFeature('team')} style={{ background: 'none', border: 'none', color: 'var(--blue)', font: 'inherit', cursor: 'pointer', padding: 0 }}>{props.inboxCount} mention{props.inboxCount === 1 ? '' : 's'} for you</button> : ''}
-                                {((props.inboxCount || 0) > 0 || doneThisWeek > 0) && (props.activityCount || 0) > 0 ? ' · ' : ''}
-                                {(props.activityCount || 0) > 0 ? props.activityCount + ' team activit' + (props.activityCount === 1 ? 'y' : 'ies') : ''}
-                            </p>
-                        )}
+                            <section className="home-bento-tile home-bento-continue-card" aria-label="Continue">
+                                <div className="home-sec-head"><h2>Continue</h2>{continueItem && <button type="button" onClick={continueItem.onClick}>{continueItem.sourceLabel} →</button>}</div>
+                                {continueItem ? (
+                                    <button type="button" className="home-bento-resume" onClick={continueItem.onClick}>
+                                        <span className="home-bento-resume-ic"><Icon name={continueItem.icon} size={20} /></span>
+                                        <span className="home-bento-resume-body">
+                                            <b>{continueItem.title}</b>
+                                            <small>{continueItem.meta}</small>
+                                            <span className="home-bento-resume-cta">Resume →</span>
+                                        </span>
+                                    </button>
+                                ) : (
+                                    <div className="home-empty">Nothing to pick up.<small>Your recent work will show here.</small></div>
+                                )}
+                                <div className="home-bento-yesterday">
+                                    <span className="home-bento-yesterday-label">YESTERDAY</span>
+                                    {memoryCard ? (
+                                        <button type="button" className="home-bento-yesterday-text" onClick={() => props.onOpenCard(memoryCard.card, memoryCard.col.id)}>
+                                            You finished “{memoryCard.card.task}” · {memoryCard.col.label}
+                                        </button>
+                                    ) : (
+                                        <span className="home-bento-yesterday-text is-quiet">Nothing finished yesterday yet.</span>
+                                    )}
+                                </div>
+                            </section>
+
+                            <section className="home-bento-tile home-bento-tools" aria-label="Frequently used tools">
+                                <div className="home-sec-head"><h2>Frequently used tools</h2><button type="button" onClick={() => props.onFeature('tools')}>All tools →</button></div>
+                                <div className="home-bento-tool-grid">
+                                    {topTools.map(entry => (
+                                        <button type="button" className="home-bento-tool" key={entry.id} onClick={() => props.onFeature(entry.id)}>
+                                            <span className="home-tool-ic"><Icon name={entry.feature.icon} size={18} /></span>
+                                            <span>{entry.feature.label}</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            </section>
+
+                            {(doneThisWeek > 0 || (props.inboxCount || 0) > 0 || (props.activityCount || 0) > 0) && (
+                                <div className="home-bento-footer">
+                                    <span>{doneThisWeek > 0 ? doneThisWeek + ' done this week' : ''}</span>
+                                    <span>{((doneThisWeek > 0) && ((props.inboxCount || 0) > 0)) ? '·' : ''}</span>
+                                    <span>{(props.inboxCount || 0) > 0 ? <button type="button" onClick={() => props.onFeature('team')} style={{ background: 'none', border: 'none', color: 'var(--home-accent)', font: 'inherit', cursor: 'pointer', padding: 0 }}>{props.inboxCount} mention{props.inboxCount === 1 ? '' : 's'} for you</button> : ''}</span>
+                                    <span>{(((props.inboxCount || 0) > 0) || doneThisWeek > 0) && (props.activityCount || 0) > 0 ? '·' : ''}</span>
+                                    <span>{(props.activityCount || 0) > 0 ? props.activityCount + ' team activit' + (props.activityCount === 1 ? 'y' : 'ies') : ''}</span>
+                                </div>
+                            )}
+                        </div>
                     </div>
                 </div>
             );
@@ -24970,6 +25197,8 @@
                 setShowHrPoll(false);
                 setShowPersonalVault(false);
                 setShowPersonalSplit(false);
+                setShowOrgPanel(false);
+                setOrgPanelIntent('');
                 setShowSyncModal(false);
                 setShowConflicts(false);
                 setShowOverflow(false);
@@ -25081,6 +25310,7 @@
                     'personal-split': () => setShowPersonalSplit(true),
                     shortcuts: () => setShowShortcuts(true),
                 };
+                if (id === 'organization') closeFeaturePanels();
                 const action = actions[id];
                 if (action) action();
                 else addToast('This feature is not available.', 'error');
@@ -26189,7 +26419,7 @@
                 diagrams: showKroki, json: showJson, xml: showXml, yaml: showYaml,
                 regex: showRegex, sql: showSql, api: showApi, encoding: showEncoding, fakedata: showFakeData, devtoolkit: showDevToolkit, poker: showPoker, team: showTeamPanelState,
                 case: showCase, calendar: showCalendar, 'hr-survey': showHrSurvey, 'hr-poll': showHrPoll,
-                'personal-vault': showPersonalVault, 'personal-split': showPersonalSplit,
+                'personal-vault': showPersonalVault, 'personal-split': showPersonalSplit, organization: showOrgPanel,
             };
             const featureViewSetters = {
                 scratch: setShowEditor, drawing: setShowDraw, ai: setShowAi, ocr: setShowOcr,
@@ -26199,7 +26429,7 @@
                 diagrams: setShowKroki, json: setShowJson, xml: setShowXml, yaml: setShowYaml,
                 regex: setShowRegex, sql: setShowSql, api: setShowApi, encoding: setShowEncoding, fakedata: setShowFakeData, devtoolkit: setShowDevToolkit, poker: setShowPoker, team: setShowTeamPanelState,
                 case: setShowCase, calendar: setShowCalendar, 'hr-survey': setShowHrSurvey, 'hr-poll': setShowHrPoll,
-                'personal-vault': setShowPersonalVault, 'personal-split': setShowPersonalSplit,
+                'personal-vault': setShowPersonalVault, 'personal-split': setShowPersonalSplit, organization: setShowOrgPanel,
             };
             const activeFeatureView = Object.keys(featureViewFlags).find(id => featureViewFlags[id]) || null;
             const activeView = activeFeatureView || baseView;
@@ -26355,7 +26585,7 @@
                 <button className={`ibtn voice-btn${voiceListening ? ' active' : ''}`}
                     onClick={toggleVoice} aria-label={voiceListening ? 'Voice commands on — tap to stop listening' : 'Voice commands off — tap to turn microphone on'} aria-pressed={voiceListening}
                     title={voiceListening ? 'Listening… tap to stop. Say: “move <card> to Done”, “create card <title>”, “open JSON formatter”' : 'Voice commands off — tap to turn microphone on (free, Chrome/Edge). Then say: “move <card> to Done”, “create card <title>”, “open JSON formatter”'}>
-                    <Icon name={voiceListening ? 'Mic' : 'MicOff'} /></button>
+                    <Icon name="Mic" /></button>
             );
 
             /* Organization button (second-last in the header): a plain
@@ -26503,10 +26733,6 @@
                             />
                             <span className="logo" style={{ marginRight: 0 }}>Daily<span>.</span></span>
                         </button>
-                        <button className={`ibtn header-home${activeView === 'home' ? ' active' : ''}`}
-                            onClick={() => goHome()} aria-label="Home" title="Home" data-tour="home">
-                            <Icon name="House" />
-                        </button>
                         {!online && (
                             <div className="offline-pill"
                                 title="No internet connection — all data stays on this device">
@@ -26559,7 +26785,8 @@
                         <HomeScreen
                             inboxCount={teamInbox.length} activityCount={teamActivity.length}
                             cols={cols} cards={cards} timers={timers} now={now}
-                            scratchTabs={scratchTabs} activeScratchTab={activeScratchTab}
+                            scratch={scratch} scratchTabs={scratchTabs} activeScratchTab={activeScratchTab}
+                            onOpenScratchTab={(id) => { setActiveScratchTab(id || 'shared'); runFeature('scratch'); }}
                             onFeature={runFeature}
                             onOpenPalette={() => setShowCommandPalette(true)}
                             onOpenBoard={goBoard}
@@ -26652,7 +26879,7 @@
                     {(showBase64 || mountedViews.has('base64')) && <div className={'feature-view-host' + (activeFeatureView === 'base64' ? '' : ' is-hidden')}><Converter onClose={() => unmountFeatureView('base64', setShowBase64)} /></div>}
                     {(showKroki || mountedViews.has('diagrams')) && <div className={'feature-view-host' + (activeFeatureView === 'diagrams' ? '' : ' is-hidden')}><KrokiPanel onClose={() => unmountFeatureView('diagrams', setShowKroki)} /></div>}
                     {(showJson || mountedViews.has('json')) && <div className={'feature-view-host' + (activeFeatureView === 'json' ? '' : ' is-hidden')}><JsonPanel onClose={() => unmountFeatureView('json', setShowJson)} /></div>}
-                    {showOrgPanel && <OrgPanel onClose={() => {
+                    {showOrgPanel && <div className="feature-view-host"><OrgPanel onClose={() => {
                         setShowOrgPanel(false);
                         setOrgPanelIntent('');
                         setOrgShareToken('');
@@ -26668,7 +26895,7 @@
                         onShareConsumed={() => {
                             setOrgShareToken('');
                             try { sessionStorage.removeItem('daily_org_share_token'); } catch (e) { }
-                        }} />}
+                        }} /></div>}
                     {(showXml || mountedViews.has('xml')) && <div className={'feature-view-host' + (activeFeatureView === 'xml' ? '' : ' is-hidden')}><window.DailyDeveloperTools.XmlFormatter Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('xml', setShowXml)} /></div>}
                     {(showYaml || mountedViews.has('yaml')) && <div className={'feature-view-host' + (activeFeatureView === 'yaml' ? '' : ' is-hidden')}><window.DailyDeveloperTools.YamlJsonConverter Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('yaml', setShowYaml)} /></div>}
                     {(showRegex || mountedViews.has('regex')) && <div className={'feature-view-host' + (activeFeatureView === 'regex' ? '' : ' is-hidden')}><window.DailyDeveloperTools.RegexTester Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('regex', setShowRegex)} /></div>}
@@ -26711,7 +26938,12 @@
                         onMention={(person, card, comment) => pushTeamMention('@' + person.name + ' mentioned on “' + card.task + '”', comment.text.slice(0, 90), card.id, comment.id, comment.authorId || 'me', comment.author)}
                         onDuplicate={onDuplicateCard}
                         onLiveChange={collaborative ? onLiveCardChange : undefined} /></CardErrorBoundary>)}
-                    {addCardCol && <AddCardModal defaultCol={addCardCol} cols={cols} backlogGroup={backlogPreset} onClose={() => { setAddCardCol(
+                    {addCardCol && <AddCardModal defaultCol={addCardCol} cols={cols} backlogGroup={backlogPreset}
+                        timers={timers} setTimers={setTimers} addToast={addToast}
+                        participants={participants} displayName={displayName}
+                        assignableMembers={orgBoard ? orgAssignableMembers(orgBoard.members) : []}
+                        allCards={Object.values(allCardsById)}
+                        onClose={() => { setAddCardCol(
                         null); setBacklogPreset(null); }} onAdd={onAddCard} />}
                     {showAddCol && <AddColModal onClose={() => setShowAddCol(false)} onAdd={onAddCol} />}
                     {quickMove && <QuickMoveModal key={quickMove.type + quickMove.id} target={quickMove} cols={visibleCols} cards={cards}

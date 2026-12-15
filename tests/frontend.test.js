@@ -468,7 +468,11 @@ test('board toolbar features were removed (no views, filters, templates or inbox
     assert.equal(source.includes('{colData.label} · Created {age}'), false);
     assert.ok(source.includes('const [showSubtasks, setShowSubtasks] = useState(false)'));
     assert.ok(source.includes('const [showDeps, setShowDeps] = useState(false)'));
-    assert.ok(source.includes('fill={descFocus}'));
+    /* Card description focus mode mirrors Scratch Pad: a full-viewport portal
+       (fixed overlay fallback where native fullscreen is unavailable). */
+    assert.ok(source.includes('className="card-desc-focus"'));
+    assert.ok(source.includes('ReactDOM.createPortal('));
+    assert.ok(source.includes('descFocusRef.current?.requestFullscreen'));
     assert.ok(source.includes('teamAvatar(assignee, true)'));
     assert.equal(/\.card-age \{[^}]*margin-left: auto/.test(source), false, 'age must sit flush left, not auto-centered');
     assert.ok(source.includes('const [showDeps, setShowDeps]'));
@@ -483,6 +487,11 @@ test('board toolbar features were removed (no views, filters, templates or inbox
     const cardModalStart = source.indexOf('function CardModal({');
     const cardModalSegment = source.slice(cardModalStart, source.indexOf('function AddCardModal({', cardModalStart));
     assert.equal(cardModalSegment.includes('aria-label="Clear card color"'), false);
+    /* Add Card opens the same CardModal editing dialog in draft (isNew) mode. */
+    const addCardSegment = source.slice(source.indexOf('function AddCardModal({'), source.indexOf('function AddColModal({'));
+    assert.ok(addCardSegment.includes('<CardModal'));
+    assert.ok(addCardSegment.includes('isNew'));
+    assert.equal(source.includes('Labels (comma-separated)'), false);
 });
 
 test('floating pill dropdown replaces native selects in card editor and org screens', () => {
@@ -508,11 +517,46 @@ test('floating pill dropdown replaces native selects in card editor and org scre
 
 test('fast boot: animated boot icon, parallel script prefetch, network-first navigation cache', () => {
     assert.ok(source.includes('class="boot-icon"'));
-    assert.ok(source.includes('@keyframes bootPulse'));
+    assert.ok(source.includes('@keyframes bootIconReveal'));
     assert.ok(source.includes('Promise.all(SCRIPTS.map(function (spec)'));
     assert.ok(source.includes('daily-shell-v12'));
     assert.ok(source.includes("e.request.mode==='navigate'"));
     assert.ok(source.includes('<script defer src="./src/core/pill-select.js"></script>'));
+    /* Boot logo animation: 3D tile reveal, masked letter rise, dropping dot,
+       static aurora backdrop, and a reduced-motion fallback. */
+    assert.ok(source.includes('@keyframes bootRise'));
+    assert.ok(source.includes('@keyframes bootDotDrop'));
+    assert.equal(source.includes('@keyframes bootRuleDraw'), false);
+    /* Smoothness: no animated filters or giant moving layers in the boot
+       animation — transform/opacity only, static baked-in aurora. */
+    assert.equal(source.includes('@keyframes bootAuroraA'), false);
+    assert.equal(source.includes('will-change: transform, filter'), false);
+    assert.equal(source.includes('filter: blur(7px)'), false);
+    assert.ok(source.includes('class="boot-letter"'));
+    assert.ok(source.includes('class="boot-mask"'));
+    assert.ok(source.includes('prefers-reduced-motion'));
+    assert.equal(source.includes('@keyframes bootRing'), false);
+    assert.equal(source.includes('@keyframes bootShine'), false);
+});
+
+test('optional bootstrap scripts are loaded with their spec (not the array index)', () => {
+    /* Array.map passes (spec, index, array); loadScript(spec, prefetchedCode)
+       would treat the index as prefetched code and never fetch the script. */
+    assert.ok(!source.includes('OPTIONAL_SCRIPTS.map(loadScript)'),
+        'passing loadScript directly skips fetching the optional scripts');
+    assert.ok(source.includes('OPTIONAL_SCRIPTS.map(function (spec) { return loadScript(spec); })'));
+});
+
+test('organization account page renders in the main area instead of a fixed overlay', () => {
+    assert.ok(source.includes('organization: showOrgPanel'), 'organization joins the one-feature-at-a-time views');
+    assert.ok(source.includes('{showOrgPanel && <div className="feature-view-host"><OrgPanel'));
+    assert.ok(!source.includes("position: 'fixed', inset: 0, zIndex: 2000"),
+        'the account page must not cover the app as a separate full-screen overlay');
+    /* Email sign-in is the focused primary action on the choose screen, and
+       the email field takes focus once it (or org sign-in) is opened. */
+    assert.ok(source.includes("className=\"btn primary\" autoFocus style={{ padding: '6px 14px', fontSize: 12 }} onClick={() => { setError(''); setView('personal'); }}"));
+    assert.ok(source.includes('value={personalEmail} placeholder="you@example.com"'));
+    assert.ok(source.includes("autoFocus={personalMode === 'login'}"));
 });
 
 test('CardModal derived color values are declared after the color state (no TDZ)', () => {
@@ -1201,15 +1245,16 @@ test('feature launcher categorizes every registered feature in a scrollable drop
     const categorized = context.categories.flatMap(group => group.ids);
     assert.equal(new Set(categorized).size, categorized.length);
     assert.deepEqual([...categorized].sort(), [...context.featureIds].sort());
-    assert.equal(JSON.stringify(context.categories.map(group => group.label)), JSON.stringify(['Project Management', 'Developer', 'Team', 'Design', 'Tool', 'HR', 'Personal']));
+    assert.equal(JSON.stringify(context.categories.map(group => group.label)), JSON.stringify(['Project Management', 'Developer', 'Team', 'Design', 'HR', 'Personal', 'Tool']));
     assert.equal(JSON.stringify(context.categories[0].ids), JSON.stringify(['card', 'column', 'search']));
     assert.equal(JSON.stringify(context.categories[1].ids), JSON.stringify(['diff', 'base64', 'ocr', 'diagrams', 'files', 'json', 'xml', 'yaml', 'regex', 'case', 'sql', 'api', 'encoding', 'fakedata', 'devtoolkit', 'poker']));
     assert.equal(JSON.stringify(context.categories[2].ids), JSON.stringify(['collaborate', 'team', 'drawing', 'ai', 'calendar', 'sync']));
     assert.equal(JSON.stringify(context.categories[3].ids), JSON.stringify(['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem']));
-    assert.equal(JSON.stringify(context.categories[4].ids), JSON.stringify(['scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts']));
-    assert.equal(JSON.stringify(context.categories[5].ids), JSON.stringify(['hr-survey', 'hr-poll']));
-    assert.equal(JSON.stringify(context.categories[6].ids), JSON.stringify(['personal-vault', 'personal-split']));
-    assert.equal(context.categories[6].icon, 'UserRound');
+    assert.equal(JSON.stringify(context.categories[4].ids), JSON.stringify(['hr-survey', 'hr-poll']));
+    assert.equal(JSON.stringify(context.categories[5].ids), JSON.stringify(['personal-vault', 'personal-split']));
+    assert.equal(context.categories[5].icon, 'UserRound');
+    assert.equal(JSON.stringify(context.categories[6].ids), JSON.stringify(['scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts']));
+    assert.equal(context.categories[6].icon, 'Wrench');
     assert.ok(source.includes('className="feature-launcher"'));
     assert.ok(source.includes('className="feature-launcher-scroll"'));
     assert.ok(source.includes('overflow-y: auto'));
@@ -1236,7 +1281,7 @@ test('home is the initial view, the board lives under Project Management, and on
     assert.ok(source.includes('fp fp-inline'));
     assert.ok(source.includes('function goHome()'));
     assert.ok(source.includes('function goBoard()'));
-    assert.ok(source.includes('data-tour="home"'));
+    /* The brand/logo is Home; there is no separate header Home icon. */
     assert.ok(source.includes('className="brand-home"'));
     assert.ok(source.includes('aria-label="Daily home"'));
 });

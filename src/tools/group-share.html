@@ -431,6 +431,12 @@
     }
     function joinGroup() {
         if (!group) return;
+        /* A room join is only visible to everyone if the joiner has a name. */
+        var joinerName = String(((document.getElementById('joinName') || {}).value) || '').trim();
+        if (roomId && !joinerName) {
+            showMessage('err', 'Enter your name so the group shows who joined.');
+            return;
+        }
         joinBtn.disabled = true;
         joinBtn.textContent = 'Joining…';
         group = applyJoinerName(group);

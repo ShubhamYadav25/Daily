@@ -270,6 +270,8 @@ test('group share link carries the group and the invite text is link-only', () =
     assert.ok(roomUrl.startsWith('http://localhost:8130/src/tools/group-share.html#room=AB3K7M2Q'), roomUrl);
     assert.ok(roomUrl.includes('&api=' + encodeURIComponent('https://relay.test')), roomUrl);
     assert.ok(roomUrl.includes('&host=Shubham'));
+    assert.ok(h.buildGroupShareUrl(roomGroup, '', 'http://localhost:8130/index.html').startsWith('http://localhost:8130/src/tools/group-share.html#g='),
+        'without a relay the room link falls back to the snapshot');
     assert.equal(h.normalizeGroup(roomGroup, counter('id')).roomId, 'AB3K7M2Q', 'room ID survives normalization');
 
     const invite = h.buildGroupInviteText(withExp, 'Shubham', 'http://localhost:8130/index.html', shareUrl);
@@ -292,6 +294,7 @@ test('group share landing page exists, is served by the backend, and joins into 
     assert.ok(page.includes("get('room')"), 'room-ID invites are supported');
     assert.ok(page.includes('/api/personal'), 'room joins talk to the personal API');
     assert.ok(page.includes("method: 'PUT'"), 'joins update the shared room copy so the creator sees the member');
+    assert.ok(page.includes('Enter your name so the group shows who joined'), 'room joins require a name so the member is visible to everyone');
     assert.ok(page.includes('daily_org_session') && page.includes('daily_guest_session'), 'local save matches the app account scope');
     assert.ok(!page.includes('Recent expenses'), 'no recent-expenses section');
     assert.ok(page.includes('Who pays whom'));

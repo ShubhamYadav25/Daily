@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Daily — App Load / Splash Options</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0f1114; --surface:#181b20; --line:#2a2f37;
+    --text:#eceae6; --muted:#9a9a96; --soft:#6f747b;
+    --blue:#2f7dff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:'DM Sans',system-ui,-apple-system,sans-serif;background:#0b0d10;color:var(--text);line-height:1.35;}
+  .wrap{max-width:1100px;margin:0 auto;padding:28px 24px 60px;}
+  .top h1{margin:0;font-size:28px;font-weight:600;letter-spacing:-.02em;}
+  .top p{margin:6px 0 0;color:var(--muted);font-size:14px;max-width:820px;}
+  .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0 12px;}
+  .tab,.tbtn{background:var(--surface);color:var(--muted);border:1px solid var(--line);padding:10px 14px;border-radius:10px;font:inherit;font-size:13px;cursor:pointer;}
+  .tab.active{background:var(--text);color:#111;border-color:var(--text);font-weight:500;}
+  .tab small{opacity:.7;font-size:11px;margin-left:4px;}
+  .tbtn{color:var(--text);}
+  .tbtn:hover{border-color:#3d444f;}
+  .toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px;}
+  .toolbar .hint{color:var(--soft);font-size:12px;margin-left:2px;}
+  .canvas{background:linear-gradient(180deg,#12151a 0%, #0f1114 100%);border:1px solid var(--line);border-radius:24px;padding:28px;}
+  .mock{display:none;}
+  .mock.active{display:block;}
+
+  /* ---------- shared splash ---------- */
+  .stage{
+    position:relative;height:580px;border-radius:18px;overflow:hidden;
+    display:flex;align-items:center;justify-content:center;
+    background:radial-gradient(620px 420px at 50% 42%, rgba(47,125,255,.09), rgba(47,125,255,0) 62%), #050607;
+  }
+  .stage:fullscreen{height:100%;border-radius:0;}
+  .stage-tag{position:absolute;top:14px;left:14px;z-index:6;font-size:11px;color:var(--muted);background:rgba(24,27,32,.85);border:1px solid var(--line);padding:5px 10px;border-radius:999px;}
+  .splash-col{display:flex;flex-direction:column;align-items:center;will-change:opacity,transform;}
+  .icon-wrap{width:min(132px,30vmin);line-height:0;}
+  .icon-wrap img{width:100%;height:auto;display:block;
+    filter:drop-shadow(0 22px 36px rgba(0,0,0,.55)) drop-shadow(0 0 28px rgba(47,125,255,.20));}
+  .icon-svg{width:100%;height:auto;display:block;filter:drop-shadow(0 22px 36px rgba(0,0,0,.55)) drop-shadow(0 0 28px rgba(47,125,255,.20));}
+  .wordmark{margin-top:26px;font-size:34px;font-weight:700;letter-spacing:-.035em;color:#f5f5f4;line-height:1;display:flex;}
+  .wordmark span{display:inline-block;}
+  .wordmark .bdot{color:var(--blue);}
+  .status{margin-top:14px;font-size:13px;color:#8b9096;min-height:18px;}
+  .bar{margin-top:18px;width:132px;height:3px;border-radius:999px;background:rgba(255,255,255,.13);overflow:hidden;}
+  .bar i{display:block;height:100%;width:100%;border-radius:999px;transform-origin:left;
+    background:linear-gradient(90deg,#ffffff,#9db9ff 55%,var(--blue));}
+  .dots{margin-top:20px;display:flex;gap:8px;height:10px;align-items:center;}
+  .dots i{width:8px;height:8px;border-radius:50%;background:#e8e8e6;display:block;}
+  .dots i.b{background:var(--blue);}
+
+  /* ---------- A · Faithful ---------- */
+  .play.va .splash-col{animation:aWrap 2.4s ease both;}
+  .play.va .icon-wrap{animation:aIcon 2.4s cubic-bezier(.22,1,.36,1) both;}
+  .play.va .wordmark span{animation:aLetter .55s cubic-bezier(.22,1,.36,1) both;animation-delay:var(--d,0s);}
+  .play.va .bar i{animation:aBar 1.7s cubic-bezier(.4,0,.2,1) .35s both;}
+  .play.va .status{animation:aFade .5s ease .55s both;}
+  @keyframes aWrap{0%{opacity:0}10%{opacity:1}88%{opacity:1}97%{opacity:0}100%{opacity:0}}
+  @keyframes aIcon{0%{opacity:0;transform:scale(.86) translateY(10px);filter:blur(8px)}
+    38%{opacity:1;transform:scale(1) translateY(0);filter:blur(0)}
+    52%{transform:scale(1.015)}64%{transform:scale(1)}100%{opacity:1;transform:scale(1)}}
+  @keyframes aLetter{0%{opacity:0;transform:translateY(12px)}100%{opacity:1;transform:translateY(0)}}
+  @keyframes aBar{0%{transform:scaleX(0)}100%{transform:scaleX(1)}}
+  @keyframes aFade{0%{opacity:0;transform:translateY(4px)}100%{opacity:1;transform:translateY(0)}}
+
+  /* ---------- B · Dot loader ---------- */
+  .play.vb .splash-col{animation:bWrap 2.6s ease both;}
+  .play.vb .icon-wrap{animation:bIcon 2.6s ease-in-out both;}
+  .play.vb .wordmark{animation:aFade .6s ease .2s both;}
+  .play.vb .wordmark .bdot{animation:bDotPulse .8s ease-in-out .5s 3 both;transform-origin:center;}
+  .play.vb .dots i{animation:bBounce .6s ease-in-out infinite alternate;}
+  .play.vb .dots i:nth-child(2){animation-delay:.15s}
+  .play.vb .dots i:nth-child(3){animation-delay:.3s}
+  .play.vb .status{animation:aFade .5s ease .4s both;}
+  @keyframes bWrap{0%{opacity:0}12%{opacity:1}88%{opacity:1}97%{opacity:0}100%{opacity:0}}
+  @keyframes bIcon{0%{opacity:0;transform:scale(.94)}14%{opacity:1;transform:scale(1)}
+    38%{transform:scale(1.028)}62%{transform:scale(1)}86%{transform:scale(1.02)}100%{opacity:1;transform:scale(1)}}
+  @keyframes bDotPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.45)}}
+  @keyframes bBounce{0%{transform:translateY(0);opacity:.55}100%{transform:translateY(-7px);opacity:1}}
+
+  /* ---------- C · Stroke draw (SVG) ---------- */
+  .play.vc .splash-col{animation:aWrap 2.4s ease both;}
+  .play.vc .icon-wrap{animation:aIcon 2.4s cubic-bezier(.22,1,.36,1) both;}
+  .play.vc .draw-path{stroke-dasharray:100;stroke-dashoffset:100;animation:cDraw .95s cubic-bezier(.5,0,.25,1) .3s both;}
+  .play.vc .draw-dot{transform:scale(0);transform-box:fill-box;transform-origin:center;
+    animation:cDot .5s cubic-bezier(.34,1.7,.5,1) 1.15s both;}
+  .play.vc .wordmark span{animation:aLetter .55s cubic-bezier(.22,1,.36,1) both;animation-delay:var(--d,0s);}
+  .play.vc .dots i{animation:bBounce .55s ease-in-out 1.55s 3 alternate both;}
+  .play.vc .dots i:nth-child(2){animation-delay:1.68s}
+  .play.vc .dots i:nth-child(3){animation-delay:1.81s}
+  @keyframes cDraw{0%{stroke-dashoffset:100}100%{stroke-dashoffset:0}}
+  @keyframes cDot{0%{transform:scale(0)}100%{transform:scale(1)}}
+
+  /* ---------- D · Phone handoff ---------- */
+  .phone{position:relative;width:262px;height:548px;border-radius:46px;border:9px solid #23272e;overflow:hidden;background:#050607;
+    box-shadow:0 30px 80px rgba(0,0,0,.55);}
+  .phone:fullscreen{width:min(420px,94vw);height:94vh;}
+  .notch{position:absolute;top:9px;left:50%;transform:translateX(-50%);width:92px;height:24px;border-radius:999px;background:#000;z-index:8;border:1px solid #17191d;}
+  .phone-splash{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    background:radial-gradient(420px 300px at 50% 42%, rgba(47,125,255,.10), rgba(47,125,255,0) 62%), #050607;z-index:3;}
+  .phone-splash .icon-wrap{width:min(96px,26vmin);}
+  .phone-splash .wordmark{font-size:26px;margin-top:20px;}
+  .phone-splash .bar{width:104px;margin-top:16px;}
+  .status-cycle{position:relative;margin-top:14px;height:18px;width:220px;text-align:center;font-size:12.5px;color:#8b9096;}
+  .status-cycle span{position:absolute;inset:0;opacity:0;}
+  .play.vd .phone-splash{animation:dSplash 3.2s ease both;}
+  .play.vd .phone-splash .icon-wrap{animation:aIcon 3.2s cubic-bezier(.22,1,.36,1) both;}
+  .play.vd .phone-splash .wordmark span{animation:aLetter .5s cubic-bezier(.22,1,.36,1) both;animation-delay:var(--d,0s);}
+  .play.vd .phone-splash .bar i{animation:aBar 1.8s cubic-bezier(.4,0,.2,1) .4s both;}
+  .play.vd .sc1{animation:dStatus 3.2s ease both;}
+  .play.vd .sc2{animation:dStatus2 3.2s ease both;}
+  .play.vd .sc3{animation:dStatus3 3.2s ease both;}
+  @keyframes dSplash{0%{opacity:1}68%{opacity:1;transform:translateY(0)}82%{opacity:0;transform:translateY(-16px)}100%{opacity:0;transform:translateY(-16px)}}
+  @keyframes dStatus{0%{opacity:0}4%{opacity:1}30%{opacity:1}36%{opacity:0}100%{opacity:0}}
+  @keyframes dStatus2{0%,36%{opacity:0}42%{opacity:1}58%{opacity:1}64%{opacity:0}100%{opacity:0}}
+  @keyframes dStatus3{0%,64%{opacity:0}70%{opacity:1}82%{opacity:1}88%{opacity:0}100%{opacity:0}}
+  .phone-home{position:absolute;inset:0;z-index:2;padding:52px 22px 22px;background:#0f1114;opacity:0;}
+  .play.vd .phone-home{animation:dHome 3.2s ease both;}
+  @keyframes dHome{0%,74%{opacity:0;transform:translateY(10px)}86%{opacity:1;transform:translateY(0)}100%{opacity:1;transform:translateY(0)}}
+  .ph-head{display:flex;align-items:center;gap:9px;margin-bottom:22px;}
+  .ph-head img{width:27px;height:27px;border-radius:8px;display:block;}
+  .ph-head b{font-size:15px;font-weight:700;letter-spacing:-.02em;}
+  .ph-head b i{font-style:normal;color:var(--blue);}
+  .ph-head .pill{margin-left:auto;width:52px;height:22px;border-radius:999px;background:#1b1f25;border:1px solid #2a2f37;}
+  .ph-home h3{margin:0;font-size:21px;font-weight:600;letter-spacing:-.02em;}
+  .ph-home p{margin:5px 0 20px;color:var(--muted);font-size:13px;}
+  .skel{height:11px;border-radius:6px;background:#1d2127;margin-bottom:10px;}
+  .ph-card{margin-top:16px;background:#171a1f;border:1px solid #262b33;border-radius:16px;padding:16px;}
+  .ph-card .skel{height:9px;}
+
+  /* ---------- compare ---------- */
+  .compare{margin-top:22px;display:grid;grid-template-columns:repeat(4,1fr);gap:14px;}
+  .cmp{background:#14171b;border:1px solid #252a30;border-radius:14px;padding:16px;}
+  .cmp h4{margin:0 0 8px;font-size:13px;color:#e6e3de;}
+  .cmp ul{margin:0;padding-left:18px;color:var(--muted);font-size:12px;line-height:1.7;}
+  .cmp.rec{border-color:#3d4c66;}
+  .cmp.rec h4{color:#bcd2ff;}
+  .foot-note{margin-top:16px;color:var(--soft);font-size:12.5px;}
+  @media (max-width:900px){.compare{grid-template-columns:1fr 1fr;}}
+  @media (max-width:640px){.canvas{padding:14px}.stage{height:520px}.compare{grid-template-columns:1fr}.wordmark{font-size:30px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>Daily — App Load / Splash Options</h1>
+    <p>Four ways the Daily logo could load the app, on the same near-black splash as your screenshot. A, B and D use the real <strong>daily-icon.png</strong>; C is redrawn as SVG so the stroke can draw itself. Pick one and I'll wire it into the app's loading screen.</p>
+  </div>
+
+  <div class="tabs">
+    <button type="button" class="tab active" data-tab="a" onclick="showTab('a')">A. Faithful Splash <small>(recommended)</small></button>
+    <button type="button" class="tab" data-tab="b" onclick="showTab('b')">B. Dot Loader <small>minimal</small></button>
+    <button type="button" class="tab" data-tab="c" onclick="showTab('c')">C. Stroke Draw <small>brand moment</small></button>
+    <button type="button" class="tab" data-tab="d" onclick="showTab('d')">D. Full App Load <small>phone handoff</small></button>
+  </div>
+  <div class="toolbar">
+    <button type="button" class="tbtn" onclick="replayActive()">↻ Replay loading</button>
+    <button type="button" class="tbtn" onclick="fullscreenActive()">⛶ Fullscreen splash</button>
+    <span class="hint">Plays automatically, loops, and replays when you switch tabs.</span>
+  </div>
+
+  <div class="canvas">
+
+    <!-- A -->
+    <div class="mock active" id="mock-a">
+      <div class="stage va" id="stage-a" data-period="3050">
+        <div class="stage-tag">A · Faithful — icon settles in, wordmark rises, bar fills</div>
+        <div class="splash-col">
+          <div class="icon-wrap"><img src="daily-icon.png" alt="Daily logo" /></div>
+          <div class="wordmark"><span style="--d:.28s">D</span><span style="--d:.36s">a</span><span style="--d:.44s">i</span><span style="--d:.52s">l</span><span style="--d:.60s">y</span><span class="bdot" style="--d:.72s">.</span></div>
+          <div class="bar"><i></i></div>
+          <div class="status">Preparing your day</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- B -->
+    <div class="mock" id="mock-b">
+      <div class="stage vb" id="stage-b" data-period="3250">
+        <div class="stage-tag">B · Minimal — logo breathes, blue dot + dots do the waiting</div>
+        <div class="splash-col">
+          <div class="icon-wrap"><img src="daily-icon.png" alt="Daily logo" /></div>
+          <div class="wordmark">Daily<span class="bdot">.</span></div>
+          <div class="dots"><i></i><i class="b"></i><i></i></div>
+          <div class="status">One moment…</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- C -->
+    <div class="mock" id="mock-c">
+      <div class="stage vc" id="stage-c" data-period="3050">
+        <div class="stage-tag">C · Stroke draw — the “?” draws itself, dot pops in</div>
+        <div class="splash-col">
+          <div class="icon-wrap">
+            <svg class="icon-svg" viewBox="0 0 120 120" role="img" aria-label="Daily logo redrawn">
+              <rect x="3" y="3" width="114" height="114" rx="27" fill="#ffffff"/>
+              <path class="draw-path" pathLength="100" d="M32 47 C41 29 61 19 76 25 C90 30 94 41 86 53 C77 66 60 80 48 93"
+                    fill="none" stroke="#111318" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle class="draw-dot" cx="88" cy="76" r="8.5" fill="#2f7dff"/>
+            </svg>
+          </div>
+          <div class="wordmark"><span style="--d:1.15s">D</span><span style="--d:1.22s">a</span><span style="--d:1.29s">i</span><span style="--d:1.36s">l</span><span style="--d:1.43s">y</span><span class="bdot" style="--d:1.55s">.</span></div>
+          <div class="dots"><i></i><i class="b"></i><i></i></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- D -->
+    <div class="mock" id="mock-d">
+      <div class="stage vd" id="stage-d" data-period="3850">
+        <div class="stage-tag">D · Real load — splash fills, status cycles, then the app appears</div>
+        <div class="phone">
+          <div class="phone-home">
+            <div class="ph-head"><img src="daily-icon.png" alt="" /><b>Daily<i>.</i></b><span class="pill"></span></div>
+            <div class="ph-home">
+              <h3>Good morning.</h3>
+              <p>Your day is ready.</p>
+              <div class="skel" style="width:100%"></div>
+              <div class="skel" style="width:82%"></div>
+              <div class="skel" style="width:58%"></div>
+              <div class="ph-card">
+                <div class="skel" style="width:64%"></div>
+                <div class="skel" style="width:88%"></div>
+                <div class="skel" style="width:44%;margin-bottom:0"></div>
+              </div>
+            </div>
+          </div>
+          <div class="phone-splash">
+            <div class="splash-col">
+              <div class="icon-wrap"><img src="daily-icon.png" alt="Daily logo" /></div>
+              <div class="wordmark"><span style="--d:.25s">D</span><span style="--d:.32s">a</span><span style="--d:.39s">i</span><span style="--d:.46s">l</span><span style="--d:.53s">y</span><span class="bdot" style="--d:.64s">.</span></div>
+              <div class="bar"><i></i></div>
+              <div class="status-cycle">
+                <span class="sc1">Preparing your day…</span>
+                <span class="sc2">Loading today's board…</span>
+                <span class="sc3">Almost ready…</span>
+              </div>
+            </div>
+          </div>
+          <div class="notch"></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="compare">
+    <div class="cmp rec"><h4>A. Faithful Splash — pick this if…</h4><ul><li>It matches your screenshot 1:1</li><li>Calm scale-in + staggered “Daily.”</li><li>Thin progress bar = honest loading</li><li>Uses the real PNG, zero redraw risk</li></ul></div>
+    <div class="cmp"><h4>B. Dot Loader — pick this if…</h4><ul><li>You want it as quiet as possible</li><li>Logo just breathes; dots echo the blue dot</li><li>Best for short, frequent loads</li><li>Nothing competes with the wordmark</li></ul></div>
+    <div class="cmp"><h4>C. Stroke Draw — pick this if…</h4><ul><li>You want a memorable brand moment</li><li>The “?” literally draws itself in</li><li>Feels hand-made / personal</li><li>Needs the SVG redraw polished first</li></ul></div>
+    <div class="cmp"><h4>D. Full App Load — pick this if…</h4><ul><li>You want to see the whole sequence</li><li>Status text + bar, then home reveals</li><li>Closest to the real phone experience</li><li>Good spec for implementing the boot flow</li></ul></div>
+  </div>
+  <p class="foot-note">Note: C's stroke is an SVG approximation of the icon — A, B and D use your actual <code>daily-icon.png</code>. Tell me a letter (or a mix, e.g. “A with C's dot pop”) and I'll build it into the app.</p>
+</div>
+
+<script>
+  var activeId = 'a', timer = null;
+  var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function start(stage){
+    stage.classList.remove('play');
+    void stage.offsetWidth;
+    stage.classList.add('play');
+  }
+  function arm(stage){
+    clearInterval(timer);
+    if (reduced) return;
+    start(stage);
+    var period = parseInt(stage.dataset.period || '3000', 10);
+    timer = setInterval(function(){ start(stage); }, period);
+  }
+  function stageOf(id){ return document.getElementById('stage-' + id); }
+  function showTab(id){
+    activeId = id;
+    document.querySelectorAll('.tab').forEach(function(t){ t.classList.toggle('active', t.dataset.tab === id); });
+    document.querySelectorAll('.mock').forEach(function(m){ m.classList.toggle('active', m.id === 'mock-' + id); });
+    arm(stageOf(id));
+  }
+  function replayActive(){ arm(stageOf(activeId)); }
+  function fullscreenActive(){
+    var stage = stageOf(activeId);
+    var target = (activeId === 'd') ? stage.querySelector('.phone') : stage;
+    if (target.requestFullscreen) { target.requestFullscreen().catch(function(){}); }
+    arm(stage);
+  }
+  document.addEventListener('fullscreenchange', function(){
+    if (document.fullscreenElement) arm(stageOf(activeId));
+  });
+  document.addEventListener('visibilitychange', function(){
+    if (!document.hidden) arm(stageOf(activeId));
+  });
+  showTab('a');
+</script>
+</body>
+</html>

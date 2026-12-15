@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Daily Home — Layout Mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0f1114; --bg2:#15181c; --surface:#181b20; --surface2:#1e2228; --line:#2a2f37;
+    --text:#eceae6; --muted:#9a9a96; --soft:#6f747b; --accent:#d9d4cc; --blue:#8fb3ff; --green:#8fd6a6; --amber:#e7c77a;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:'DM Sans',system-ui,-apple-system,sans-serif;background:#0b0d10;color:var(--text);line-height:1.35;}
+  .wrap{max-width:1360px;margin:0 auto;padding:28px 24px 60px;}
+  .top{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin-bottom:18px;flex-wrap:wrap;}
+  .top h1{margin:0;font-size:28px;font-weight:600;letter-spacing:-.02em;}
+  .top p{margin:6px 0 0;color:var(--muted);font-size:14px;max-width:760px;}
+  .tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;}
+  .tab{background:var(--surface);color:var(--muted);border:1px solid var(--line);padding:10px 14px;border-radius:10px;font:inherit;font-size:13px;cursor:pointer;}
+  .tab.active{background:var(--text);color:#111;border-color:var(--text);font-weight:500;}
+  .tab small{opacity:.7;font-size:11px;margin-left:4px;}
+  .note{margin:0 0 18px;color:var(--muted);font-size:13px;}
+  .note strong{color:var(--text);font-weight:500;}
+  .canvas{background:linear-gradient(180deg,#12151a 0%, #0f1114 100%);border:1px solid var(--line);border-radius:24px;padding:28px;min-height:720px;overflow:auto;}
+  .mock{display:none;max-width:1040px;margin:0 auto;}
+  .mock.active{display:block;}
+  .page{background:var(--bg);border:1px solid #252a31;border-radius:22px;padding:28px 28px 32px;box-shadow:0 20px 60px rgba(0,0,0,.35);}
+  .bar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:28px;}
+  .brand{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:14px;}
+  .logo{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,#f0ede8,#a8a39b);display:inline-block;flex:0 0 auto;}
+  .search{color:var(--muted);font-size:13px;border:1px solid var(--line);background:#14171b;padding:8px 12px;border-radius:10px;display:flex;align-items:center;gap:10px;}
+  .kbd{font-size:11px;color:var(--soft);border:1px solid #333842;padding:1px 6px;border-radius:5px;}
+  .eyebrow{color:var(--muted);font-size:14px;margin:0 0 10px;}
+  .greet{font-size:44px;line-height:1.1;letter-spacing:-.03em;margin:0 0 14px;font-weight:600;}
+  .greet .dot{color:#8a8f96;}
+  .meta{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:26px;}
+  .chip{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border-radius:999px;background:#1a1e24;border:1px solid #2a2f37;color:#cfcac3;font-size:13px;}
+  .chip.muted{color:var(--muted);}
+  .capture{display:flex;gap:10px;margin:0 0 28px;}
+  .capture input{flex:1;background:#14171b;border:1px solid #30363f;color:var(--text);padding:16px 18px;border-radius:14px;font:inherit;font-size:15px;outline:none;}
+  .capture input::placeholder{color:#7e848d;}
+  .capture button{background:#eceae6;color:#111;border:none;padding:0 22px;border-radius:14px;font:inherit;font-size:15px;font-weight:500;white-space:nowrap;}
+  .section{margin-top:10px;}
+  .sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:12px;}
+  .sec-head h2{margin:0;font-size:15px;font-weight:600;color:#d8d6d1;}
+  .sec-head a{color:var(--muted);font-size:13px;text-decoration:none;}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:18px;overflow:hidden;}
+  .row{display:flex;align-items:center;gap:14px;padding:16px 18px;border-top:1px solid #24282f;}
+  .row:first-child{border-top:none;}
+  .dot{width:8px;height:8px;border-radius:50%;background:#6fb6ff;flex:0 0 auto;}
+  .dot.amber{background:#e7c77a;}
+  .dot.gray{background:#8a8f96;}
+  .dot.green{background:#8fd6a6;}
+  .row .main{flex:1;min-width:0;}
+  .row .t{display:block;font-size:15px;color:#eceae6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .row .m{display:block;font-size:12px;color:var(--muted);margin-top:3px;}
+  .row .when{color:var(--muted);font-size:13px;white-space:nowrap;}
+  .row .arr{color:#6f747b;font-size:14px;margin-left:4px;}
+  .resume-row{display:flex;align-items:center;gap:14px;padding:14px 18px;background:#15181c;border-top:1px solid #24282f;color:var(--muted);font-size:13px;}
+  .resume-row .main{flex:1;}
+  .resume-row b{color:#d8d6d1;font-weight:500;font-size:14px;display:block;margin-bottom:2px;}
+  .resume-row .go{color:#bfc5ce;font-size:13px;white-space:nowrap;}
+  .tile-ic{width:34px;height:34px;border-radius:10px;background:#20242a;border:1px solid #2c3139;display:flex;align-items:center;justify-content:center;color:#c9c6bf;font-size:15px;flex:0 0 auto;}
+  .tools{display:flex;gap:10px;flex-wrap:wrap;}
+  .tool-pill{display:inline-flex;align-items:center;gap:10px;padding:12px 16px;background:var(--surface);border:1px solid var(--line);border-radius:14px;color:#dddbd6;font-size:14px;}
+  .tool-pill .t-ic{width:24px;height:24px;border-radius:7px;background:#23272e;display:flex;align-items:center;justify-content:center;font-size:12px;color:#bdbab4;}
+  .footer{margin-top:26px;color:var(--soft);font-size:13px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+  .footer .sep{color:#3a4048;}
+  .footer a{color:#a8b8d8;text-decoration:none;}
+  /* B */
+  .bento{display:grid;grid-template-columns:1.4fr 1fr;gap:16px;}
+  .b-card{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:22px;}
+  .b-card.hero{grid-column:1 / -1;display:flex;justify-content:space-between;gap:24px;align-items:flex-start;
+    background:radial-gradient(ellipse 60% 80% at 85% 20%, #3a3f4a 0%, #1a1d22 55%, #171a1f 100%);padding:28px;}
+  .b-card.hero .greet{font-size:40px;margin-bottom:10px;}
+  .b-card.hero .quote{color:#b8b6b1;font-size:15px;margin:10px 0 0;max-width:520px;}
+  .hero-right{display:flex;flex-direction:column;gap:10px;align-items:flex-end;min-width:180px;}
+  .weather-big{font-size:15px;color:#d6d3cd;display:flex;align-items:center;gap:10px;}
+  .weather-big .temp{font-size:28px;font-weight:600;color:#f0eeea;}
+  .b-card.capture-card{grid-column:1 / -1;padding:18px 22px;}
+  .b-card.capture-card .capture{margin:0;}
+  .b-card h3{margin:0 0 14px;font-size:14px;font-weight:600;color:#d8d6d1;display:flex;justify-content:space-between;align-items:center;}
+  .b-card h3 a{font-size:12px;color:var(--muted);font-weight:400;text-decoration:none;}
+  .b-list .row{padding:14px 0;}
+  .b-list .row:first-child{padding-top:0;}
+  .b-list .row:last-child{padding-bottom:0;}
+  .tool-grid{display:grid;grid-template-columns:repeat(5, minmax(0,1fr));gap:10px;}
+  .tool-tile{background:#14171b;border:1px solid #262b33;border-radius:14px;padding:16px 10px;text-align:center;font-size:13px;color:#d2d0cb;}
+  .tool-tile .big{width:38px;height:38px;border-radius:12px;background:#20242a;margin:0 auto 10px;display:flex;align-items:center;justify-content:center;font-size:16px;}
+  /* C */
+  .focus-card{background:linear-gradient(180deg,#1b1f25,#171a1f);border:1px solid #2c323b;border-radius:20px;padding:24px;margin-bottom:18px;}
+  .focus-label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-bottom:10px;display:flex;align-items:center;gap:8px;}
+  .focus-label .live{width:6px;height:6px;border-radius:50%;background:#8fd6a6;box-shadow:0 0 0 4px rgba(143,214,166,.12);}
+  .focus-title{font-size:24px;font-weight:600;margin:0 0 6px;letter-spacing:-.01em;}
+  .focus-meta{color:var(--muted);font-size:14px;margin:0 0 20px;}
+  .focus-actions{display:flex;gap:10px;flex-wrap:wrap;}
+  .btn{padding:11px 16px;border-radius:12px;border:1px solid var(--line);background:#1e2228;color:var(--text);font:inherit;font-size:14px;}
+  .btn.primary{background:#eceae6;color:#111;border-color:#eceae6;font-weight:500;}
+  .two-col{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px;}
+  .mini{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:20px;}
+  .mini h3{margin:0 0 14px;font-size:14px;font-weight:600;color:#d8d6d1;display:flex;justify-content:space-between;}
+  .mini h3 a{color:var(--muted);font-size:12px;font-weight:400;text-decoration:none;}
+  .mini-row{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #24282f;font-size:14px;}
+  .mini-row:first-of-type{border-top:none;padding-top:0;}
+  .mini-row .name{flex:1;color:#dddbd6;}
+  .mini-row .meta{margin:0;color:var(--muted);font-size:12px;}
+  /* D */
+  .hub-greet{margin-bottom:26px;}
+  .hub-greet .greet{margin-bottom:6px;}
+  .hub-greet .sub{color:var(--muted);font-size:15px;margin:0;}
+  .hub-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:24px 0 28px;}
+  .hub-action{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:20px;min-height:118px;display:flex;flex-direction:column;justify-content:space-between;}
+  .hub-action .ic{width:40px;height:40px;border-radius:12px;background:#22262d;border:1px solid #2d333c;display:flex;align-items:center;justify-content:center;font-size:18px;}
+  .hub-action .label{font-size:15px;font-weight:500;color:#eceae6;margin-top:18px;}
+  .hub-action .desc{font-size:12px;color:var(--muted);margin-top:4px;}
+  .hub-action.primary{background:#1f2329;border-color:#3a404a;}
+  /* E */
+  .split{display:grid;grid-template-columns:1.6fr 1fr;gap:20px;align-items:start;}
+  .snapshot{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:22px;}
+  .snapshot h3{margin:0 0 16px;font-size:14px;font-weight:600;color:#d8d6d1;}
+  .snap-row{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-top:1px solid #24282f;font-size:14px;}
+  .snap-row:first-of-type{border-top:none;padding-top:0;}
+  .snap-row .k{color:var(--muted);}
+  .snap-row .v{color:#e6e3de;text-align:right;}
+  .snap-quote{margin-top:18px;padding-top:16px;border-top:1px solid #24282f;color:#b8b6b1;font-size:14px;line-height:1.6;}
+  .snap-quote span{color:var(--soft);font-size:12px;display:block;margin-top:6px;}
+  /* F */
+  .zen{max-width:680px;margin:0 auto;padding:30px 10px 10px;text-align:center;}
+  .zen .greet{font-size:46px;margin-bottom:10px;}
+  .zen .sub{color:var(--muted);font-size:15px;margin:0 0 30px;}
+  .zen .capture{max-width:620px;margin:0 auto 34px;}
+  .zen .next{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:20px 22px;text-align:left;display:flex;align-items:center;gap:16px;}
+  .zen .next .main{flex:1;}
+  .zen .next .label{font-size:12px;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.06em;}
+  .zen .next .t{font-size:17px;color:#eceae6;}
+  .zen .next .m{font-size:13px;color:var(--muted);margin-top:4px;}
+  .zen-links{display:flex;justify-content:center;gap:18px;flex-wrap:wrap;margin-top:26px;}
+  .zen-links a{color:var(--muted);font-size:14px;text-decoration:none;}
+  .zen-links a strong{color:#d8d6d1;font-weight:500;}
+  /* G */
+  .agenda-head{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;margin-bottom:24px;flex-wrap:wrap;}
+  .agenda-head .greet{margin:0;}
+  .agenda-head .right{color:var(--muted);font-size:14px;text-align:right;}
+  .agenda-grid{display:grid;grid-template-columns:260px 1fr;gap:20px;}
+  .agenda-nav{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:14px;}
+  .nav-item{display:flex;align-items:center;gap:12px;padding:12px 12px;border-radius:12px;color:#d6d4cf;font-size:14px;}
+  .nav-item.active{background:#20242a;color:#f0eeea;}
+  .nav-item .n-ic{width:28px;height:28px;border-radius:8px;background:#23272e;display:flex;align-items:center;justify-content:center;font-size:13px;color:#bdbab4;}
+  .nav-item .count{margin-left:auto;color:var(--soft);font-size:12px;}
+  .agenda-main .capture{margin-bottom:20px;}
+  .time-block{margin-bottom:18px;}
+  .time-label{font-size:12px;color:var(--soft);text-transform:uppercase;letter-spacing:.08em;margin:0 0 10px;}
+  /* compare */
+  .compare{margin-top:26px;display:grid;grid-template-columns:repeat(3,1fr);gap:14px;}
+  .cmp{background:#14171b;border:1px solid #252a30;border-radius:14px;padding:16px;}
+  .cmp h4{margin:0 0 8px;font-size:13px;color:#e6e3de;}
+  .cmp ul{margin:0;padding-left:18px;color:var(--muted);font-size:12px;line-height:1.7;}
+  .cmp.good h4{color:#bfe3c9;}
+  @media (max-width: 980px){.bento,.split,.agenda-grid,.two-col{grid-template-columns:1fr;}.b-card.hero{grid-column:auto;flex-direction:column;}.hero-right{align-items:flex-start;}.tool-grid{grid-template-columns:repeat(3,1fr);} .hub-actions{grid-template-columns:repeat(2,1fr);} .compare{grid-template-columns:1fr;} .agenda-head .right{text-align:left;}}
+  @media (max-width: 640px){.page{padding:20px;}.greet{font-size:34px;}.capture{flex-direction:column;}.capture button{padding:14px;}.tool-grid{grid-template-columns:repeat(2,1fr);}.hub-actions{grid-template-columns:1fr 1fr;}}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h1>Daily — Home Page Layout Options</h1>
+        <p>More options to compare. All keep it calm, reduce noise, and remove duplication. Pick one (or mix parts) and I’ll implement it.</p>
+      </div>
+    </div>
+    <div class="tabs">
+      <button class="tab active" data-tab="a" onclick="showTab('a')">A. Focus First <small>(recommended)</small></button>
+      <button class="tab" data-tab="b" onclick="showTab('b')">B. Calm Bento</button>
+      <button class="tab" data-tab="c" onclick="showTab('c')">C. One Big Next Step</button>
+      <button class="tab" data-tab="d" onclick="showTab('d')">D. Workspace Hub</button>
+      <button class="tab" data-tab="e" onclick="showTab('e')">E. Split + Snapshot</button>
+      <button class="tab" data-tab="f" onclick="showTab('f')">F. Zen Minimal</button>
+      <button class="tab" data-tab="g" onclick="showTab('g')">G. Agenda / Planner</button>
+    </div>
+    <p class="note"><strong>Removed in all:</strong> animated weather scene, duplicate weather/background, hero settings pill, always-visible name edit, duplicate Continue+Today, ranked tool counts, always-on “moment” block.</p>
+
+    <div class="canvas">
+      <!-- A -->
+      <div class="mock active" id="mock-a">
+        <div class="page" style="max-width:860px;margin:0 auto;">
+          <div class="bar">
+            <div class="brand"><span class="logo"></span> <span>Tuesday, 15 December</span></div>
+            <div class="search">Search <span class="kbd">⌘K</span></div>
+          </div>
+          <p class="eyebrow">Your workspace</p>
+          <h2 class="greet">Good morning, Satyam<span class="dot">.</span></h2>
+          <div class="meta">
+            <span class="chip">☁️ 24° Cloudy · Pune</span>
+            <span class="chip">🔥 3-day streak</span>
+            <span class="chip muted">“Small steps, steady progress.”</span>
+          </div>
+          <div class="capture"><input placeholder="Jot a task, idea, or reminder…" /><button>Add</button></div>
+          <div class="section">
+            <div class="sec-head"><h2>Today</h2><a href="#">Open board →</a></div>
+            <div class="card">
+              <div class="row"><span class="dot"></span><span class="main"><span class="t">Review PR for sync engine</span><span class="m">Focus timer running · In Progress</span></span><span class="when">12:40</span><span class="arr">→</span></div>
+              <div class="row"><span class="dot amber"></span><span class="main"><span class="t">Fix PDF export margin bug</span><span class="m">Blocked · waiting on sample file</span></span><span class="when">2d</span><span class="arr">→</span></div>
+              <div class="row"><span class="dot gray"></span><span class="main"><span class="t">Team standup notes</span><span class="m">Today · Appointment</span></span><span class="when">5:00 PM</span><span class="arr">→</span></div>
+              <div class="resume-row"><span class="tile-ic">📝</span><span class="main"><b>Pick up: Sprint planning draft</b>Scratch Pad · edited 20 min ago</span><span class="go">Continue →</span></div>
+            </div>
+          </div>
+          <div class="section" style="margin-top:28px;">
+            <div class="sec-head"><h2>Quick tools</h2><a href="#">All tools →</a></div>
+            <div class="tools">
+              <div class="tool-pill"><span class="t-ic">{ }</span>JSON</div>
+              <div class="tool-pill"><span class="t-ic">.*</span>Regex</div>
+              <div class="tool-pill"><span class="t-ic">⌨</span>API Tester</div>
+              <div class="tool-pill"><span class="t-ic">Aa</span>Case Convert</div>
+              <div class="tool-pill"><span class="t-ic">⎘</span>Fake Data</div>
+            </div>
+          </div>
+          <div class="footer"><span>3 done this week</span><span class="sep">·</span><a href="#">1 mention for you</a><span class="sep">·</span><span style="margin-left:auto;">Take a moment</span></div>
+        </div>
+      </div>
+
+      <!-- B -->
+      <div class="mock" id="mock-b">
+        <div class="page">
+          <div class="bar">
+            <div class="brand"><span class="logo"></span> <span>Tuesday, 15 December</span></div>
+            <div class="search">Search <span class="kbd">⌘K</span></div>
+          </div>
+          <div class="bento">
+            <div class="b-card hero">
+              <div>
+                <p class="eyebrow" style="margin-bottom:8px;">Your workspace</p>
+                <h2 class="greet">Good morning, Satyam<span class="dot">.</span></h2>
+                <p class="quote">“The secret of getting ahead is getting started.” <span style="color:#8a8f96;">— Mark Twain</span></p>
+              </div>
+              <div class="hero-right">
+                <div class="weather-big"><span style="font-size:26px;">☁️</span> <span class="temp">24°</span> <span>Cloudy<br><span style="color:var(--muted);font-size:13px;">Pune</span></span></div>
+                <span class="chip">🔥 3-day streak</span>
+              </div>
+            </div>
+            <div class="b-card capture-card"><div class="capture"><input placeholder="Jot a task, idea, or reminder…" /><button>Add</button></div></div>
+            <div class="b-card">
+              <h3>Today <a href="#">Open board →</a></h3>
+              <div class="b-list">
+                <div class="row"><span class="dot"></span><span class="main"><span class="t">Review PR for sync engine</span><span class="m">Focus timer running · In Progress</span></span><span class="when">12:40</span></div>
+                <div class="row"><span class="dot amber"></span><span class="main"><span class="t">Fix PDF export margin bug</span><span class="m">Blocked · waiting on sample file</span></span><span class="when">2d</span></div>
+                <div class="row"><span class="dot gray"></span><span class="main"><span class="t">Team standup notes</span><span class="m">Today · Appointment</span></span><span class="when">5:00 PM</span></div>
+              </div>
+            </div>
+            <div class="b-card">
+              <h3>Continue <a href="#">Scratch Pad →</a></h3>
+              <div style="display:flex;gap:14px;align-items:flex-start;padding:6px 0;">
+                <span class="tile-ic" style="width:42px;height:42px;">📝</span>
+                <div>
+                  <div style="font-size:16px;color:#eceae6;margin-bottom:4px;">Sprint planning draft</div>
+                  <div style="font-size:13px;color:var(--muted);margin-bottom:16px;">Edited 20 min ago</div>
+                  <span class="chip" style="background:#23272e;">Resume →</span>
+                </div>
+              </div>
+              <div style="margin-top:22px;padding-top:18px;border-top:1px solid #24282f;">
+                <div style="font-size:12px;color:var(--soft);margin-bottom:6px;">YESTERDAY</div>
+                <div style="font-size:14px;color:#d4d2cd;">You finished “Update onboarding copy”</div>
+              </div>
+            </div>
+            <div class="b-card" style="grid-column:1 / -1;">
+              <h3>Quick tools <a href="#">All tools →</a></h3>
+              <div class="tool-grid">
+                <div class="tool-tile"><div class="big">{ }</div>JSON</div>
+                <div class="tool-tile"><div class="big">.*</div>Regex</div>
+                <div class="tool-tile"><div class="big">⌨</div>API Tester</div>
+                <div class="tool-tile"><div class="big">Aa</div>Case Convert</div>
+                <div class="tool-tile"><div class="big">⎘</div>Fake Data</div>
+              </div>
+            </div>
+          </div>
+          <div class="footer"><span>3 done this week</span><span class="sep">·</span><a href="#">1 mention for you</a></div>
+        </div>
+      </div>
+
+      <!-- C -->
+      <div class="mock" id="mock-c">
+        <div class="page" style="max-width:920px;margin:0 auto;">
+          <div class="bar">
+            <div class="brand"><span class="logo"></span> <span>Tuesday, 15 December</span></div>
+            <div class="search">Search <span class="kbd">⌘K</span></div>
+          </div>
+          <h2 class="greet">Good morning, Satyam<span class="dot">.</span></h2>
+          <p class="sub" style="color:var(--muted);font-size:15px;margin:0 0 28px;">Cloudy 24° in Pune · 3-day streak · 3 things need you today.</p>
+          <div class="focus-card">
+            <div class="focus-label"><span class="live"></span> Up next</div>
+            <p class="focus-title">Review PR for sync engine</p>
+            <p class="focus-meta">Focus timer running · In Progress · 12:40 left</p>
+            <div class="focus-actions">
+              <button class="btn primary">Open card</button>
+              <button class="btn">Open board</button>
+              <button class="btn" style="margin-left:auto;">+ Add a task</button>
+            </div>
+          </div>
+          <div class="two-col">
+            <div class="mini">
+              <h3>Also today <a href="#">Open board →</a></h3>
+              <div class="mini-row"><span class="dot amber"></span><span class="name">Fix PDF export margin bug</span><span class="meta">Blocked</span></div>
+              <div class="mini-row"><span class="dot gray"></span><span class="name">Team standup notes</span><span class="meta">5:00 PM</span></div>
+              <div class="mini-row"><span class="tile-ic" style="width:28px;height:28px;font-size:12px;">📝</span><span class="name">Continue: Sprint planning draft</span><span class="meta">20m ago</span></div>
+            </div>
+            <div class="mini">
+              <h3>Quick tools <a href="#">All tools →</a></h3>
+              <div class="mini-row"><span class="tool-pill" style="padding:0;border:none;background:none;"><span class="t-ic">{ }</span></span><span class="name">JSON</span><span class="meta">→</span></div>
+              <div class="mini-row"><span class="tool-pill" style="padding:0;border:none;background:none;"><span class="t-ic">.*</span></span><span class="name">Regex</span><span class="meta">→</span></div>
+              <div class="mini-row"><span class="tool-pill" style="padding:0;border:none;background:none;"><span class="t-ic">⌨</span></span><span class="name">API Tester</span><span class="meta">→</span></div>
+              <div class="mini-row"><span class="tool-pill" style="padding:0;border:none;background:none;"><span class="t-ic">Aa</span></span><span class="name">Case Convert</span><span class="meta">→</span></div>
+            </div>
+          </div>
+          <div class="footer"><span>3 done this week</span><span class="sep">·</span><a href="#">1 mention for you</a><span class="sep">·</span><span style="margin-left:auto;color:var(--muted);">“Small steps, steady progress.”</span></div>
+        </div>
+      </div>
+
+      <!-- D -->
+      <div class="mock" id="mock-d">
+        <div class="page" style="max-width:980px;margin:0 auto;">
+          <div class="bar">
+            <div class="brand"><span class="logo"></span> <span>Tuesday, 15 December</span></div>
+            <div class="search">Search <span class="kbd">⌘K</span></div>
+          </div>
+          <div class="hub-greet">
+            <p class="eyebrow">Welcome back</p>
+            <h2 class="greet">Good morning, Satyam<span class="dot">.</span></h2>
+            <p class="sub">What do you want to work on?</p>
+          </div>
+          <div class="capture" style="max-width:720px;"><input placeholder="Capture a task or idea…" /><button>Add</button></div>
+          <div class="hub-actions">
+            <div class="hub-action primary"><div class="ic">▦</div><div><div class="label">Board</div><div class="desc">3 items need you today</div></div></div>
+            <div class="hub-action"><div class="ic">📝</div><div><div class="label">Scratch Pad</div><div class="desc">Continue your draft</div></div></div>
+            <div class="hub-action"><div class="ic">📅</div><div><div class="label">Calendar</div><div class="desc">Standup at 5:00 PM</div></div></div>
+            <div class="hub-action"><div class="ic">⚡</div><div><div class="label">All tools</div><div class="desc">JSON, Regex, API & more</div></div></div>
+          </div>
+          <div class="section">
+            <div class="sec-head"><h2>Today</h2><a href="#">Open board →</a></div>
+            <div class="card">
+              <div class="row"><span class="dot"></span><span class="main"><span class="t">Review PR for sync engine</span><span class="m">Focus timer running · In Progress</span></span><span class="when">12:40</span><span class="arr">→</span></div>
+              <div class="row"><span class="dot amber"></span><span class="main"><span class="t">Fix PDF export margin bug</span><span class="m">Blocked · waiting on sample file</span></span><span class="when">2d</span><span class="arr">→</span></div>
+              <div class="row"><span class="dot gray"></span><span class="main"><span class="t">Team standup notes</span><span class="m">Today · Appointment</span></span><span class="when">5:00 PM</span><span class="arr">→</span></div>
+            </div>
+          </div>
+          <div class="footer"><span>☁️ 24° Pune</span><span class="sep">·</span><span>🔥 3-day streak</span><span class="sep">·</span><span>3 done this week</span></div>
+        </div>
+      </div>
+
+      <!-- E -->
+      <div class="mock" id="mock-e">
+        <div class="page">
+          <div class="bar">
+            <div class="brand"><span class="logo"></span> <span>Tuesday, 15 December</span></div>
+            <div class="search">Search <span class="kbd">⌘K</span></div>
+          </div>
+          <div class="split">
+            <div>
+              <p class="eyebrow">Your workspace</p>
+              <h2 class="greet" style="margin-bottom:24px;">Good morning, Satyam<span class="dot">.</span></h2>
+              <div class="capture"><input placeholder="Jot a task, idea, or reminder…" /><button>Add</button></div>
+              <div class="section">
+                <div class="sec-head"><h2>Today</h2><a href="#">Open board →</a></div>
+                <div class="card">
+                  <div class="row"><span class="dot"></span><span class="main"><span class="t">Review PR for sync engine</span><span class="m">Focus timer running · In Progress</span></span><span class="when">12:40</span><span class="arr">→</span></div>
+                  <div class="row"><span class="dot amber"></span><span class="main"><span class="t">Fix PDF export margin bug</span><span class="m">Blocked · waiting on sample file</span></span><span class="when">2d</span><span class="arr">→</span></div>
+                  <div class="row"><span class="dot gray"></span><span class="main"><span class="t">Team standup notes</span><span class="m">Today · Appointment</span></span><span class="when">5:00 PM</span><span class="arr">→</span></div>
+                  <div class="resume-row"><span class="tile-ic">📝</span><span class="main"><b>Pick up: Sprint planning draft</b>Scratch Pad · edited 20 min ago</span><span class="go">Continue →</span></div>
+                </div>
+              </div>
+            </div>
+            <div>
+              <div class="snapshot">
+                <h3>Day snapshot</h3>
+                <div class="snap-row"><span class="k">Weather</span><span class="v">☁️ 24° Cloudy, Pune</span></div>
+                <div class="snap-row"><span class="k">Streak</span><span class="v">🔥 3 days</span></div>
+                <div class="snap-row"><span class="k">Done this week</span><span class="v">3 tasks</span></div>
+                <div class="snap-row"><span class="k">Mentions</span><span class="v"><a href="#" style="color:#a8b8d8;text-decoration:none;">1 for you</a></span></div>
+                <div class="snap-row"><span class="k">Next event</span><span class="v">Standup · 5:00 PM</span></div>
+                <div class="snap-quote">“Small steps, steady progress.”<span>Daily note</span></div>
+              </div>
+              <div class="snapshot" style="margin-top:16px;">
+                <h3>Quick tools</h3>
+                <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                  <span class="chip">{ } JSON</span>
+                  <span class="chip">.* Regex</span>
+                  <span class="chip">⌨ API</span>
+                  <span class="chip">Aa Case</span>
+                  <span class="chip muted">All tools →</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- F -->
+      <div class="mock" id="mock-f">
+        <div class="page">
+          <div class="bar">
+            <div class="brand"><span class="logo"></span> <span>Tuesday, 15 December</span></div>
+            <div class="search">Search <span class="kbd">⌘K</span></div>
+          </div>
+          <div class="zen">
+            <p class="eyebrow">Tuesday, 15 December · 24° Cloudy</p>
+            <h2 class="greet">Good morning, Satyam<span class="dot">.</span></h2>
+            <p class="sub">One thing at a time.</p>
+            <div class="capture"><input placeholder="What do you want to get done?" /><button>Add</button></div>
+            <div class="next">
+              <span class="dot" style="width:10px;height:10px;"></span>
+              <div class="main">
+                <div class="label">Up next</div>
+                <div class="t">Review PR for sync engine</div>
+                <div class="m">Focus timer running · 12:40 left</div>
+              </div>
+              <span style="color:#9aa0a8;font-size:14px;">Open →</span>
+            </div>
+            <div class="next" style="margin-top:10px;background:transparent;border-color:#23282f;">
+              <span class="dot amber" style="width:10px;height:10px;"></span>
+              <div class="main">
+                <div class="label">Also today</div>
+                <div class="t" style="font-size:15px;">Fix PDF export margin bug</div>
+                <div class="m">Blocked · 2d</div>
+              </div>
+              <span style="color:#6f747b;font-size:14px;">→</span>
+            </div>
+            <div class="zen-links">
+              <a href="#"><strong>Open board</strong> (3 today)</a>
+              <a href="#">Scratch Pad</a>
+              <a href="#">Tools</a>
+              <a href="#">Calendar</a>
+            </div>
+            <div class="footer" style="justify-content:center;margin-top:34px;">
+              <span>🔥 3-day streak</span><span class="sep">·</span><span>3 done this week</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- G -->
+      <div class="mock" id="mock-g">
+        <div class="page">
+          <div class="bar">
+            <div class="brand"><span class="logo"></span> <span>Daily</span></div>
+            <div class="search">Search <span class="kbd">⌘K</span></div>
+          </div>
+          <div class="agenda-head">
+            <div>
+              <p class="eyebrow">Tuesday, 15 December</p>
+              <h2 class="greet">Good morning, Satyam<span class="dot">.</span></h2>
+            </div>
+            <div class="right">☁️ 24° Cloudy, Pune<br><span style="color:var(--soft);">🔥 3-day streak</span></div>
+          </div>
+          <div class="agenda-grid">
+            <div class="agenda-nav">
+              <div class="nav-item active"><span class="n-ic">☀️</span>Today <span class="count">3</span></div>
+              <div class="nav-item"><span class="n-ic">▦</span>Board <span class="count">→</span></div>
+              <div class="nav-item"><span class="n-ic">📝</span>Scratch Pad <span class="count">→</span></div>
+              <div class="nav-item"><span class="n-ic">📅</span>Calendar <span class="count">1</span></div>
+              <div class="nav-item"><span class="n-ic">⚡</span>Tools <span class="count">→</span></div>
+              <div style="margin-top:16px;padding:14px 12px;border-top:1px solid #24282f;color:var(--muted);font-size:13px;line-height:1.6;">
+                <div style="color:#d8d6d1;margin-bottom:4px;">Continue</div>
+                Sprint planning draft<br><span style="color:var(--soft);">20 min ago</span>
+              </div>
+            </div>
+            <div class="agenda-main">
+              <div class="capture"><input placeholder="Add a task for today…" /><button>Add</button></div>
+              <div class="time-block">
+                <p class="time-label">Needs attention</p>
+                <div class="card">
+                  <div class="row"><span class="dot"></span><span class="main"><span class="t">Review PR for sync engine</span><span class="m">Focus timer running · In Progress</span></span><span class="when">12:40</span><span class="arr">→</span></div>
+                  <div class="row"><span class="dot amber"></span><span class="main"><span class="t">Fix PDF export margin bug</span><span class="m">Blocked · waiting on sample file</span></span><span class="when">2d</span><span class="arr">→</span></div>
+                </div>
+              </div>
+              <div class="time-block">
+                <p class="time-label">Scheduled</p>
+                <div class="card">
+                  <div class="row"><span class="dot gray"></span><span class="main"><span class="t">Team standup notes</span><span class="m">Calendar · Today</span></span><span class="when">5:00 PM</span><span class="arr">→</span></div>
+                </div>
+              </div>
+              <div class="footer"><span>3 done this week</span><span class="sep">·</span><a href="#">1 mention for you</a><span class="sep">·</span><span style="margin-left:auto;color:var(--muted);">“Small steps, steady progress.”</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="compare">
+      <div class="cmp good"><h4>A. Focus First</h4><ul><li>Cleanest single-column</li><li>Capture + Today front and center</li><li>Best balance of calm + useful</li></ul></div>
+      <div class="cmp"><h4>B. Calm Bento</h4><ul><li>Eye-catching, structured</li><li>More blocks, still organized</li><li>Great on desktop</li></ul></div>
+      <div class="cmp"><h4>C. One Big Next Step</h4><ul><li>Highlights the #1 task</li><li>Very action-oriented</li><li>Opinionated focus</li></ul></div>
+      <div class="cmp"><h4>D. Workspace Hub</h4><ul><li>Launchpad feel (Notion-like)</li><li>Big quick-action tiles</li><li>Good if tools/areas matter most</li></ul></div>
+      <div class="cmp"><h4>E. Split + Snapshot</h4><ul><li>Work left, context right</li><li>All info visible, no clutter</li><li>Nice “day at a glance” panel</li></ul></div>
+      <div class="cmp"><h4>F. Zen Minimal</h4><ul><li>Maximum calm/whitespace</li><li>Only the next thing shows</li><li>Least noise of all</li></ul></div>
+      <div class="cmp" style="grid-column: span 3;"><h4>G. Agenda / Planner</h4><ul style="columns:2;"><li>Left nav + day plan on right</li><li>Feels like a daily planner</li><li>Good if you want navigation visible on home</li><li>A bit more structure (but still no duplication)</li></ul></div>
+    </div>
+  </div>
+
+<script>
+  function showTab(id){
+    document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active', t.dataset.tab===id));
+    document.querySelectorAll('.mock').forEach(m=>m.classList.toggle('active', m.id==='mock-'+id));
+  }
+</script>
+</body>
+</html>

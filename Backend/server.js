@@ -168,6 +168,47 @@ function createSyncServer(options) {
         }
         return feedbackPoolReady;
     }
+    /* Local durable fallback for feedback when no Postgres DATABASE_URL is
+       configured (e.g. running the app from a static dev server). This keeps
+       a real on-disk record of every submission instead of silently failing
+       or only queueing it in the browser. Set FEEDBACK_FILE_DB=0 to disable. */
+    function feedbackFileDbPath() {
+        const configured = process.env.FEEDBACK_FILE_DB || '';
+        if (/^(0|off|false|no)$/i.test(configured)) return '';
+        return path.resolve(configured || path.join(__dirname, 'data', 'feedback.json'));
+    }
+    let feedbackFileWrite = Promise.resolve();
+    async function feedbackFileStore(row) {
+        const file = feedbackFileDbPath();
+        if (!file) return false;
+        await fs.promises.mkdir(path.dirname(file), { recursive: true });
+        feedbackFileWrite = feedbackFileWrite.catch(() => { }).then(async () => {
+            let rows = [];
+            try {
+                rows = JSON.parse(await fs.promises.readFile(file, 'utf8'));
+                if (!Array.isArray(rows)) rows = [];
+            } catch (error) {
+                if (error.code !== 'ENOENT') throw error;
+            }
+            rows.push(row);
+            const tmp = file + '.' + process.pid + '.tmp';
+            await fs.promises.writeFile(tmp, JSON.stringify(rows.slice(-1000), null, 2));
+            await fs.promises.rename(tmp, file);
+        });
+        await feedbackFileWrite;
+        return true;
+    }
+    async function feedbackFileList() {
+        const file = feedbackFileDbPath();
+        if (!file) return [];
+        try {
+            const rows = JSON.parse(await fs.promises.readFile(file, 'utf8'));
+            return Array.isArray(rows) ? rows : [];
+        } catch (error) {
+            if (error.code !== 'ENOENT') console.error('feedback local db read failed', error.message);
+            return [];
+        }
+    }
     /* Organizations/members/boards share the surveys Postgres pool;
        without DATABASE_URL the org API answers 503 and Individual
        mode (localStorage) is completely unaffected. */
@@ -207,12 +248,23 @@ function createSyncServer(options) {
             (async () => {
                 try {
                     const fdb = feedbackDb();
-                    if (!fdb) return replyList(503, { error: 'Feedback database is not configured' });
-                    const db = await fdb;
-                    const found = await db.query(
-                        'SELECT id, title, body, name, email, rating, view, created_at FROM feedback_messages ORDER BY created_at DESC LIMIT 100');
-                    console.log('[feedback-debug] list returned ' + found.rows.length + ' messages');
-                    return replyList(200, { messages: found.rows });
+                    if (!fdb && !feedbackFileDbPath()) return replyList(503, { error: 'Feedback database is not configured' });
+                    let rows = [];
+                    if (fdb) {
+                        const db = await fdb;
+                        const found = await db.query(
+                            'SELECT id, title, body, name, email, rating, view, created_at FROM feedback_messages ORDER BY created_at DESC LIMIT 100');
+                        rows = found.rows;
+                    }
+                    const localRows = await feedbackFileList();
+                    const byId = new Map();
+                    localRows.forEach(row => byId.set(String(row.id), row));
+                    rows.forEach(row => byId.set(String(row.id), row));
+                    const messages = [...byId.values()]
+                        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+                        .slice(0, 100);
+                    console.log('[feedback-debug] list returned ' + messages.length + ' messages');
+                    return replyList(200, { messages });
                 } catch (error) {
                     console.error('feedback list failed', error && error.message);
                     return replyList(500, { error: 'Could not load feedback' });
@@ -292,20 +344,31 @@ function createSyncServer(options) {
                 /* Durable store first: feedback must survive even when
                    Telegram env vars are unset or delivery fails. */
                 let stored = false;
-                console.log('[feedback-debug] store attempt dbConfigured=' + !!feedbackDb());
+                const ipHash = hashRespondent(ip);
+                console.log('[feedback-debug] store attempt dbConfigured=' + !!feedbackDb() + ' localDb=' + !!feedbackFileDbPath());
                 try {
                     const fdb = feedbackDb();
                     if (fdb) {
                         await (await fdb).query(
                             'INSERT INTO feedback_messages(title, body, name, email, rating, view, ip_hash) VALUES($1,$2,$3,$4,$5,$6,$7)',
-                            [title, body, name || null, email || null, rating, view || null, hashRespondent(ip)]);
+                            [title, body, name || null, email || null, rating, view || null, ipHash]);
                         stored = true;
-                        console.log('[feedback-debug] stored in database');
-                    } else {
-                        console.warn('[feedback-debug] no database configured (DATABASE_URL missing) — skipping store');
+                        console.log('[feedback-debug] stored in Postgres database');
                     }
                 } catch (error) {
-                    console.error('[feedback-debug] feedback store failed', error && error.message);
+                    console.error('[feedback-debug] Postgres feedback store failed', error && error.message);
+                }
+                if (!stored) {
+                    try {
+                        stored = await feedbackFileStore({
+                            id: randomUUID(), title, body, name: name || null, email: email || null,
+                            rating, view: view || null, ip_hash: ipHash, created_at: new Date().toISOString()
+                        });
+                        if (stored) console.log('[feedback-debug] stored in local feedback database');
+                        else console.warn('[feedback-debug] local feedback database disabled — nothing stored');
+                    } catch (error) {
+                        console.error('[feedback-debug] local feedback store failed', error && error.message);
+                    }
                 }
                 let sent = false;
                 const token = process.env.TELEGRAM_BOT_TOKEN || '';

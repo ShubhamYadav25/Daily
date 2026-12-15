@@ -469,10 +469,10 @@
         try {
             /* A group with a room ID shares the live group (joins update the
                server); older/local-only groups fall back to the snapshot. */
-            var hash = group && group.roomId
-                ? '#room=' + encodeURIComponent(group.roomId)
+            var useRoom = !!(group && group.roomId && apiBase);
+            var hash = useRoom
+                ? '#room=' + encodeURIComponent(group.roomId) + '&api=' + encodeURIComponent(apiBase)
                 : '#g=' + encodeGroupCode(group);
-            if (group && group.roomId && apiBase) hash += '&api=' + encodeURIComponent(apiBase);
             if (inviterName) hash += '&host=' + encodeURIComponent(inviterName);
             var url = new URL('./src/tools/group-share.html' + hash, baseHref || '');
             return url.href;
@@ -1335,25 +1335,6 @@
             return function () { cancelled = true; };
         }, [accountId]);
 
-        /* Joins and expenses from other devices land in the same room.
-           Refresh the list when the tab regains focus so they appear
-           without a full page reload. */
-        useEffect(function () {
-            if (!accountId) return undefined;
-            function refresh() {
-                if (document.hidden) return;
-                personalApiRequest(props, withAccountQuery('/split-groups', props)).then(function (res) {
-                    if (res) mergeRemoteGroups(res.groups);
-                }).catch(function () { });
-            }
-            window.addEventListener('focus', refresh);
-            document.addEventListener('visibilitychange', refresh);
-            return function () {
-                window.removeEventListener('focus', refresh);
-                document.removeEventListener('visibilitychange', refresh);
-            };
-        }, [accountId]);
-
         function toast(msg, type) { if (addToast) addToast(msg, type); }
         var group = useMemo(function () {
             return groups.filter(function (g) { return g.id === selectedId; })[0] || null;
@@ -1370,6 +1351,28 @@
             return map;
         }, [group]);
 
+        /* Joins and expenses from other devices land in the same room.
+           Refresh on focus: pull the account list when signed in, and also
+           re-read the open room by ID (guests have no account list). */
+        var openRoomId = group && group.roomId;
+        useEffect(function () {
+            function refresh() {
+                if (document.hidden) return;
+                refreshRoom(openRoomId, selectedId, false);
+                if (accountId) {
+                    personalApiRequest(props, withAccountQuery('/split-groups', props)).then(function (res) {
+                        if (res) mergeRemoteGroups(res.groups);
+                    }).catch(function () { });
+                }
+            }
+            window.addEventListener('focus', refresh);
+            document.addEventListener('visibilitychange', refresh);
+            return function () {
+                window.removeEventListener('focus', refresh);
+                document.removeEventListener('visibilitychange', refresh);
+            };
+        }, [accountId, openRoomId, selectedId, groups]);
+
         function persist(nextGroups) {
             setGroups(nextGroups);
             saveJson(splitKey, { groups: nextGroups });
@@ -1378,7 +1381,18 @@
             var stamped = Object.assign({}, nextGroup, { updatedAt: new Date().toISOString() });
             persist(groups.map(function (g) { return g.id === stamped.id ? stamped : g; }));
             if (stamped.roomId) {
-                personalApiRequest(props, '/split-groups/' + encodeURIComponent(stamped.roomId), { method: 'PUT', body: { group: stamped } }).catch(function () { });
+                personalApiRequest(props, '/split-groups/' + encodeURIComponent(stamped.roomId), { method: 'PUT', body: { group: stamped } })
+                    .then(function (res) {
+                        if (!res || !res.updatedAt) return;
+                        /* Keep the local timestamp on the server clock so later
+                           merges compare like with like. */
+                        setGroups(function (prev) {
+                            var next = prev.map(function (g) { return g.id === stamped.id ? Object.assign({}, g, { updatedAt: res.updatedAt }) : g; });
+                            saveJson(splitKey, { groups: next });
+                            return next;
+                        });
+                    })
+                    .catch(function () { });
             }
         }
         function createGroup() {
@@ -1399,7 +1413,7 @@
                     .then(function (res) {
                         if (!res || !res.id) return;
                         setGroups(function (prev) {
-                            var next = prev.map(function (g) { return g.id === fresh.id ? Object.assign({}, g, { roomId: res.id }) : g; });
+                            var next = prev.map(function (g) { return g.id === fresh.id ? Object.assign({}, g, { roomId: res.id, updatedAt: res.updatedAt || g.updatedAt }) : g; });
                             saveJson(splitKey, { groups: next });
                             return next;
                         });
@@ -1469,7 +1483,7 @@
                 .then(function (res) {
                     if (!res || !res.id) return;
                     setGroups(function (prev) {
-                        var next = prev.map(function (x) { return x.id === g.id ? Object.assign({}, x, { roomId: res.id }) : x; });
+                        var next = prev.map(function (x) { return x.id === g.id ? Object.assign({}, x, { roomId: res.id, updatedAt: res.updatedAt || x.updatedAt }) : x; });
                         saveJson(splitKey, { groups: next });
                         return next;
                     });
@@ -1477,6 +1491,29 @@
                 })
                 .catch(function () { toast('Could not create a group ID on the server.', 'error'); });
         }
+        /* Re-read one room by ID. Used on focus when there is no account
+           list to pull (a guest can still own a room) and by the Refresh
+           button, which applies the server copy even if timestamps are odd. */
+        function refreshRoom(roomId, localId, force) {
+            if (!roomId || !localId) return;
+            personalApiRequest(props, '/split-groups/' + encodeURIComponent(roomId)).then(function (res) {
+                if (!res || !res.group) return;
+                var remote = normalizeGroup(Object.assign({}, res.group, { roomId: res.id }), function () { return nextId('x'); });
+                if (res.updatedAt) remote.updatedAt = res.updatedAt;
+                var local = groups.filter(function (g) { return g.id === localId; })[0];
+                if (!local) return;
+                if (!force && timestampOf(remote.updatedAt) <= timestampOf(local.updatedAt)) {
+                    return;
+                }
+                setGroups(function (prev) {
+                    var next = prev.map(function (g) { return g.id === localId ? Object.assign({}, remote, { id: g.id }) : g; });
+                    saveJson(splitKey, { groups: next });
+                    return next;
+                });
+                if (force) toast('Group refreshed from the server ✓', 'success');
+            }).catch(function () { if (force) toast('Could not reach the server.', 'error'); });
+        }
+
         /* The room ID is the key: anyone who has it can open and edit the
            group, signed in or not. Signed-in accounts also get it listed. */
         function openByRoomId() {
@@ -1493,6 +1530,7 @@
                 var existing = groups.filter(function (g) { return g.roomId === res.id; })[0];
                 if (existing) { setSelectedId(existing.id); setRoomInput(''); return; }
                 var remote = normalizeGroup(Object.assign({}, res.group, { roomId: res.id }), function () { return nextId('x'); });
+                if (res.updatedAt) remote.updatedAt = res.updatedAt;
                 persist([remote].concat(groups));
                 setSelectedId(remote.id);
                 setRoomInput('');
@@ -1623,7 +1661,7 @@
                 h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
                     h('button', {
                         type: 'button', className: 'btn primary', style: Object.assign({}, BTN_SM, { background: 'var(--blue)', border: 'none', color: '#fff', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }),
-                        'aria-label': 'Open ' + g.name, onClick: function () { setSelectedId(g.id); setForm(null); setSettleDraft(null); setConfirmDeleteExpenseId(null); }
+                        'aria-label': 'Open ' + g.name, onClick: function () { setSelectedId(g.id); setForm(null); setSettleDraft(null); setConfirmDeleteExpenseId(null); if (g.roomId) refreshRoom(g.roomId, g.id, false); }
                     }, h(Icon, { name: 'ArrowRight', size: 12 }), ' Open'),
                     h('button', { type: 'button', className: 'btn', style: BTN_SM, 'aria-label': 'Copy summary for ' + g.name, onClick: function () { copySummary(g); } },
                         h(Icon, { name: 'Copy', size: 12 }), ' Summary'),
@@ -1850,9 +1888,10 @@
                                     onClick: function () { ensureRoomId(group); }
                                 }, 'Create ID'))),
                     h('div', { style: { display: 'flex', gap: 6, flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' } },
+                        group.roomId ? heroBtn('RefreshCw', 'Refresh group from server', function () { refreshRoom(group.roomId, group.id, true); }) : null,
                         heroBtn('UserPlus', 'Add a person', function () { setShowAddPerson(!showAddPerson); setShowShare(false); setShowBgPicker(false); setShowGroupMenu(false); }),
                         heroBtn('Image', 'Change background', function () { setShowBgPicker(!showBgPicker); setShowAddPerson(false); setShowShare(false); setShowGroupMenu(false); }),
-                        heroBtn('Share2', 'Share group', function () { if (!showShare && !inviterName && group.members[0]) setInviterName(group.members[0].name); setShowShare(!showShare); setShowAddPerson(false); setShowBgPicker(false); setShowGroupMenu(false); }),
+                        heroBtn('Share2', 'Share group', function () { if (!showShare && !group.roomId) ensureRoomId(group); if (!showShare && !inviterName && group.members[0]) setInviterName(group.members[0].name); setShowShare(!showShare); setShowAddPerson(false); setShowBgPicker(false); setShowGroupMenu(false); }),
                         heroBtn('Pencil', 'Rename group', function () { setRenameText(group.name); setRenaming(true); setShowGroupMenu(false); setShowAddPerson(false); setShowShare(false); setShowBgPicker(false); }),
                         heroBtn('EllipsisVertical', 'Group options', function () { setShowGroupMenu(!showGroupMenu); setConfirmDeleteGroup(false); }))),
                 showGroupMenu ? h('div', {
@@ -1864,7 +1903,7 @@
                 },
                     h('button', {
                         type: 'button', className: 'btn', style: Object.assign({}, BTN_SM, { justifyContent: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 8, border: 'none', background: 'transparent' }),
-                        onClick: function () { setShowGroupMenu(false); if (!inviterName && group.members[0]) setInviterName(group.members[0].name); setShowShare(true); setShowAddPerson(false); setShowBgPicker(false); }
+                        onClick: function () { setShowGroupMenu(false); if (!group.roomId) ensureRoomId(group); if (!inviterName && group.members[0]) setInviterName(group.members[0].name); setShowShare(true); setShowAddPerson(false); setShowBgPicker(false); }
                     }, h(Icon, { name: 'Share2', size: 13 }), ' Share group'),
                     h('button', {
                         type: 'button', className: 'btn', style: Object.assign({}, BTN_SM, { justifyContent: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 8, border: 'none', background: 'transparent' }),
@@ -2094,6 +2133,8 @@
                         }, h(Icon, { name: 'Copy', size: 11 }), ' Copy ID')
                         : h('button', { type: 'button', className: 'btn', style: BTN_SM, onClick: function () { ensureRoomId(group); } }, 'Create ID'),
                     h('span', { style: { color: 'var(--text3)', fontSize: 11 } }, 'Anyone with this ID can open and edit the group.')),
+                !group.roomId ? h('div', { style: Object.assign({}, HINT, { color: 'var(--amber)' }) },
+                    'Create the Group ID first — then people who join are added to this same group instead of a private copy.') : null,
                 h('div', null,
                     h('label', { style: LABEL }, 'Your name (on the invite)'),
                     h('input', {
@@ -2106,12 +2147,23 @@
                         style: Object.assign({}, BTN_SM, { background: 'var(--blue)', border: 'none', color: '#fff', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }),
                         'aria-label': 'Copy share link', title: 'Copy a link people can open to preview and join',
                         disabled: !shareUrl,
-                        onClick: function () { copyText(shareUrl).then(function () { toast('Share link copied — anyone opening it can preview and join 🔗', 'success'); }).catch(function () { toast('Copy failed — use Share… instead.', 'error'); }); }
-                    }, h(Icon, { name: 'Link', size: 12 }), ' Copy link'),
+                        onClick: function () {
+                            var snapshotOnly = !group.roomId;
+                            copyText(shareUrl).then(function () {
+                                toast(snapshotOnly
+                                    ? 'Snapshot link copied — joins will NOT update this group. Create a Group ID first.'
+                                    : 'Share link copied — anyone opening it can join this group 🔗',
+                                    snapshotOnly ? 'info' : 'success');
+                            }).catch(function () { toast('Copy failed — use Share… instead.', 'error'); });
+                        }
+                    }, h(Icon, { name: 'Link', size: 12 }), group.roomId ? ' Copy link' : ' Copy snapshot link'),
                     h('button', {
                         type: 'button', className: 'btn',
                         style: BTN_SM,
-                        'aria-label': 'Share invite', onClick: function () { shareGroupInvite(inviteText, 'Join “' + group.name + '” on Daily'); }
+                        'aria-label': 'Share invite', onClick: function () {
+                            if (!group.roomId) toast('Snapshot invite: joins will not update this group until a Group ID exists.', 'info');
+                            shareGroupInvite(inviteText, 'Join “' + group.name + '” on Daily');
+                        }
                     }, h(Icon, { name: 'Share2', size: 12 }), ' Share…'))) : null;
 
             return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12, minHeight: 0 } },

@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
+const os = require('node:os');
 const { createSyncServer } = require('../Backend/server');
 
 function call(port, method, urlPath, body, headers = {}) {
@@ -19,9 +20,10 @@ function call(port, method, urlPath, body, headers = {}) {
 }
 
 test('feedback wake ping GET returns 200 (no 405) and POST validation still applies', async () => {
-    const saved = { token: process.env.TELEGRAM_BOT_TOKEN, chat: process.env.TELEGRAM_CHAT_ID };
+    const saved = { token: process.env.TELEGRAM_BOT_TOKEN, chat: process.env.TELEGRAM_CHAT_ID, fileDb: process.env.FEEDBACK_FILE_DB };
     delete process.env.TELEGRAM_BOT_TOKEN;
     delete process.env.TELEGRAM_CHAT_ID;
+    process.env.FEEDBACK_FILE_DB = '0';
     const { server } = createSyncServer();
     await new Promise(r => server.listen(0, '127.0.0.1', r));
     const port = server.address().port;
@@ -50,6 +52,7 @@ test('feedback wake ping GET returns 200 (no 405) and POST validation still appl
         server.close();
         if (saved.token !== undefined) process.env.TELEGRAM_BOT_TOKEN = saved.token;
         if (saved.chat !== undefined) process.env.TELEGRAM_CHAT_ID = saved.chat;
+        if (saved.fileDb !== undefined) process.env.FEEDBACK_FILE_DB = saved.fileDb; else delete process.env.FEEDBACK_FILE_DB;
     }
 });
 
@@ -57,11 +60,13 @@ test('feedback is stored in the database when Telegram is not configured', async
     const saved = {
         token: process.env.TELEGRAM_BOT_TOKEN,
         chat: process.env.TELEGRAM_CHAT_ID,
-        admin: process.env.SURVEY_ADMIN_TOKEN
+        admin: process.env.SURVEY_ADMIN_TOKEN,
+        fileDb: process.env.FEEDBACK_FILE_DB
     };
     delete process.env.TELEGRAM_BOT_TOKEN;
     delete process.env.TELEGRAM_CHAT_ID;
     process.env.SURVEY_ADMIN_TOKEN = 'test-admin-token';
+    process.env.FEEDBACK_FILE_DB = '0';
     const rows = [];
     let seq = 0;
     const fakePool = {
@@ -105,13 +110,15 @@ test('feedback is stored in the database when Telegram is not configured', async
         if (saved.token !== undefined) process.env.TELEGRAM_BOT_TOKEN = saved.token; else delete process.env.TELEGRAM_BOT_TOKEN;
         if (saved.chat !== undefined) process.env.TELEGRAM_CHAT_ID = saved.chat; else delete process.env.TELEGRAM_CHAT_ID;
         if (saved.admin !== undefined) process.env.SURVEY_ADMIN_TOKEN = saved.admin; else delete process.env.SURVEY_ADMIN_TOKEN;
+        if (saved.fileDb !== undefined) process.env.FEEDBACK_FILE_DB = saved.fileDb; else delete process.env.FEEDBACK_FILE_DB;
     }
 });
 
 test('feedback rate limit buckets by forwarded client IP, not the shared proxy', async () => {
-    const saved = { token: process.env.TELEGRAM_BOT_TOKEN, chat: process.env.TELEGRAM_CHAT_ID };
+    const saved = { token: process.env.TELEGRAM_BOT_TOKEN, chat: process.env.TELEGRAM_CHAT_ID, fileDb: process.env.FEEDBACK_FILE_DB };
     delete process.env.TELEGRAM_BOT_TOKEN;
     delete process.env.TELEGRAM_CHAT_ID;
+    process.env.FEEDBACK_FILE_DB = '0';
     const fakePool = {
         async query(sql) {
             const s = sql.replace(/\s+/g, ' ').trim();
@@ -136,6 +143,50 @@ test('feedback rate limit buckets by forwarded client IP, not the shared proxy',
         server.close();
         if (saved.token !== undefined) process.env.TELEGRAM_BOT_TOKEN = saved.token; else delete process.env.TELEGRAM_BOT_TOKEN;
         if (saved.chat !== undefined) process.env.TELEGRAM_CHAT_ID = saved.chat; else delete process.env.TELEGRAM_CHAT_ID;
+        if (saved.fileDb !== undefined) process.env.FEEDBACK_FILE_DB = saved.fileDb; else delete process.env.FEEDBACK_FILE_DB;
+    }
+});
+
+test('feedback is stored in the local JSON database when Postgres is unavailable', async () => {
+    const saved = {
+        token: process.env.TELEGRAM_BOT_TOKEN,
+        chat: process.env.TELEGRAM_CHAT_ID,
+        admin: process.env.SURVEY_ADMIN_TOKEN,
+        fileDb: process.env.FEEDBACK_FILE_DB
+    };
+    delete process.env.TELEGRAM_BOT_TOKEN;
+    delete process.env.TELEGRAM_CHAT_ID;
+    process.env.SURVEY_ADMIN_TOKEN = 'test-admin-token';
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'daily-feedback-'));
+    const dbFile = path.join(dir, 'feedback.json');
+    process.env.FEEDBACK_FILE_DB = dbFile;
+    const { server } = createSyncServer();
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    const port = server.address().port;
+    try {
+        const posted = await call(port, 'POST', '/feedback', JSON.stringify({
+            title: 'Local storage works', body: 'Saved without Postgres', rating: 5, view: 'home'
+        }));
+        assert.equal(posted.status, 200);
+        assert.equal(JSON.parse(posted.body).ok, true);
+
+        const stored = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+        assert.equal(stored.length, 1);
+        assert.equal(stored[0].title, 'Local storage works');
+        assert.equal(stored[0].rating, 5);
+        assert.ok(stored[0].id);
+        assert.ok(stored[0].ip_hash);
+
+        const listed = await call(port, 'GET', '/feedback/list', null, { 'x-admin-token': 'test-admin-token' });
+        assert.equal(listed.status, 200);
+        assert.equal(JSON.parse(listed.body).messages[0].title, 'Local storage works');
+    } finally {
+        server.close();
+        if (saved.token !== undefined) process.env.TELEGRAM_BOT_TOKEN = saved.token; else delete process.env.TELEGRAM_BOT_TOKEN;
+        if (saved.chat !== undefined) process.env.TELEGRAM_CHAT_ID = saved.chat; else delete process.env.TELEGRAM_CHAT_ID;
+        if (saved.admin !== undefined) process.env.SURVEY_ADMIN_TOKEN = saved.admin; else delete process.env.SURVEY_ADMIN_TOKEN;
+        if (saved.fileDb !== undefined) process.env.FEEDBACK_FILE_DB = saved.fileDb; else delete process.env.FEEDBACK_FILE_DB;
+        fs.rmSync(dir, { recursive: true, force: true });
     }
 });
 

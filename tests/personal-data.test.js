@@ -46,7 +46,7 @@ class PersonalFakePool {
             if (T.split_groups.some(g => g.id === params[0])) this.dup();
             const row = { id: params[0], group_data: JSON.parse(params[1]), owner_key: params[2], updated_at: ++this.seq };
             T.split_groups.push(row);
-            return { rows: [], rowCount: 1 };
+            return { rows: [{ updated_at: row.updated_at }], rowCount: 1 };
         }
         if (s.startsWith('INSERT INTO split_group_accounts')) {
             if (T.split_group_accounts.some(a => a.group_id === params[0] && a.account_key === params[1])) {
@@ -64,7 +64,7 @@ class PersonalFakePool {
             if (!row) return { rows: [], rowCount: 0 };
             row.group_data = JSON.parse(params[1]);
             row.updated_at = ++this.seq;
-            return { rows: [{ id: row.id }], rowCount: 1 };
+            return { rows: [{ id: row.id, updated_at: row.updated_at }], rowCount: 1 };
         }
         if (s.startsWith('SELECT id FROM split_groups WHERE id')) {
             const row = T.split_groups.find(g => g.id === params[0]);
