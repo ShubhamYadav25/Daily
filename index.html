@@ -16,6 +16,9 @@
     <link rel="manifest" id="manifest-link" />
     <link rel="icon" type="image/png" sizes="512x512" href="./daily-icon.png" />
     <link rel="apple-touch-icon" sizes="512x512" href="./daily-icon.png" />
+    <link rel="preconnect" href="https://unpkg.com" crossorigin />
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
 
     <script>
         /* ═══════════════════════════════════════════════════════════
@@ -162,9 +165,12 @@
             }
 
             /* ---------- scripts ---------- */
-            async function loadScript(spec) {
-                var res = await getResource(spec.url);
-                var code = await res.text();
+            async function loadScript(spec, prefetchedCode) {
+                var code = prefetchedCode;
+                if (code == null) {
+                    var res = await getResource(spec.url);
+                    code = await res.text();
+                }
                 if (spec.module) {
                     var moduleUrl = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
                     try { window[spec.global] = await import(moduleUrl); }
@@ -213,9 +219,14 @@
                     bootMsg('Loading Daily…', 'Reading local cache');
                     await Promise.allSettled(STYLES.map(loadStylesheet));
 
+                    /* Fetch everything in parallel (cache/network), then
+                       execute strictly in order. */
+                    var codes = await Promise.all(SCRIPTS.map(function (spec) {
+                        return getResource(spec.url).then(function (res) { return res.text(); }).catch(function () { return null; });
+                    }));
                     for (var i = 0; i < SCRIPTS.length; i++) {
                         bootMsg('Loading Daily…', 'Fetching ' + SCRIPTS[i].id);
-                        await loadScript(SCRIPTS[i]);
+                        await loadScript(SCRIPTS[i], codes[i]);
                     }
 
                     /* optional extras — never block the boot */
@@ -237,7 +248,7 @@
                             el.classList.add('hide');
                             setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 400);
                         }
-                    }, 400);
+                    }, 120);
                 } catch (err) {
                     console.error('[Daily] offline bootstrap failed:', err);
                     bootError(err);
@@ -249,10 +260,11 @@
                 if (!('serviceWorker' in navigator)) return;
                 try {
                     var sw = "self.addEventListener('install',e=>self.skipWaiting());"
-                        + "self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!=='daily-shell-v10').map(k=>caches.delete(k)))).then(()=>self.clients.claim())));"
+                        + "self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!=='daily-shell-v12').map(k=>caches.delete(k)))).then(()=>self.clients.claim())));"
                         + "self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).pathname==='/file-sharing-config')return;"
+                        + "if(e.request.mode==='navigate'){e.respondWith(fetch(e.request).then(res=>{if(res&&res.ok){var c=res.clone();caches.open('daily-shell-v12').then(x=>x.put(e.request,c)).catch(()=>{});}return res;}).catch(()=>caches.match(e.request).then(x=>x||Response.error())));return;}"
                         + "e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{"
-                        + "if(res&&res.ok){var c=res.clone();caches.open('daily-shell-v10').then(x=>x.put(e.request,c)).catch(()=>{});}"
+                        + "if(res&&res.ok){var c=res.clone();caches.open('daily-shell-v12').then(x=>x.put(e.request,c)).catch(()=>{});}"
                         + "return res;}).catch(()=>caches.match(e.request).then(x=>x||Response.error()))));});";
                     var url = URL.createObjectURL(new Blob([sw], { type: 'application/javascript' }));
                     navigator.serviceWorker.register(url).catch(function () { });
@@ -4262,6 +4274,24 @@
             pointer-events: none
         }
 
+        .boot-icon {
+            width: 72px;
+            height: 72px;
+            border-radius: 18px;
+            animation: bootPulse 1.6s ease-in-out infinite;
+            box-shadow: 0 8px 32px rgba(79, 142, 247, .28)
+        }
+
+        @keyframes bootPulse {
+            0%, 100% { transform: scale(1) }
+            50% { transform: scale(1.07) }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .boot-icon { animation: none }
+            .boot-spinner { animation-duration: 2.4s }
+        }
+
         .boot-logo {
             font-size: 28px;
             font-weight: 700;
@@ -6041,40 +6071,42 @@
 <body>
     <div id="root"></div>
     <div id="boot-screen">
+        <img class="boot-icon" src="./daily-icon.png" alt="" width="72" height="72" />
         <div class="boot-logo">Daily<span>.</span></div>
         <div class="boot-spinner"></div>
         <div class="boot-msg">Loading Daily…</div>
         <div class="boot-sub">Preparing offline cache</div>
     </div>
-    <script src="./src/core/code-highlight.js"></script>
-    <script src="./src/core/sync-engine.js"></script>
-    <script src="./src/core/pill-select.js"></script>
-    <script src="./src/core/voice-commands.js?v=3"></script>
+    <script defer src="./src/core/code-highlight.js"></script>
+    <script defer src="./src/core/sync-engine.js"></script>
+    <script defer src="./src/core/pill-select.js"></script>
+    <script defer src="./src/core/voice-commands.js?v=3"></script>
     <link rel="stylesheet" href="./src/editors/pdf-editor.css" />
-    <script src="./src/editors/pdf-editor.js"></script>
+    <script defer src="./src/editors/pdf-editor.js"></script>
     <link rel="stylesheet" href="./src/editors/image-editor.css?v=pro4" />
-    <script src="./src/editors/image-editor.js?v=pro4"></script>
-    <script src="./src/tools/developer-tools.js"></script>
-    <script src="./src/tools/case-string-utilities.js"></script>
-    <script src="./src/tools/hr-tools.js?v=1"></script>
+    <script defer src="./src/editors/image-editor.js?v=pro4"></script>
+    <script defer src="./src/tools/developer-tools.js"></script>
+    <script defer src="./src/tools/case-string-utilities.js"></script>
+    <script defer src="./src/tools/hr-tools.js?v=1"></script>
+    <script defer src="./src/tools/personal-tools.js?v=1"></script>
     <link rel="stylesheet" href="./src/tools/color-tools.css" />
-    <script src="./src/tools/color-tools.js"></script>
+    <script defer src="./src/tools/color-tools.js"></script>
     <link rel="stylesheet" href="./src/tools/typography-tools.css" />
-    <script src="./src/tools/typography-tools.js"></script>
+    <script defer src="./src/tools/typography-tools.js"></script>
     <link rel="stylesheet" href="./src/tools/layout-tools.css" />
-    <script src="./src/tools/layout-tools.js"></script>
+    <script defer src="./src/tools/layout-tools.js"></script>
     <link rel="stylesheet" href="./src/tools/effects-tools.css" />
-    <script src="./src/tools/effects-tools.js"></script>
+    <script defer src="./src/tools/effects-tools.js"></script>
     <link rel="stylesheet" href="./src/tools/assets-tools.css" />
-    <script src="./src/tools/assets-tools.js"></script>
+    <script defer src="./src/tools/assets-tools.js"></script>
     <link rel="stylesheet" href="./src/tools/design-system.css" />
-    <script src="./src/tools/design-system.js"></script>
+    <script defer src="./src/tools/design-system.js"></script>
     <link rel="stylesheet" href="./src/tools/file-sharing.css" />
-    <script src="./src/tools/file-sharing-worker.js"></script>
+    <script defer src="./src/tools/file-sharing-worker.js"></script>
     <link rel="stylesheet" href="./src/tools/invite-qr.css" />
-    <script src="./vendor/qrcode.js"></script>
-    <script src="./src/tools/invite-qr.js"></script>
-    <script src="./src/tools/file-sharing.js"></script>
+    <script defer src="./vendor/qrcode.js"></script>
+    <script defer src="./src/tools/invite-qr.js"></script>
+    <script defer src="./src/tools/file-sharing.js"></script>
     <script type="text/babel" data-presets="react">
         const { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } = React;
 
@@ -13863,6 +13895,8 @@
             { id: 'tour', key: 'h', label: 'Replay Tour', icon: 'CircleHelp', body: 'Replay this walkthrough whenever you need a refresher. It explains features without creating cards, changing your board or opening external services.' },
             { id: 'hr-survey', key: '!', label: 'HR Survey Builder', icon: 'ClipboardList', body: 'Create custom analysis survey templates (rating, NPS, multiple choice, checkboxes, yes/no and text questions) or start from built-in Employee Engagement, Pulse Check, Exit Interview and Onboarding templates. Launch a run, collect anonymous responses — no names or emails are ever collected — then analyse averages, distributions and NPS on this device and export results to CSV/JSON. Everything stays local.' },
             { id: 'hr-poll', key: '@', label: 'Anonymous Polls', icon: 'PieChart', body: 'Create anonymous polls with live results: one vote per device, changeable until you close the poll, no login or name stored. Share polls between devices with a copyable poll code or JSON export and import. Results stay on each device; there is no server and no tracking.' },
+            { id: 'personal-vault', key: '#', label: 'Vault', icon: 'Vault', body: 'Store emails, passwords, cards and secret notes behind a master PIN. Everything is encrypted on this device with AES-256-GCM (key derived with PBKDF2) before saving, and the sealed blob is kept under your account so it comes back when you sign in again. The PIN never leaves the device, and the vault re-locks after 90 seconds idle. Includes a password generator, strength and reuse warnings, and an encrypted backup you can restore on another device.' },
+            { id: 'personal-split', key: '$', label: 'Splitwise', icon: 'ArrowRightLeft', body: 'Track trip and group expenses: create a group, add people, then record who paid for what and whether it splits between everyone or specific people. Every group gets a short group ID you can share so anyone can open and add to it; signed-in accounts keep their groups listed in the database. Daily nets balances into the fewest “who pays whom” payments shown in one compact strip, and lets you record payments as people settle up.' },
             { id: 'shortcuts', key: '?', label: 'Shortcuts', icon: 'Keyboard', body: 'Open the complete shortcut guide or tap a feature there to launch it. Letter shortcuts work from Home or the board, not while typing, editing a dialog, or while a feature is open. Escape closes the current view or dialog; arrow keys navigate this tour.' },
         ];
 
@@ -13873,6 +13907,7 @@
             { label: 'Design', icon: 'Image', ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem'] },
             { label: 'Tool', icon: 'Wrench', ids: ['scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts'] },
             { label: 'HR', icon: 'HeartHandshake', ids: ['hr-survey', 'hr-poll'] },
+            { label: 'Personal', icon: 'UserRound', ids: ['personal-vault', 'personal-split'] },
         ];
 
         function useGuideFocus(ref) {
@@ -16910,7 +16945,7 @@
            board swaps it into the main board (personal board backed up)
            and debounced-saves every change back to the server.
            ══════════════════════════════════════════════════════════ */
-        function OrgPanel({ onClose, relayBase, session, onSession, displayName, setDisplayName, addToast, onOpenBoard, orgBoard, onCloseOrgBoard, shareToken = '', onShareConsumed = null }) {
+        function OrgPanel({ onClose, relayBase, session, onSession, displayName, setDisplayName, addToast, onOpenBoard, orgBoard, onCloseOrgBoard, shareToken = '', onShareConsumed = null, guestSession = null, onGuestSignIn = null, onGuestSignOut = null, personalSession = null, onPersonalSession = null, initialView = '' }) {
             const { compact: mobile, panelRef } = usePanelLayout();
             const confirm = useConfirm();
             const [orgBase, setOrgBase] = useState(() => {
@@ -16920,7 +16955,7 @@
                 return orgDefaultBase(relayBase, typeof location !== 'undefined' ? location.protocol : '', stored);
             });
             const base = orgBase;
-            const [view, setView] = useState(shareToken ? 'join' : (session ? 'home' : 'choose'));
+            const [view, setView] = useState(shareToken ? 'join' : (initialView || (session ? 'home' : 'choose')));
             const [tab, setTab] = useState('boards');
             const [busy, setBusy] = useState(false);
             const [error, setError] = useState('');
@@ -16965,6 +17000,10 @@
             const canManageBoard = board => !!(me && (me.role === 'admin' || board.createdBy === me.id));
             const [loginStep, setLoginStep] = useState('email');
             const [foundOrg, setFoundOrg] = useState(null);
+            const [personalMode, setPersonalMode] = useState('login');
+            const [personalName, setPersonalName] = useState('');
+            const [personalEmail, setPersonalEmail] = useState('');
+            const [personalPassword, setPersonalPassword] = useState('');
             const sessionToken = session && session.token;
 
             async function runAction(fn) {
@@ -17022,6 +17061,12 @@
                 return () => { cancelled = true; };
             }, [sessionToken]);
 
+            /* A deep link from a tool (Vault → Sign in) opens the account
+               panel directly on that view, after the signed-out reset. */
+            useEffect(() => {
+                if (initialView && !shareToken) setView(initialView);
+            }, [initialView]);
+
             function enterSession(result) {
                 const s = { token: result.token, org: result.org, user: result.user, relay: base };
                 onSession(s);
@@ -17059,6 +17104,54 @@
                 enterSession(r);
                 setIssued(Object.entries(r.tempPasswords || {}).map(([em, pw]) => ({ email: em, password: pw })));
                 addToast('Organization created ✓ Share the temporary passwords with your team.', 'success');
+            }
+
+            /* Signing in to secure a guest Vault should keep the Vault: if the
+               personal account has none yet, adopt the guest's sealed blob
+               (still encrypted with the same PIN). */
+            async function adoptGuestVault(token) {
+                try {
+                    if (!guestSession || !guestSession.id) return;
+                    let guestSealed = null;
+                    try { guestSealed = JSON.parse(localStorage.getItem('daily_personal_vault_v1:guest:' + guestSession.id) || 'null'); } catch (e) { }
+                    if (!guestSealed || !guestSealed.salt) {
+                        const remote = await orgApiRequest(base, '/api/personal/vault?accountKey=' + encodeURIComponent('guest:' + guestSession.id));
+                        guestSealed = remote && remote.sealed;
+                    }
+                    if (!guestSealed || !guestSealed.salt || !guestSealed.data) return;
+                    const existing = await orgApiRequest(base, '/api/personal/vault', { token });
+                    if (existing && existing.sealed) return;
+                    await orgApiRequest(base, '/api/personal/vault', { method: 'POST', token, body: { sealed: guestSealed } });
+                    addToast('Your guest Vault is now saved to this account ✓ Open the Vault with the same PIN.', 'success');
+                } catch (e) { }
+            }
+
+            async function doPersonalLogin() {
+                const r = await runAction(() => orgApiRequest(base, '/api/personal/login', { method: 'POST', body: { email: personalEmail, password: personalPassword } }));
+                if (!r) return;
+                /* Adopt before switching, so the Vault panel already sees the
+                   server copy when the account changes. */
+                await adoptGuestVault(r.token);
+                if (onPersonalSession) onPersonalSession({ token: r.token, user: r.user, relay: base });
+                setPersonalPassword('');
+                addToast('Signed in as ' + r.user.name + ' ✓ Your Vault and Splitwise are tied to this account.', 'success');
+            }
+            async function doPersonalSignup() {
+                const r = await runAction(() => orgApiRequest(base, '/api/personal/signup', { method: 'POST', body: { name: personalName, email: personalEmail, password: personalPassword } }));
+                if (!r) return;
+                await adoptGuestVault(r.token);
+                if (onPersonalSession) onPersonalSession({ token: r.token, user: r.user, relay: base });
+                setPersonalPassword('');
+                addToast('Personal account created ✓', 'success');
+            }
+            async function doPersonalLogout() {
+                try {
+                    if (personalSession && personalSession.token) {
+                        await orgApiRequest(base, '/api/personal/logout', { method: 'POST', token: personalSession.token, body: {} });
+                    }
+                } catch (e) { }
+                if (onPersonalSession) onPersonalSession(null);
+                addToast('Signed out of your personal account.', 'info');
             }
 
             async function doAddMember() {
@@ -17265,8 +17358,8 @@
             function saveIndividual() {
                 const n = nameDraft.trim();
                 if (!n) { setError('Enter your name to continue as Individual.'); return; }
-                setDisplayName(n);
-                addToast('Signed in as Individual.', 'success');
+                if (onGuestSignIn) onGuestSignIn(n); else setDisplayName(n);
+                addToast('Signed in as ' + n + ' — your session stays until you sign out.', 'success');
                 onClose();
             }
 
@@ -17481,6 +17574,18 @@
                                         </button>
                                     </div>
                                 </div>
+                                <div style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 18, background: 'var(--bg3)' }}>
+                                    <div style={{ fontSize: 22, marginBottom: 6 }}><Icon name="KeyRound" size={22} /></div>
+                                    <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6 }}>Personal account</div>
+                                    <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, margin: '0 0 14px' }}>
+                                        Not part of an organization? Sign in with email and password to keep your Vault and
+                                        Splitwise groups with you across devices.
+                                    </p>
+                                    <button className="btn primary" style={{ padding: '6px 14px', fontSize: 12 }}
+                                        onClick={() => { setError(''); setView('personal'); }}>
+                                        {personalSession ? 'Signed in as ' + personalSession.user.name : 'Sign in / Create account'}
+                                    </button>
+                                </div>
                             </div>
                         )}
 
@@ -17488,16 +17593,86 @@
                             <div style={{ maxWidth: 420, margin: mobile ? undefined : '12px auto 0' }}>
                                 <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6 }}>Individual sign-in</div>
                                 <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
-                                    Your name is used on your comments and shared boards. No password required.
+                                    Just your name — no email, no password. Your session stays on this device until you sign out,
+                                    and your Vault and groups come back when you sign in again.
                                 </p>
+                                {guestSession && (
+                                    <div style={{ fontSize: 12, color: 'var(--text2)', background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', marginBottom: 10 }}>
+                                        Signed in as <strong>{guestSession.name}</strong> on this device.
+                                    </div>
+                                )}
                                 <label style={labelStyle}>Your name</label>
                                 <input style={inputStyle} value={nameDraft} onChange={e => setNameDraft(e.target.value)}
                                     placeholder="e.g. Alex" maxLength={60}
                                     onKeyDown={e => { if (e.key === 'Enter') saveIndividual(); }} />
-                                <div style={{ display: 'flex', gap: 6, marginTop: 12 }}>
-                                    <button className="btn primary" style={{ padding: '6px 14px', fontSize: 12 }} onClick={saveIndividual}>Use Daily as Individual</button>
+                                <div style={{ display: 'flex', gap: 6, marginTop: 12, flexWrap: 'wrap' }}>
+                                    <button className="btn primary" style={{ padding: '6px 14px', fontSize: 12 }} onClick={saveIndividual}>
+                                        {guestSession ? 'Continue as ' + guestSession.name : 'Use Daily as Individual'}
+                                    </button>
+                                    {guestSession && (
+                                        <button className="btn" style={{ padding: '6px 14px', fontSize: 12, color: 'var(--red)' }}
+                                            onClick={() => { if (onGuestSignOut) onGuestSignOut(); setView('choose'); }}>
+                                            Sign out
+                                        </button>
+                                    )}
                                     <button className="btn" style={{ padding: '6px 14px', fontSize: 12 }} onClick={() => setView('choose')}>Back</button>
                                 </div>
+                            </div>
+                        )}
+
+                        {view === 'personal' && (
+                            <div style={{ maxWidth: 420, margin: mobile ? undefined : '12px auto 0' }}>
+                                <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 6 }}>Personal account</div>
+                                {personalSession ? (
+                                    <div>
+                                        <div style={{ border: '1px solid var(--border)', borderRadius: 10, background: 'var(--bg3)', padding: '10px 12px', marginBottom: 12 }}>
+                                            <div style={{ fontSize: 13, fontWeight: 700 }}>{personalSession.user.name}</div>
+                                            <div style={{ fontSize: 11, color: 'var(--text3)' }}>{personalSession.user.email}</div>
+                                        </div>
+                                        <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
+                                            Your Vault and Splitwise groups are tied to this account. Sign in on another device to get them back.
+                                        </p>
+                                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                            <button className="btn" style={{ padding: '6px 14px', fontSize: 12 }} onClick={doPersonalLogout}>Sign out</button>
+                                            <button className="btn" style={{ padding: '6px 14px', fontSize: 12 }} onClick={() => setView('choose')}>Back</button>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div>
+                                        <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, marginTop: 0 }}>
+                                            No organization needed. Sign in with your email and password, or create an account.
+                                        </p>
+                                        <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
+                                            <button type="button" className={'btn' + (personalMode === 'login' ? ' primary' : '')} style={{ padding: '5px 12px', fontSize: 12 }}
+                                                onClick={() => { setError(''); setPersonalMode('login'); }}>Sign in</button>
+                                            <button type="button" className={'btn' + (personalMode === 'signup' ? ' primary' : '')} style={{ padding: '5px 12px', fontSize: 12 }}
+                                                onClick={() => { setError(''); setPersonalMode('signup'); }}>Create account</button>
+                                        </div>
+                                        {personalMode === 'signup' && (
+                                            <>
+                                                <label style={labelStyle}>Your name</label>
+                                                <input style={inputStyle} value={personalName} maxLength={80} placeholder="e.g. Alex Morgan"
+                                                    onChange={e => setPersonalName(e.target.value)} />
+                                            </>
+                                        )}
+                                        <label style={{ ...labelStyle, marginTop: personalMode === 'signup' ? 10 : 0 }}>Email</label>
+                                        <input style={inputStyle} type="email" autoComplete="username" value={personalEmail} placeholder="you@example.com"
+                                            onChange={e => setPersonalEmail(e.target.value)} />
+                                        <label style={{ ...labelStyle, marginTop: 10 }}>Password</label>
+                                        <input style={inputStyle} type="password" autoComplete={personalMode === 'login' ? 'current-password' : 'new-password'}
+                                            value={personalPassword} placeholder={personalMode === 'login' ? 'Your password' : 'At least 8 characters'}
+                                            onChange={e => setPersonalPassword(e.target.value)}
+                                            onKeyDown={e => { if (e.key === 'Enter' && !busy && personalPassword && (personalMode === 'login' || personalName.trim())) (personalMode === 'login' ? doPersonalLogin() : doPersonalSignup()); }} />
+                                        <div style={{ display: 'flex', gap: 6, marginTop: 12, flexWrap: 'wrap' }}>
+                                            <button className="btn primary" style={{ padding: '6px 14px', fontSize: 12 }}
+                                                disabled={busy || !personalEmail.trim() || !personalPassword || (personalMode === 'signup' && !personalName.trim())}
+                                                onClick={personalMode === 'login' ? doPersonalLogin : doPersonalSignup}>
+                                                {busy ? '…' : personalMode === 'login' ? 'Sign in' : 'Create account'}
+                                            </button>
+                                            <button className="btn" style={{ padding: '6px 14px', fontSize: 12 }} onClick={() => setView('choose')}>Back</button>
+                                        </div>
+                                    </div>
+                                )}
                             </div>
                         )}
 
@@ -18131,6 +18306,49 @@
             try {
                 if (s) localStorage.setItem('daily_org_session', JSON.stringify(s));
                 else localStorage.removeItem('daily_org_session');
+            } catch (e) { }
+        }
+
+        /* Individual (guest) sessions. The account id is created once and kept
+           across sign-out so signing back in on this device restores the same
+           Vault and Splitwise data; only the active session is cleared. */
+        function guestSessionLoad() {
+            try {
+                const s = JSON.parse(localStorage.getItem('daily_guest_session') || 'null');
+                return s && s.id && s.name ? s : null;
+            } catch (e) { return null; }
+        }
+        function guestSessionSave(s) {
+            try {
+                if (s) localStorage.setItem('daily_guest_session', JSON.stringify(s));
+                else localStorage.removeItem('daily_guest_session');
+            } catch (e) { }
+        }
+        function guestAccountId() {
+            try {
+                let id = localStorage.getItem('daily_guest_account_id');
+                if (!id) {
+                    id = 'guest-' + (window.crypto && window.crypto.randomUUID
+                        ? window.crypto.randomUUID().replace(/-/g, '')
+                        : Math.random().toString(36).slice(2) + Date.now().toString(36));
+                    localStorage.setItem('daily_guest_account_id', id);
+                }
+                return id;
+            } catch (e) { return 'guest-' + Math.random().toString(36).slice(2); }
+        }
+
+        /* Personal email accounts (no organization) have their own session,
+           separate from the organization session and the guest device. */
+        function personalSessionLoad() {
+            try {
+                const s = JSON.parse(localStorage.getItem('daily_personal_session') || 'null');
+                return s && s.token && s.user ? s : null;
+            } catch (e) { return null; }
+        }
+        function personalSessionSave(s) {
+            try {
+                if (s) localStorage.setItem('daily_personal_session', JSON.stringify(s));
+                else localStorage.removeItem('daily_personal_session');
             } catch (e) { }
         }
 
@@ -21847,7 +22065,7 @@
         }
 
         /* ── Calm home screen ── */
-        const HOME_TOOL_IDS = ['fakedata', 'json', 'api', 'xml', 'yaml', 'regex', 'sql', 'encoding', 'case', 'diff', 'base64', 'ocr', 'diagrams', 'files', 'pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem', 'calendar', 'ai', 'drawing', 'scratch', 'hr-survey', 'hr-poll'];
+        const HOME_TOOL_IDS = ['fakedata', 'json', 'api', 'xml', 'yaml', 'regex', 'sql', 'encoding', 'case', 'diff', 'base64', 'ocr', 'diagrams', 'files', 'pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem', 'calendar', 'ai', 'drawing', 'scratch', 'hr-survey', 'hr-poll', 'personal-vault', 'personal-split'];
         const HOME_CUSTOM_QUOTES = [
             'Small steps, taken daily, quietly change everything.',
             'Calm is not doing less. It is doing the right things, one at a time.',
@@ -23135,7 +23353,10 @@
                 || window.DAILY_RELAY
                 || (/^https?:$/.test(location.protocol) && ['localhost', '127.0.0.1'].includes(location.hostname)
                     ? location.origin.replace(/^http/, 'ws') : 'wss://daily-2.onrender.com'));
-            const [displayName, setDisplayName] = useState(() => dailyResolveName(loadLS('daily_collab_name', 'Guest')));
+            const [displayName, setDisplayName] = useState(() => {
+                const guest = guestSessionLoad();
+                return dailyResolveName(guest && guest.name ? guest.name : loadLS('daily_collab_name', 'Guest'));
+            });
             const relayRef = useRef(serverUrl);
             useEffect(() => { relayRef.current = serverUrl; }, [serverUrl]);
             const feedbackUrl = serverUrl ? serverUrl.replace(/^ws/, 'http') + '/feedback' : null;
@@ -23372,6 +23593,54 @@
                 setOrgSessionState(next);
                 orgSessionSave(next);
             }
+            const [guestSession, setGuestSessionState] = useState(() => guestSessionLoad());
+            function setGuestSession(next) {
+                setGuestSessionState(next);
+                guestSessionSave(next);
+            }
+            /* Individual sign-in is one step: a name. The account id is reused
+               so the same device keeps its Vault and Splitwise data. */
+            function ensureGuest(name) {
+                const n = String(name || '').trim() || 'Guest';
+                const next = guestSession
+                    ? { ...guestSession, name: n, lastSeenAt: new Date().toISOString() }
+                    : { id: guestAccountId(), name: n, createdAt: new Date().toISOString(), lastSeenAt: new Date().toISOString() };
+                setGuestSession(next);
+                setDisplayName(n);
+                return next;
+            }
+            function signOutGuest() {
+                setGuestSession(null);
+                setDisplayName('Guest');
+                addToast('Signed out. Your Vault and groups stay on this device until you sign in again.', 'info');
+            }
+            const [personalSession, setPersonalSessionState] = useState(() => personalSessionLoad());
+            function setPersonalSession(next) {
+                setPersonalSessionState(next);
+                personalSessionSave(next);
+                if (next && next.user && next.user.name) setDisplayName(next.user.name);
+            }
+            const [orgPanelIntent, setOrgPanelIntent] = useState('');
+            function openAccountPanel(intent) {
+                setOrgPanelIntent(intent || '');
+                setShowOrgPanel(true);
+            }
+            /* Open a Vault from its guest ID on another device: the ID is the
+               capability, so it becomes this device's guest account. */
+            function openGuestAccount(rawId) {
+                const id = String(rawId || '').trim().replace(/^guest:/i, '');
+                if (!/^[A-Za-z0-9-]{8,80}$/.test(id)) return null;
+                try { localStorage.setItem('daily_guest_account_id', id); } catch (e) { }
+                const next = {
+                    id: id,
+                    name: (guestSession && guestSession.name) || 'Guest',
+                    createdAt: new Date().toISOString(),
+                    lastSeenAt: new Date().toISOString()
+                };
+                setGuestSession(next);
+                setDisplayName(next.name);
+                return next;
+            }
             const [showCalendar, setShowCalendar] = useState(false);
             const [calendarInitialTab, setCalendarInitialTab] = useState('events');
             const [showOcr, setShowOcr] = useState(false);
@@ -23395,6 +23664,19 @@
             const [showDesignSystem, setShowDesignSystem] = useState(false);
             const [showHrSurvey, setShowHrSurvey] = useState(false);
             const [showHrPoll, setShowHrPoll] = useState(false);
+            const [showPersonalVault, setShowPersonalVault] = useState(false);
+            const [showPersonalSplit, setShowPersonalSplit] = useState(false);
+            /* Arriving from a Splitwise group-share link (group-share.html set
+               this flag after saving the joined group): open Splitwise once. */
+            useEffect(() => {
+                try {
+                    if (localStorage.getItem('daily_personal_open_split')) {
+                        localStorage.removeItem('daily_personal_open_split');
+                        const t = setTimeout(() => runFeature('personal-split'), 900);
+                        return () => clearTimeout(t);
+                    }
+                } catch { }
+            }, []);
             const [startView, setStartView] = useState(() => { try { return localStorage.getItem('daily_start_view') === 'board' ? 'board' : 'home'; } catch { return 'home'; } });
             useEffect(() => { try { localStorage.setItem('daily_start_view', startView); } catch { } }, [startView]);
             /* Main-area view when no feature is open: empty home or the
@@ -24636,7 +24918,7 @@
                     if (e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
                     if (quickMove || openCard || addCardCol || showAddCol || showShortcuts || showEditor || showDraw
                         || showAi || showKroki || showBase64 || showPdf || showImage || showFileSharing || showJson || showCalendar
-                        || showOcr || showDiff || showXml || showYaml || showRegex || showSql || showApi || showCase || showEncoding || showFakeData || showDevToolkit || showPoker || showTeamPanelState || showCommandPalette || showColor || showTypography || showLayout || showEffects || showAssets || showDesignSystem || showHrSurvey || showHrPoll
+                        || showOcr || showDiff || showXml || showYaml || showRegex || showSql || showApi || showCase || showEncoding || showFakeData || showDevToolkit || showPoker || showTeamPanelState || showCommandPalette || showColor || showTypography || showLayout || showEffects || showAssets || showDesignSystem || showHrSurvey || showHrPoll || showPersonalVault || showPersonalSplit
                         || showSyncModal || (activeRoom && conflicts.length && showConflicts) || openFeatureCategory || mobileFeatureMenuOpen) return;
                     const feature = APP_FEATURES.find(item => item.key === e.key.toLowerCase());
                     if (!feature) return;
@@ -24686,6 +24968,8 @@
                 setShowDesignSystem(false);
                 setShowHrSurvey(false);
                 setShowHrPoll(false);
+                setShowPersonalVault(false);
+                setShowPersonalSplit(false);
                 setShowSyncModal(false);
                 setShowConflicts(false);
                 setShowOverflow(false);
@@ -24793,6 +25077,8 @@
                     tour: () => { closeFeaturePanels(); setShowTour(true); },
                     'hr-survey': () => setShowHrSurvey(true),
                     'hr-poll': () => setShowHrPoll(true),
+                    'personal-vault': () => setShowPersonalVault(true),
+                    'personal-split': () => setShowPersonalSplit(true),
                     shortcuts: () => setShowShortcuts(true),
                 };
                 const action = actions[id];
@@ -25903,6 +26189,7 @@
                 diagrams: showKroki, json: showJson, xml: showXml, yaml: showYaml,
                 regex: showRegex, sql: showSql, api: showApi, encoding: showEncoding, fakedata: showFakeData, devtoolkit: showDevToolkit, poker: showPoker, team: showTeamPanelState,
                 case: showCase, calendar: showCalendar, 'hr-survey': showHrSurvey, 'hr-poll': showHrPoll,
+                'personal-vault': showPersonalVault, 'personal-split': showPersonalSplit,
             };
             const featureViewSetters = {
                 scratch: setShowEditor, drawing: setShowDraw, ai: setShowAi, ocr: setShowOcr,
@@ -25912,6 +26199,7 @@
                 diagrams: setShowKroki, json: setShowJson, xml: setShowXml, yaml: setShowYaml,
                 regex: setShowRegex, sql: setShowSql, api: setShowApi, encoding: setShowEncoding, fakedata: setShowFakeData, devtoolkit: setShowDevToolkit, poker: setShowPoker, team: setShowTeamPanelState,
                 case: setShowCase, calendar: setShowCalendar, 'hr-survey': setShowHrSurvey, 'hr-poll': setShowHrPoll,
+                'personal-vault': setShowPersonalVault, 'personal-split': setShowPersonalSplit,
             };
             const activeFeatureView = Object.keys(featureViewFlags).find(id => featureViewFlags[id]) || null;
             const activeView = activeFeatureView || baseView;
@@ -25981,6 +26269,8 @@
                 { icon: 'CaseSensitive', label: 'Case & String Utilities', action: () => setShowCase(true) },
                 { icon: 'ClipboardList', label: 'HR Survey Builder', action: () => runFeature('hr-survey') },
                 { icon: 'PieChart', label: 'Anonymous Polls', action: () => runFeature('hr-poll') },
+                { icon: 'Vault', label: 'Vault', action: () => runFeature('personal-vault') },
+                { icon: 'ArrowRightLeft', label: 'Splitwise', action: () => runFeature('personal-split') },
                 { icon: 'Database', label: 'SQL Formatter', action: () => setShowSql(true) },
                 { icon: 'Send', label: 'API Request Tester', action: () => setShowApi(true) },
                 { icon: 'Dices', label: 'Fake Test Data Generator', action: () => setShowFakeData(true) },
@@ -26364,11 +26654,15 @@
                     {(showJson || mountedViews.has('json')) && <div className={'feature-view-host' + (activeFeatureView === 'json' ? '' : ' is-hidden')}><JsonPanel onClose={() => unmountFeatureView('json', setShowJson)} /></div>}
                     {showOrgPanel && <OrgPanel onClose={() => {
                         setShowOrgPanel(false);
+                        setOrgPanelIntent('');
                         setOrgShareToken('');
                         try { sessionStorage.removeItem('daily_org_share_token'); } catch (e) { }
                     }} relayBase={orgRelayBase}
                         session={orgSession} onSession={setOrgSession}
                         displayName={displayName} setDisplayName={setDisplayName} addToast={addToast}
+                        guestSession={guestSession} onGuestSignIn={ensureGuest} onGuestSignOut={signOutGuest}
+                        personalSession={personalSession} onPersonalSession={setPersonalSession}
+                        initialView={orgPanelIntent}
                         onOpenBoard={openOrgBoard} orgBoard={orgBoard} onCloseOrgBoard={closeOrgBoard}
                         shareToken={orgShareToken}
                         onShareConsumed={() => {
@@ -26397,6 +26691,8 @@
                     {(showDesignSystem || mountedViews.has('designsystem')) && <div className={'feature-view-host' + (activeFeatureView === 'designsystem' ? '' : ' is-hidden')}><window.DailyDesignSystem.DesignSystemStudio Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('designsystem', setShowDesignSystem)} addToast={addToast} /></div>}
                     {(showHrSurvey || mountedViews.has('hr-survey')) && <div className={'feature-view-host' + (activeFeatureView === 'hr-survey' ? '' : ' is-hidden')}><window.DailyHrTools.HrSurveys Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('hr-survey', setShowHrSurvey)} addToast={addToast} /></div>}
                     {(showHrPoll || mountedViews.has('hr-poll')) && <div className={'feature-view-host' + (activeFeatureView === 'hr-poll' ? '' : ' is-hidden')}><window.DailyHrTools.HrPolls Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('hr-poll', setShowHrPoll)} addToast={addToast} /></div>}
+                    {(showPersonalVault || mountedViews.has('personal-vault')) && window.DailyPersonalTools && window.DailyPersonalTools.Vault && <div className={'feature-view-host' + (activeFeatureView === 'personal-vault' ? '' : ' is-hidden')}><window.DailyPersonalTools.Vault Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('personal-vault', setShowPersonalVault)} addToast={addToast} guestSession={guestSession} orgSession={orgSession} personalSession={personalSession} relayBase={orgRelayBase} displayName={displayName} onGuestSignIn={ensureGuest} onOpenAccount={() => openAccountPanel('personal')} onOpenGuestAccount={openGuestAccount} /></div>}
+                    {(showPersonalSplit || mountedViews.has('personal-split')) && window.DailyPersonalTools && window.DailyPersonalTools.Splitwise && <div className={'feature-view-host' + (activeFeatureView === 'personal-split' ? '' : ' is-hidden')}><window.DailyPersonalTools.Splitwise Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('personal-split', setShowPersonalSplit)} addToast={addToast} guestSession={guestSession} orgSession={orgSession} personalSession={personalSession} relayBase={orgRelayBase} displayName={displayName} onGuestSignIn={ensureGuest} onOpenAccount={() => openAccountPanel('personal')} /></div>}
                     {(showFileSharing || mountedViews.has('files')) && <div className={'feature-view-host' + (activeFeatureView === 'files' ? '' : ' is-hidden')}><window.DailyFileSharing Panel={FloatingPanel} serverUrl={serverUrl} onClose={() => unmountFeatureView('files', setShowFileSharing)} /></div>}
                     </main>
                     {!activeFeatureView && baseView === 'board' && <button className="fab" data-tour="fab" onClick={() => runFeature('card')} title="New card (N)" aria-label="New card (N)">

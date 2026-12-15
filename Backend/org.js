@@ -79,7 +79,51 @@ EXCEPTION WHEN undefined_table THEN NULL; END $$`,
   revoked_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 )`,
-    `CREATE INDEX IF NOT EXISTS share_tokens_org_idx ON share_tokens(org_id)`
+    `CREATE INDEX IF NOT EXISTS share_tokens_org_idx ON share_tokens(org_id)`,
+    /* Personal data (Vault + Splitwise) follows the same capability idea:
+       a signed-in user is addressed by "user:<uuid>" derived from the
+       session, while a guest device holds a random "guest:<id>" key. The
+       Vault blob is already encrypted client-side, so the server only
+       stores ciphertext. Splitwise groups are addressed by a short room
+       ID that doubles as the share key: anyone with the ID can open and
+       edit the group, and signed-in accounts additionally get a list. */
+    `CREATE TABLE IF NOT EXISTS personal_vaults (
+  account_key TEXT PRIMARY KEY,
+  sealed JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)`,
+    `CREATE TABLE IF NOT EXISTS split_groups (
+  id TEXT PRIMARY KEY,
+  group_data JSONB NOT NULL,
+  owner_key TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)`,
+    `CREATE TABLE IF NOT EXISTS split_group_accounts (
+  group_id TEXT NOT NULL REFERENCES split_groups(id) ON DELETE CASCADE,
+  account_key TEXT NOT NULL,
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (group_id, account_key)
+)`,
+    `CREATE INDEX IF NOT EXISTS split_group_accounts_account_idx ON split_group_accounts(account_key)`,
+    /* Personal (non-organization) accounts: someone can sign in with just
+       an email + password and still get a Vault and Splitwise tied to them.
+       These are deliberately separate from organization users so a person
+       never needs to create a company to keep their own things. */
+    `CREATE TABLE IF NOT EXISTS personal_accounts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  email TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)`,
+    `CREATE TABLE IF NOT EXISTS personal_sessions (
+  token_hash TEXT PRIMARY KEY,
+  account_id UUID NOT NULL REFERENCES personal_accounts(id) ON DELETE CASCADE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)`
 ];
 
 const SESSION_DAYS = 30;
@@ -119,6 +163,35 @@ function cleanRole(value, required) {
 function slugify(name) {
     const base = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
     return (base || 'org') + '-' + randomBytes(3).toString('hex');
+}
+
+/* Personal-data account keys: "user:<uuid>" for organization sessions
+   (derived server-side, never trusted from the client) and "guest:<id>"
+   for individual mode, where the random id held on the device is the
+   capability. */
+const ACCOUNT_KEY_RE = /^(guest|user|account):[A-Za-z0-9-]{8,80}$/;
+
+function cleanAccountKey(value) {
+    const key = String(value || '').trim();
+    if (!ACCOUNT_KEY_RE.test(key)) fail(400, 'A valid account key is required');
+    return key;
+}
+
+/* Short, unambiguous room IDs: no 0/O or 1/I so they survive being read
+   aloud or retyped from a chat message. */
+const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateRoomId() {
+    const bytes = randomBytes(8);
+    let out = '';
+    for (let i = 0; i < 8; i++) out += ROOM_ALPHABET[bytes[i] % ROOM_ALPHABET.length];
+    return out;
+}
+
+function cleanRoomId(value) {
+    const id = String(value || '').trim().toUpperCase();
+    if (!/^[A-Z0-9-]{4,24}$/.test(id)) fail(400, 'Enter a valid group ID');
+    return id;
 }
 
 async function hashPassword(password) {
@@ -786,11 +859,173 @@ function createOrgService(options) {
         };
     }
 
+    /* ── Personal email accounts (no organization needed) ─────── */
+    function publicPersonalAccount(row) {
+        return { id: row.id, email: row.email, name: row.display_name };
+    }
+
+    async function createPersonalSession(accountId) {
+        const token = randomBytes(32).toString('base64url');
+        await q('INSERT INTO personal_sessions(token_hash, account_id, expires_at) VALUES($1,$2, now() + interval \'365 days\')',
+            [tokenHash(token), accountId]);
+        return token;
+    }
+
+    async function personalSignup(input) {
+        const name = cleanName(input && input.name, 'Your name');
+        const email = cleanEmail(input && input.email);
+        const password = cleanPassword(input && input.password);
+        const hash = await hashPassword(password);
+        let account;
+        try {
+            account = (await q(
+                'INSERT INTO personal_accounts(display_name, email, password_hash) VALUES($1,$2,$3) RETURNING id, email, display_name',
+                [name, email, hash])).rows[0];
+        } catch (error) {
+            if (error && error.code === '23505') fail(409, 'An account with that email already exists');
+            throw error;
+        }
+        const token = await createPersonalSession(account.id);
+        return { token, user: publicPersonalAccount(account) };
+    }
+
+    async function personalLogin(input) {
+        const email = cleanEmail(input && input.email);
+        const password = String((input && input.password) || '');
+        if (!password) fail(400, 'Password is required');
+        const row = (await q(
+            'SELECT id, email, display_name, password_hash FROM personal_accounts WHERE email = $1', [email])).rows[0];
+        if (!row || !(await verifyPassword(password, row.password_hash))) fail(401, 'Invalid email or password');
+        const token = await createPersonalSession(row.id);
+        return { token, user: publicPersonalAccount(row) };
+    }
+
+    async function personalAuthenticate(token) {
+        if (!token) return null;
+        const row = (await q(
+            'SELECT a.id, a.email, a.display_name FROM personal_sessions s '
+            + 'JOIN personal_accounts a ON a.id = s.account_id '
+            + 'WHERE s.token_hash = $1 AND s.expires_at > now()', [tokenHash(token)])).rows[0];
+        return row
+            ? { accountId: row.id, email: row.email, name: row.display_name, accountKey: 'account:' + row.id }
+            : null;
+    }
+
+    async function personalLogout(token) {
+        if (token) await q('DELETE FROM personal_sessions WHERE token_hash = $1', [tokenHash(token)]);
+        return { ok: true };
+    }
+
+    /* ── Personal data: Vault + Splitwise ───────────────────────
+       The caller passes auth (when a bearer session resolved) or an
+       accountKey from the device. Organization accounts always win over
+       a client-supplied key so one user can never read another's row. */
+    async function personalAccountKey(input, auth) {
+        if (auth && auth.userId) return 'user:' + auth.userId;
+        if (auth && auth.accountKey) return cleanAccountKey(auth.accountKey);
+        return cleanAccountKey(input && input.accountKey);
+    }
+
+    function cleanSealedVault(value) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) fail(400, 'A sealed vault object is required');
+        if (JSON.stringify(value).length > 2000000) fail(413, 'Vault data is too large');
+        return value;
+    }
+
+    function cleanGroupData(value) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) fail(400, 'Group data is required');
+        if (JSON.stringify(value).length > 2000000) fail(413, 'Group data is too large');
+        return value;
+    }
+
+    async function getPersonalVault(auth, input) {
+        const key = await personalAccountKey(input, auth);
+        const row = (await q('SELECT sealed, updated_at FROM personal_vaults WHERE account_key = $1', [key])).rows[0];
+        return row ? { sealed: row.sealed, updatedAt: row.updated_at } : { sealed: null };
+    }
+
+    async function savePersonalVault(auth, input) {
+        const key = await personalAccountKey(input, auth);
+        const sealed = cleanSealedVault(input && input.sealed);
+        const row = (await q(
+            'INSERT INTO personal_vaults(account_key, sealed, updated_at) VALUES($1,$2,now()) '
+            + 'ON CONFLICT (account_key) DO UPDATE SET sealed = EXCLUDED.sealed, updated_at = now() RETURNING updated_at',
+            [key, JSON.stringify(sealed)])).rows[0];
+        return { ok: true, updatedAt: row && row.updated_at };
+    }
+
+    async function createSplitGroup(auth, input) {
+        const group = cleanGroupData(input && input.group);
+        const key = (auth && auth.userId) ? 'user:' + auth.userId
+            : (input && input.accountKey ? cleanAccountKey(input.accountKey) : null);
+        for (let attempt = 0; attempt < 6; attempt++) {
+            const id = generateRoomId();
+            try {
+                await withTx(async db => {
+                    await db.query('INSERT INTO split_groups(id, group_data, owner_key) VALUES($1,$2,$3)',
+                        [id, JSON.stringify(group), key]);
+                    if (key) {
+                        await db.query('INSERT INTO split_group_accounts(group_id, account_key) VALUES($1,$2) ON CONFLICT DO NOTHING',
+                            [id, key]);
+                    }
+                });
+                return { id, group };
+            } catch (error) {
+                if (!error || error.code !== '23505') throw error;
+            }
+        }
+        fail(500, 'Could not create a group ID — please try again');
+    }
+
+    async function getSplitGroup(id) {
+        const row = (await q('SELECT id, group_data, updated_at FROM split_groups WHERE id = $1',
+            [cleanRoomId(id)])).rows[0];
+        if (!row) fail(404, 'No group found with that ID');
+        return { id: row.id, group: row.group_data, updatedAt: row.updated_at };
+    }
+
+    async function saveSplitGroup(id, input) {
+        const group = cleanGroupData(input && input.group);
+        const row = (await q(
+            'UPDATE split_groups SET group_data = $2, updated_at = now() WHERE id = $1 RETURNING id',
+            [cleanRoomId(id), JSON.stringify(group)])).rows[0];
+        if (!row) fail(404, 'No group found with that ID');
+        return { ok: true, id: row.id };
+    }
+
+    async function joinSplitGroup(auth, id, input) {
+        const key = await personalAccountKey(input, auth);
+        const roomId = cleanRoomId(id);
+        const exists = (await q('SELECT id FROM split_groups WHERE id = $1', [roomId])).rows[0];
+        if (!exists) fail(404, 'No group found with that ID');
+        await q('INSERT INTO split_group_accounts(group_id, account_key) VALUES($1,$2) ON CONFLICT DO NOTHING',
+            [roomId, key]);
+        return { ok: true, id: roomId };
+    }
+
+    async function listSplitGroups(auth, input) {
+        const key = await personalAccountKey(input, auth);
+        const rows = (await q(
+            'SELECT g.id, g.group_data, g.updated_at FROM split_groups g '
+            + 'JOIN split_group_accounts a ON a.group_id = g.id '
+            + 'WHERE a.account_key = $1 ORDER BY g.updated_at DESC', [key])).rows;
+        return { groups: rows.map(row => ({ id: row.id, group: row.group_data, updatedAt: row.updated_at })) };
+    }
+
+    async function deleteSplitGroup(id) {
+        const row = (await q('DELETE FROM split_groups WHERE id = $1 RETURNING id', [cleanRoomId(id)])).rows[0];
+        if (!row) fail(404, 'No group found with that ID');
+        return { ok: true };
+    }
+
     return {
         pool, signup, login, lookupOrgByEmail, authenticate, logout, listMembers, addMember, adminResetMemberPassword,
         setMemberRole, removeMember, changePassword, createBoard, listBoards,
         getBoard, saveBoard, addBoardMember, removeBoardMember, deleteBoard,
-        createShareLink, listShareLinks, revokeShareLink, shareInfo, joinByShare, joinByShareAuthed
+        createShareLink, listShareLinks, revokeShareLink, shareInfo, joinByShare, joinByShareAuthed,
+        getPersonalVault, savePersonalVault, createSplitGroup, getSplitGroup, saveSplitGroup,
+        joinSplitGroup, listSplitGroups, deleteSplitGroup,
+        personalSignup, personalLogin, personalAuthenticate, personalLogout
     };
 }
 
@@ -957,6 +1192,58 @@ function handleOrgRequest(request, response, pathname, service) {
             if ((m = pathname.match(/^\/api\/org\/boards\/([^/]+)$/)) && request.method === 'DELETE') {
                 return replyJson(200, await service.deleteBoard(await requireAuth(), decodeURIComponent(m[1]))), true;
             }
+            /* ── Personal accounts + personal data ────────────────────
+               A bearer token can be an organization session OR a personal
+               email account; without one, the device's guest account key
+               identifies the Vault/Splitwise owner. Splitwise room IDs are
+               themselves the access key. */
+            if (pathname === '/api/personal/signup' && request.method === 'POST') {
+                return replyJson(201, await service.personalSignup(await readBody())), true;
+            }
+            if (pathname === '/api/personal/login' && request.method === 'POST') {
+                return replyJson(200, await service.personalLogin(await readBody())), true;
+            }
+            if (pathname === '/api/personal/logout' && request.method === 'POST') {
+                await readBody().catch(() => ({}));
+                return replyJson(200, await service.personalLogout(bearerToken())), true;
+            }
+            if (pathname === '/api/personal/me' && request.method === 'GET') {
+                const me = await service.personalAuthenticate(bearerToken());
+                if (!me) fail(401, 'Sign in required');
+                return replyJson(200, { user: { id: me.accountId, email: me.email, name: me.name } }), true;
+            }
+            const personalAuth = async () => {
+                const token = bearerToken();
+                if (!token) return null;
+                try { const org = await service.authenticate(token); if (org) return org; } catch { }
+                try { const account = await service.personalAuthenticate(token); if (account) return account; } catch { }
+                return null;
+            };
+            const accountKeyFromQuery = () => new URL(request.url, 'http://localhost').searchParams.get('accountKey') || '';
+            if (pathname === '/api/personal/vault' && request.method === 'GET') {
+                return replyJson(200, await service.getPersonalVault(await personalAuth(), { accountKey: accountKeyFromQuery() })), true;
+            }
+            if (pathname === '/api/personal/vault' && request.method === 'POST') {
+                return replyJson(200, await service.savePersonalVault(await personalAuth(), await readBody())), true;
+            }
+            if (pathname === '/api/personal/split-groups' && request.method === 'GET') {
+                return replyJson(200, await service.listSplitGroups(await personalAuth(), { accountKey: accountKeyFromQuery() })), true;
+            }
+            if (pathname === '/api/personal/split-groups' && request.method === 'POST') {
+                return replyJson(201, await service.createSplitGroup(await personalAuth(), await readBody())), true;
+            }
+            if ((m = pathname.match(/^\/api\/personal\/split-groups\/([^/]+)\/join$/)) && request.method === 'POST') {
+                return replyJson(200, await service.joinSplitGroup(await personalAuth(), decodeURIComponent(m[1]), await readBody())), true;
+            }
+            if ((m = pathname.match(/^\/api\/personal\/split-groups\/([^/]+)$/)) && request.method === 'GET') {
+                return replyJson(200, await service.getSplitGroup(decodeURIComponent(m[1]))), true;
+            }
+            if ((m = pathname.match(/^\/api\/personal\/split-groups\/([^/]+)$/)) && request.method === 'PUT') {
+                return replyJson(200, await service.saveSplitGroup(decodeURIComponent(m[1]), await readBody())), true;
+            }
+            if ((m = pathname.match(/^\/api\/personal\/split-groups\/([^/]+)$/)) && request.method === 'DELETE') {
+                return replyJson(200, await service.deleteSplitGroup(decodeURIComponent(m[1]))), true;
+            }
             replyJson(404, { error: 'Not found' });
             return true;
         } catch (error) {
@@ -969,5 +1256,6 @@ function handleOrgRequest(request, response, pathname, service) {
 
 module.exports = {
     ORG_DDL, createOrgService, handleOrgRequest, isAllowedOrgOrigin,
-    hashPassword, verifyPassword, generateTempPassword, slugify
+    hashPassword, verifyPassword, generateTempPassword, slugify,
+    cleanAccountKey, generateRoomId, cleanRoomId
 };

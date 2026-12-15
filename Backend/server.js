@@ -510,7 +510,7 @@ function createSyncServer(options) {
             response.end(JSON.stringify(iceConfiguration()));
             return;
         }
-        if (pathname.startsWith('/api/org/')) {
+        if (pathname.startsWith('/api/org/') || pathname.startsWith('/api/personal/')) {
             handleOrgRequest(request, response, pathname, orgService).catch(error => {
                 console.error('organization endpoint failed', error && error.message);
                 if (!response.writableEnded) {
@@ -528,7 +528,7 @@ function createSyncServer(options) {
             '/src/editors/pdf-unlock-worker.js': 'src/editors/pdf-unlock-worker.js',
             '/src/editors/image-editor.js': 'src/editors/image-editor.js', '/src/editors/image-editor.css': 'src/editors/image-editor.css',
             '/src/tools/developer-tools.js': 'src/tools/developer-tools.js', '/src/tools/case-string-utilities.js': 'src/tools/case-string-utilities.js',
-            '/src/tools/hr-tools.js': 'src/tools/hr-tools.js',
+            '/src/tools/hr-tools.js': 'src/tools/hr-tools.js', '/src/tools/personal-tools.js': 'src/tools/personal-tools.js',
             '/src/tools/color-tools.js': 'src/tools/color-tools.js', '/src/tools/color-tools.css': 'src/tools/color-tools.css',
             '/src/tools/typography-tools.js': 'src/tools/typography-tools.js', '/src/tools/typography-tools.css': 'src/tools/typography-tools.css',
             '/src/tools/layout-tools.js': 'src/tools/layout-tools.js', '/src/tools/layout-tools.css': 'src/tools/layout-tools.css',
@@ -539,6 +539,7 @@ function createSyncServer(options) {
             '/src/tools/file-sharing-worker.js': 'src/tools/file-sharing-worker.js', '/src/tools/file-sharing.css': 'src/tools/file-sharing.css',
             '/src/tools/invite-qr.js': 'src/tools/invite-qr.js', '/src/tools/invite-qr.css': 'src/tools/invite-qr.css',
             '/src/tools/poll-share.html': 'src/tools/poll-share.html', '/src/tools/survey-share.html': 'src/tools/survey-share.html',
+            '/src/tools/group-share.html': 'src/tools/group-share.html',
             '/vendor/qrcode.js': 'vendor/qrcode.js', '/daily-icon.png': 'daily-icon.png' };
         if (assets[pathname] && request.method === 'GET') {
             const type = pathname.endsWith('.js') ? 'text/javascript' : pathname.endsWith('.css') ? 'text/css' : pathname.endsWith('.png') ? 'image/png' : 'text/html';

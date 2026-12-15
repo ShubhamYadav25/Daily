@@ -369,6 +369,7 @@ test('organization helpers convert relay urls and round-trip the stored session'
             setItem: (key, value) => store.set(key, String(value)),
             removeItem: key => store.delete(key)
         },
+        window: { crypto: { randomUUID: () => 'abcd-ef01-2345' } },
         fetch: () => Promise.reject(new Error('unused'))
     };
     vm.createContext(context);
@@ -387,6 +388,20 @@ test('organization helpers convert relay urls and round-trip the stored session'
     assert.deepEqual(JSON.parse(JSON.stringify(context.orgSessionLoad())), session);
     context.orgSessionSave(null);
     assert.equal(context.orgSessionLoad(), null);
+
+    /* Individual session persists until sign-out, and the account id is
+       reused afterwards so the Vault/groups come back on the same device. */
+    assert.equal(context.guestSessionLoad(), null);
+    const guest = { id: 'guest-abcd1234', name: 'Alex' };
+    context.guestSessionSave(guest);
+    assert.deepEqual(JSON.parse(JSON.stringify(context.guestSessionLoad())), guest);
+    const accountId = context.guestAccountId();
+    assert.match(accountId, /^guest-/);
+    assert.equal(context.guestAccountId(), accountId);
+    context.guestSessionSave(null);
+    assert.equal(context.guestSessionLoad(), null);
+    assert.equal(context.guestAccountId(), accountId);
+
     assert.equal(JSON.stringify(context.orgAssignableMembers([
         { id: '1', name: 'Ada Admin', role: 'admin' },
         { id: '2', name: 'Ollie Owner', role: 'owner' },
@@ -491,6 +506,15 @@ test('floating pill dropdown replaces native selects in card editor and org scre
     assert.equal(source.includes('aria-label="Auto-delete" value='), false);
 });
 
+test('fast boot: animated boot icon, parallel script prefetch, network-first navigation cache', () => {
+    assert.ok(source.includes('class="boot-icon"'));
+    assert.ok(source.includes('@keyframes bootPulse'));
+    assert.ok(source.includes('Promise.all(SCRIPTS.map(function (spec)'));
+    assert.ok(source.includes('daily-shell-v12'));
+    assert.ok(source.includes("e.request.mode==='navigate'"));
+    assert.ok(source.includes('<script defer src="./src/core/pill-select.js"></script>'));
+});
+
 test('CardModal derived color values are declared after the color state (no TDZ)', () => {
     const start = source.indexOf('function CardModal({');
     const colorState = source.indexOf("const [color, setColor] = useState(card.color || '');", start);
@@ -523,7 +547,7 @@ function harness(overrides = {}) {
         showPdf: false, showImage: false,
         showJson: false, showCalendar: false, showOcr: false, showDiff: false,
         showXml: false, showYaml: false, showRegex: false, showSql: false, showApi: false,
-        showCase: false, showFileSharing: false, showEncoding: false, showFakeData: false, showDevToolkit: false, showPoker: false, showTeamPanelState: false, showCommandPalette: false, baseView: 'board', showColor: false, showTypography: false, showLayout: false, showEffects: false, showAssets: false, showDesignSystem: false, showHrSurvey: false, showHrPoll: false,
+        showCase: false, showFileSharing: false, showEncoding: false, showFakeData: false, showDevToolkit: false, showPoker: false, showTeamPanelState: false, showCommandPalette: false, baseView: 'board', showColor: false, showTypography: false, showLayout: false, showEffects: false, showAssets: false, showDesignSystem: false, showHrSurvey: false, showHrPoll: false, showPersonalVault: false, showPersonalSplit: false,
         openFeatureCategory: null, mobileFeatureMenuOpen: false,
         showSyncModal: false, showConflicts: false,
         commitRef: { current: null },
@@ -584,7 +608,7 @@ test('letter shortcuts are case-insensitive and cover every registered feature',
 test('typing, modal editing, tour, composition, repeats and browser shortcuts do not launch features', () => {
     for (const overrides of [{ showTour: true }, { openCard: {} }, { quickMove: {} }, { showEditor: true },
         { showCalendar: true }, { showDraw: true }, { showSyncModal: true }, { showShortcuts: true },
-        { showPdf: true }, { showImage: true }, { showFakeData: true }, { showDevToolkit: true }, { showPoker: true }, { showColor: true }, { showTypography: true }, { showLayout: true }, { showEffects: true }, { showAssets: true }, { showDesignSystem: true }, { showHrSurvey: true }, { showHrPoll: true }]) {
+        { showPdf: true }, { showImage: true }, { showFakeData: true }, { showDevToolkit: true }, { showPoker: true }, { showColor: true }, { showTypography: true }, { showLayout: true }, { showEffects: true }, { showAssets: true }, { showDesignSystem: true }, { showHrSurvey: true }, { showHrPoll: true }, { showPersonalVault: true }, { showPersonalSplit: true }]) {
         const h = harness(overrides);
         h.press('n');
         assert.deepEqual(h.calls, []);
@@ -1177,13 +1201,15 @@ test('feature launcher categorizes every registered feature in a scrollable drop
     const categorized = context.categories.flatMap(group => group.ids);
     assert.equal(new Set(categorized).size, categorized.length);
     assert.deepEqual([...categorized].sort(), [...context.featureIds].sort());
-    assert.equal(JSON.stringify(context.categories.map(group => group.label)), JSON.stringify(['Project Management', 'Developer', 'Team', 'Design', 'Tool', 'HR']));
+    assert.equal(JSON.stringify(context.categories.map(group => group.label)), JSON.stringify(['Project Management', 'Developer', 'Team', 'Design', 'Tool', 'HR', 'Personal']));
     assert.equal(JSON.stringify(context.categories[0].ids), JSON.stringify(['card', 'column', 'search']));
     assert.equal(JSON.stringify(context.categories[1].ids), JSON.stringify(['diff', 'base64', 'ocr', 'diagrams', 'files', 'json', 'xml', 'yaml', 'regex', 'case', 'sql', 'api', 'encoding', 'fakedata', 'devtoolkit', 'poker']));
     assert.equal(JSON.stringify(context.categories[2].ids), JSON.stringify(['collaborate', 'team', 'drawing', 'ai', 'calendar', 'sync']));
     assert.equal(JSON.stringify(context.categories[3].ids), JSON.stringify(['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem']));
     assert.equal(JSON.stringify(context.categories[4].ids), JSON.stringify(['scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts']));
     assert.equal(JSON.stringify(context.categories[5].ids), JSON.stringify(['hr-survey', 'hr-poll']));
+    assert.equal(JSON.stringify(context.categories[6].ids), JSON.stringify(['personal-vault', 'personal-split']));
+    assert.equal(context.categories[6].icon, 'UserRound');
     assert.ok(source.includes('className="feature-launcher"'));
     assert.ok(source.includes('className="feature-launcher-scroll"'));
     assert.ok(source.includes('overflow-y: auto'));

@@ -1,17 +1,17 @@
-# Graph Report - Daily  (2026-12-14)
+# Graph Report - Daily  (2026-12-15)
 
 ## Corpus Check
-- 51 files · ~375,116 words
+- 54 files · ~401,303 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 3)
 
 ## Summary
-- 1802 nodes · 4568 edges · 71 communities (67 shown, 4 thin omitted)
-- Extraction: 81% EXTRACTED · 19% INFERRED · 0% AMBIGUOUS · INFERRED: 886 edges (avg confidence: 0.85)
+- 1973 nodes · 5075 edges · 76 communities (72 shown, 4 thin omitted)
+- Extraction: 81% EXTRACTED · 19% INFERRED · 0% AMBIGUOUS · INFERRED: 957 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `fdd7033f`
+- Built from commit: `0eadd02e`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -21,7 +21,7 @@
 - assets-tools.js
 - image-editor.js
 - color-tools.js
-- fakeInt
+- ApiTester
 - effects-tools.js
 - hr-tools.js
 - mount
@@ -37,7 +37,7 @@
 - canvasOf
 - scene
 - pdf-editor.js
-- ApiTester
+- developer-tools.js
 - voice-commands.js
 - server.js
 - addCanvas
@@ -68,58 +68,63 @@
 - layout-tools.test.js
 - typography-tools.test.js
 - shortcuts
-- utf8ToBytes
+- validateFakeSchemaNode
 - ObjectStub
 - invite-qr.js
 - Text
 - createSyncServer
 - drawAnnotationText
 - Textbox
-- h
-- ApiTester
+- personal-tools.js
+- dtkPascal
 - XmlTree
 - rankRasterFonts
 - ref_node_test
 - ref_node_vm
 - createSyncServer
-- context
-- ref_node_test
 - scanShapeFor
+- personal-tools.test.js
+- context
 - ScrumPoker
 - ref_node_assert
+- ref_node_assert
+- utf8ToBytes
+- fakeStringFromPattern
+- ref_node_test
+- parseXmlTree
 
 ## God Nodes (most connected - your core abstractions)
 1. `h()` - 65 edges
-2. `DeveloperToolkit()` - 58 edges
-3. `mount()` - 53 edges
-4. `canvasOf()` - 50 edges
-5. `CaseStringUtilities()` - 48 edges
-6. `commit()` - 46 edges
-7. `createOrgService()` - 45 edges
-8. `ScrumPoker()` - 36 edges
-9. `ApiTester()` - 33 edges
-10. `fail()` - 32 edges
+2. `createOrgService()` - 64 edges
+3. `DeveloperToolkit()` - 58 edges
+4. `mount()` - 53 edges
+5. `canvasOf()` - 50 edges
+6. `CaseStringUtilities()` - 48 edges
+7. `commit()` - 46 edges
+8. `fail()` - 44 edges
+9. `Splitwise()` - 41 edges
+10. `Vault()` - 40 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `service()` --calls--> `createOrgService()`  [EXTRACTED]
+  tests/personal-data.test.js → Backend/org.js
+- `deviceRoom()` --calls--> `createSyncServer()`  [EXTRACTED]
+  tests/sync-engine.test.js → Backend/server.js
+- `peer()` --calls--> `createEngine()`  [EXTRACTED]
+  tests/sync-engine.test.js → src/core/sync-engine.js
 - `createSyncServer()` --calls--> `createEngine()`  [EXTRACTED]
   Backend/server.js → src/core/sync-engine.js
 - `createSyncServer()` --calls--> `mergeRecords()`  [EXTRACTED]
   Backend/server.js → src/core/sync-engine.js
-- `createSyncServer()` --calls--> `recordsEqual()`  [EXTRACTED]
-  Backend/server.js → src/core/sync-engine.js
-- `createSyncServer()` --calls--> `validRecords()`  [EXTRACTED]
-  Backend/server.js → src/core/sync-engine.js
-- `deviceRoom()` --calls--> `createSyncServer()`  [EXTRACTED]
-  tests/sync-engine.test.js → Backend/server.js
 
 ## Import Cycles
 - None detected.
 
-## Communities (71 total, 4 thin omitted)
+## Communities (76 total, 4 thin omitted)
 
 ### Community 0 - "h"
-Cohesion: 0.07
-Nodes (33): copyText(), decodeHtmlText(), decodeUrlText(), EncodeDecodeTool(), encodeHtmlText(), encodeUrlText(), EncodingSecurity(), applySubfeature() (+25 more)
+Cohesion: 0.08
+Nodes (69): Btn(), byteLength(), Check(), copyText(), decodeHtmlText(), decodeUrlText(), DeveloperToolkit(), applySubfeature() (+61 more)
 
 ### Community 1 - "case-string-utilities.js"
 Cohesion: 0.06
@@ -137,9 +142,9 @@ Nodes (56): addArcText(), addBrandLogo(), addMeme(), addObject(), addSticker(), 
 Cohesion: 0.08
 Nodes (76): clamp(), clamp255(), cmykToRgb(), ColorField(), onText(), colorScale(), ColorTools(), applyPreset() (+68 more)
 
-### Community 5 - "fakeInt"
-Cohesion: 0.15
-Nodes (38): fakeAge(), fakeClone(), fakeDateOfBirth(), fakeDigitString(), fakeEmailParts(), fakeFormatDateUTC(), fakeInt(), fakePasswordFromRng() (+30 more)
+### Community 5 - "ApiTester"
+Cohesion: 0.07
+Nodes (38): ApiTester(), applySubfeature(), generateCurl(), importCurl(), onSubfeature(), openCurl(), recordHistory(), send() (+30 more)
 
 ### Community 6 - "effects-tools.js"
 Cohesion: 0.10
@@ -166,8 +171,8 @@ Cohesion: 0.12
 Nodes (41): bestWeight(), clamp(), cssForScale(), cssRuleForScaleEntry(), ensureGoogleFonts(), filterPairings(), finiteOr(), fluidCssText() (+33 more)
 
 ### Community 12 - "dtkIsPlainObject"
-Cohesion: 0.07
-Nodes (37): dtkCamel(), dtkIsPlainObject(), dtkPascal(), dtkSchemaTypeMatches(), dtkSnake(), dtkTypeOf(), generateCodeFromJson(), jsonToCSharp() (+29 more)
+Cohesion: 0.13
+Nodes (15): dtkIsPlainObject(), dtkSchemaTypeMatches(), dtkTypeOf(), parseJsonPath(), queryJsonPath(), applyBracket(), collectDescendants(), evalJsonPathFilter() (+7 more)
 
 ### Community 13 - "frontend.test.js"
 Cohesion: 0.05
@@ -178,12 +183,12 @@ Cohesion: 0.09
 Nodes (41): addQuickOverlay(), alignRects(), applyAlign(), applyDistribute(), applyDpi(), applyEffectStroke(), applyGlow(), applyGradient() (+33 more)
 
 ### Community 15 - "FakeTestDataGenerator"
-Cohesion: 0.09
-Nodes (29): defaultFakeFields(), detectFakeStringFormat(), fakeCsvCell(), fakeFieldLabel(), fakeIsPlainObject(), FakeTestDataGenerator(), applySubfeature(), buildOptions() (+21 more)
+Cohesion: 0.16
+Nodes (16): defaultFakeFields(), fakeCsvCell(), fakeFieldLabel(), FakeTestDataGenerator(), applySubfeature(), buildOptions(), copyExport(), exportText() (+8 more)
 
 ### Community 16 - "createOrgService"
-Cohesion: 0.08
-Nodes (66): cleanEmail(), cleanName(), cleanPassword(), cleanRole(), createOrgService(), addBoardMember(), addMember(), adminResetMemberPassword() (+58 more)
+Cohesion: 0.06
+Nodes (86): cleanAccountKey(), cleanEmail(), cleanName(), cleanPassword(), cleanRole(), cleanRoomId(), createOrgService(), addBoardMember() (+78 more)
 
 ### Community 17 - "code-highlight.js"
 Cohesion: 0.20
@@ -201,9 +206,9 @@ Nodes (18): autoCompress(), trial(), compress(), download(), encode(), encodingE
 Cohesion: 0.09
 Nodes (16): addObject(), applySubfeature(), close(), decoratePages(), down(), duplicateSelection(), eraseAt(), escape() (+8 more)
 
-### Community 21 - "ApiTester"
-Cohesion: 0.05
-Nodes (53): base64Encode(), buildHeaders(), buildRequestHeaders(), bumpSemVer(), bytesToUtf8(), coerceCell(), collectXmlPaths(), compareSemVer() (+45 more)
+### Community 21 - "developer-tools.js"
+Cohesion: 0.06
+Nodes (68): bumpSemVer(), bytesToUtf8(), coerceCell(), collectXmlPaths(), compareSemVer(), countXmlElements(), createSeededRandom(), cronNextRuns() (+60 more)
 
 ### Community 22 - "voice-commands.js"
 Cohesion: 0.21
@@ -226,7 +231,7 @@ Cohesion: 0.13
 Nodes (17): author, dependencies, diff@^9.0.0, pg@^8.23.1, ws@^8.21.0, description, keywords, license (+9 more)
 
 ### Community 27 - "sync-engine.test.js"
-Cohesion: 0.18
+Cohesion: 0.19
 Nodes (8): assert, deviceRoom(), empty(), { once }, paired(), peer(), snapshot(), test
 
 ### Community 28 - "JsonTree"
@@ -242,8 +247,8 @@ Cohesion: 0.22
 Nodes (14): addSticky(), convertToTextbox(), deleteSelection(), editLinkedText(), editText(), expandOnPointer(), finishCellSwitch(), insertTable() (+6 more)
 
 ### Community 31 - "GeneratorTool"
-Cohesion: 0.16
-Nodes (17): Check(), generatePassword(), generateUlid(), GeneratorTool(), cycleSecretBytes(), cycleSecretFormat(), regeneratePassword(), regenerateSecret() (+9 more)
+Cohesion: 0.13
+Nodes (20): formatDateTime(), generatePassword(), generateUlid(), GeneratorTool(), cycleSecretBytes(), cycleSecretFormat(), regeneratePassword(), regenerateSecret() (+12 more)
 
 ### Community 32 - "exportPdf"
 Cohesion: 0.16
@@ -314,7 +319,7 @@ Cohesion: 0.22
 Nodes (9): api(), assert, classes(), fs, path, roundTrip(), source, test (+1 more)
 
 ### Community 49 - "layout-tools.test.js"
-Cohesion: 0.20
+Cohesion: 0.22
 Nodes (6): assert, fs, path, source, test, vm
 
 ### Community 50 - "typography-tools.test.js"
@@ -325,9 +330,9 @@ Nodes (6): assert, fs, path, source, test, vm
 Cohesion: 0.29
 Nodes (8): continueList(), growSticky(), indentLines(), romanMarker(), setTextValue(), shortcuts(), transformLines(), undo()
 
-### Community 52 - "utf8ToBytes"
-Cohesion: 0.20
-Nodes (19): buildJwt(), buildSampleJwt(), encodeBase64Bytes(), encodeBase64Text(), hashFileBytes(), hashMd5(), hashSha1(), hashSha256() (+11 more)
+### Community 52 - "validateFakeSchemaNode"
+Cohesion: 0.15
+Nodes (17): detectFakeStringFormat(), fakeIsPlainObject(), inferFakeSchema(), isLuhnValid(), looksLikeJsonSchema(), mergeFakeSchemas(), prepareFakeSchema(), resolveFakeRef() (+9 more)
 
 ### Community 54 - "invite-qr.js"
 Cohesion: 0.47
@@ -341,13 +346,13 @@ Nodes (9): merge(), replace(), flatten(), mergeRecords(), mergeRegister(), recor
 Cohesion: 0.50
 Nodes (5): annotationFont(), drawAnnotationText(), paragraphGap(), patchFabricText(), textBaseline()
 
-### Community 59 - "h"
-Cohesion: 0.14
-Nodes (41): Btn(), byteLength(), DeveloperToolkit(), applySubfeature(), copyOut(), onSubfeature(), renderActive(), renderCodegen() (+33 more)
+### Community 59 - "personal-tools.js"
+Cohesion: 0.05
+Nodes (121): accountPayload(), accountScope(), Avatar(), b64Decode(), b64Encode(), backgroundTheme(), blankEntry(), buildGroupInviteText() (+113 more)
 
-### Community 60 - "ApiTester"
-Cohesion: 0.10
-Nodes (27): ApiTester(), applySubfeature(), generateCurl(), importCurl(), onSubfeature(), openCurl(), recordHistory(), send() (+19 more)
+### Community 60 - "dtkPascal"
+Cohesion: 0.16
+Nodes (17): dtkCamel(), dtkPascal(), dtkSnake(), generateCodeFromJson(), jsonToCSharp(), typeFor(), jsonToGo(), typeFor() (+9 more)
 
 ### Community 61 - "XmlTree"
 Cohesion: 0.40
@@ -358,24 +363,24 @@ Cohesion: 0.28
 Nodes (9): compareInk(), fontAvailable(), inkBounds(), inkMask(), matchRasterFont(), rankRasterFonts(), renderFontSample(), scoreFontCandidate() (+1 more)
 
 ### Community 63 - "ref_node_test"
-Cohesion: 0.22
+Cohesion: 0.20
 Nodes (6): assert, fs, path, source, test, vm
 
 ### Community 64 - "ref_node_vm"
-Cohesion: 0.20
+Cohesion: 0.22
 Nodes (6): assert, fs, path, source, test, vm
 
 ### Community 65 - "createSyncServer"
 Cohesion: 0.19
 Nodes (13): aggregateSurveyAnswers(), createSyncServer(), broadcastPeers(), commitStatus(), failCommit(), feedbackDb(), getSurveyPool(), handlePokerConnection() (+5 more)
 
-### Community 67 - "ref_node_test"
-Cohesion: 0.33
-Nodes (3): assert, { once }, test
-
-### Community 68 - "scanShapeFor"
+### Community 66 - "scanShapeFor"
 Cohesion: 0.67
 Nodes (3): scanHelperHarness(), scanShapeFor(), syntheticScanFrame()
+
+### Community 67 - "personal-tools.test.js"
+Cohesion: 0.17
+Nodes (9): assert, counter(), fs, path, source, test, tripGroup(), vm (+1 more)
 
 ### Community 69 - "ScrumPoker"
 Cohesion: 0.11
@@ -385,25 +390,45 @@ Nodes (26): generatePokerCode(), normalizePokerCode(), pokerDeckValues(), pokerD
 Cohesion: 0.20
 Nodes (5): assert, fs, http, path, test
 
+### Community 71 - "ref_node_assert"
+Cohesion: 0.29
+Nodes (3): assert, { once }, test
+
+### Community 72 - "utf8ToBytes"
+Cohesion: 0.21
+Nodes (18): buildJwt(), buildSampleJwt(), encodeBase64Bytes(), encodeBase64Text(), hashFileBytes(), hashMd5(), hashSha1(), hashSha256() (+10 more)
+
+### Community 73 - "fakeStringFromPattern"
+Cohesion: 0.42
+Nodes (12): fakeStringFromPattern(), fail(), parseAlternation(), parseAtom(), parseClass(), addChar(), addPool(), parseClassChar() (+4 more)
+
+### Community 74 - "ref_node_test"
+Cohesion: 0.18
+Nodes (6): assert, GUEST_A, GUEST_B, PersonalFakePool, service(), test
+
+### Community 75 - "parseXmlTree"
+Cohesion: 0.67
+Nodes (4): parseXmlAttributes(), parseXmlTree(), addText(), parent()
+
 ## Knowledge Gaps
 - **1 isolated node(s):** `RFC-6238`
-  These have ≤1 connection - possible missing edges. (Counts symbols only; 328 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+  These have ≤1 connection - possible missing edges. (Counts symbols only; 348 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **4 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `createOrgService()` connect `createOrgService` to `createSyncServer`, `server.js`?**
-  _High betweenness centrality (0.010) - this node is a cross-community bridge._
-- **Are the 3 inferred relationships involving `DeveloperToolkit()` (e.g. with `developer-tools.js` and `onSubfeature()`) actually correct?**
-  _`DeveloperToolkit()` has 3 INFERRED edges - model-reasoned connections that need verification._
+- **Why does `createOrgService()` connect `createOrgService` to `createSyncServer`, `ref_node_test`, `server.js`?**
+  _High betweenness centrality (0.012) - this node is a cross-community bridge._
+- **Are the 38 inferred relationships involving `createOrgService()` (e.g. with `org.js` and `addBoardMember()`) actually correct?**
+  _`createOrgService()` has 38 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `RFC-6238` to the rest of the system?**
   _1 weakly-connected nodes found - possible missing edges._
 - **Should `h` be split into smaller, more focused modules?**
-  _Cohesion score 0.07188160676532769 - nodes in this community are weakly interconnected._
-- **Why does `createSyncServer()` connect `createSyncServer` to `ref_node_test`, `ref_node_assert`, `createEngine`, `createOrgService`, `server.js`, `createSyncServer`, `sync-engine.test.js`?**
-  _High betweenness centrality (0.006) - this node is a cross-community bridge._
-- **Are the 11 inferred relationships involving `CaseStringUtilities()` (e.g. with `case-string-utilities.js` and `Btn()`) actually correct?**
-  _`CaseStringUtilities()` has 11 INFERRED edges - model-reasoned connections that need verification._
+  _Cohesion score 0.07974756167527251 - nodes in this community are weakly interconnected._
+- **Why does `createSyncServer()` connect `createSyncServer` to `ref_node_assert`, `createEngine`, `ref_node_assert`, `createOrgService`, `server.js`, `createSyncServer`, `sync-engine.test.js`?**
+  _High betweenness centrality (0.005) - this node is a cross-community bridge._
+- **Are the 3 inferred relationships involving `DeveloperToolkit()` (e.g. with `developer-tools.js` and `onSubfeature()`) actually correct?**
+  _`DeveloperToolkit()` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **Should `case-string-utilities.js` be split into smaller, more focused modules?**
   _Cohesion score 0.056910569105691054 - nodes in this community are weakly interconnected._

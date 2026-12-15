@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Daily — Join group</title>
+<link rel="icon" href="../../daily-icon.png">
+<style>
+    :root {
+        /* Daily brand palette — identical values to index.html :root. */
+        --bg: #0e0f11; --bg2: #141518; --bg3: #1c1e22; --bg4: #242629;
+        --border: #2a2c31; --border2: #363940;
+        --text: #e8e9eb; --text2: #9a9da6; --text3: #5a5d66;
+        --blue: #4f8ef7; --green: #3ecf8e; --red: #f76f6f; --amber: #f7c35a;
+    }
+    * { box-sizing: border-box; }
+    body {
+        margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+        font-family: 'DM Sans', Inter, system-ui, sans-serif;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        padding: 28px 16px 20px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+    .brand img { width: 46px; height: 46px; border-radius: 12px; }
+    .brand .name { font-size: 30px; font-weight: 700; letter-spacing: -.01em; }
+    .brand .name span { color: var(--blue); }
+    .tagline { color: var(--text2); font-size: 14px; margin: 0 0 22px; text-align: center; }
+    .card {
+        width: min(560px, 100%); background: var(--bg2); border: 1px solid var(--border2);
+        border-top: 4px solid var(--blue); border-radius: 18px; padding: 0 0 22px;
+        box-shadow: 0 18px 50px rgba(0,0,0,.45); overflow: hidden;
+    }
+    .hero { position: relative; padding: 22px 24px 18px; overflow: hidden; background-color: #232a5e; }
+    .hero svg.ridges { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    .hero-inner { position: relative; display: flex; gap: 13px; align-items: flex-start; }
+    .hero-tile {
+        width: 56px; height: 56px; border-radius: 14px; flex-shrink: 0; display: inline-flex;
+        align-items: center; justify-content: center; font-size: 27px;
+        background: linear-gradient(145deg, #6db3f7 0%, #2f6fe4 60%, #1d4fb8 100%);
+        box-shadow: 0 6px 18px rgba(10,14,40,.45);
+    }
+    .hero-name { font-size: 22px; font-weight: 800; color: #fff; line-height: 1.2; margin: 2px 0 0; }
+    .hero-sub { font-size: 12.5px; color: rgba(255,255,255,.82); margin-top: 3px; }
+    .avatars { display: flex; align-items: center; margin-top: 10px; }
+    .avatar {
+        width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0; margin-left: -8px;
+        border: 2px solid rgba(255,255,255,.35); display: inline-flex; align-items: center; justify-content: center;
+        color: #12141a; font-size: 11px; font-weight: 800;
+    }
+    .avatar:first-child { margin-left: 0; }
+    .avatar.more { background: rgba(13,15,22,.65) !important; color: #fff; font-size: 10px; }
+    .body { padding: 20px 24px 0; }
+    .chip {
+        display: inline-flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 700;
+        letter-spacing: .06em; text-transform: uppercase; padding: 4px 11px; border-radius: 20px;
+        border: 1px solid var(--border2); color: var(--text2); background: var(--bg3);
+    }
+    .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .chip .count { color: var(--blue); letter-spacing: 0; text-transform: none; }
+    h2 { font-size: 20px; line-height: 1.3; margin: 12px 0 4px; letter-spacing: -.01em; }
+    .hint { color: var(--text2); font-size: 13.5px; line-height: 1.6; }
+    .section-title { font-size: 12px; font-weight: 800; color: var(--text2); margin: 20px 0 9px; }
+    .member-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .member-chip {
+        display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600;
+        border: 1px solid var(--border2); border-radius: 20px; padding: 3px 11px 3px 4px; background: var(--bg3);
+    }
+    .member-chip .avatar { margin: 0; border: none; width: 22px; height: 22px; font-size: 9.5px; }
+    .row {
+        display: flex; align-items: center; gap: 11px; background: var(--bg3);
+        border: 1px solid var(--border); border-radius: 12px; padding: 9px 12px; margin-bottom: 8px;
+    }
+    .row .tile {
+        width: 38px; height: 38px; border-radius: 10px; flex-shrink: 0;
+        display: inline-flex; align-items: center; justify-content: center; font-size: 17px; background: var(--bg4);
+    }
+    .row .main { min-width: 0; flex: 1; }
+    .row .title { font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .row .sub { font-size: 11px; color: var(--text3); overflow: hidden; text-overflow: ellipsis; whiteSpace: nowrap; margin-top: 1px; }
+    .row .amount { font-weight: 800; font-size: 13.5px; white-space: nowrap; }
+    .row .amount.green { color: var(--green); }
+    .name-block { margin-top: 20px; }
+    .name-block label { display: block; font-size: 11px; color: var(--text3); margin-bottom: 5px; }
+    .name-block input {
+        width: 100%; background: var(--bg3); border: 1px solid var(--border); border-radius: 10px;
+        padding: 11px 12px; font-size: 14px; color: var(--text); outline: none; font-family: inherit;
+    }
+    .name-block input:focus { border-color: var(--blue); }
+    .name-hint { font-size: 11.5px; color: var(--text3); line-height: 1.55; margin-top: 6px; }
+    .join {
+        width: 100%; margin-top: 20px; padding: 14px 18px; border: none; border-radius: 12px;
+        background: var(--blue); color: #fff;
+        font: inherit; font-size: 15px; font-weight: 700; cursor: pointer;
+        transition: filter .15s ease, opacity .15s ease;
+    }
+    .join:hover { filter: brightness(1.12); }
+    .join:disabled { opacity: .45; cursor: default; filter: none; }
+    .message { font-size: 13.5px; line-height: 1.55; padding: 12px 14px; border-radius: 12px; margin-top: 14px; display: none; }
+    .message.show { display: block; }
+    .message.ok { background: rgba(62,207,142,.12); border: 1px solid rgba(62,207,142,.4); color: var(--text); }
+    .message.err { background: rgba(247,111,111,.12); border: 1px solid rgba(247,111,111,.4); color: var(--text); }
+    footer { color: var(--text3); font-size: 12px; text-align: center; margin-top: 20px; line-height: 1.6; }
+    footer b { color: var(--text2); }
+</style>
+</head>
+<body>
+    <div class="brand">
+        <img src="../../daily-icon.png" alt="Daily logo">
+        <div class="name">Daily<span>.</span></div>
+    </div>
+    <p class="tagline">Plan beautifully. Create fearlessly. Ship together.</p>
+
+    <main class="card">
+        <section class="hero" id="hero">
+            <svg class="ridges" viewBox="0 0 1200 300" preserveAspectRatio="none" aria-hidden="true">
+                <path id="ridgeFar" fill="#4a4f9e" opacity="0.75"></path>
+                <path id="ridgeNear" fill="#171d3d"></path>
+            </svg>
+            <div class="hero-inner">
+                <div class="hero-tile" id="heroTile" aria-hidden="true">⛰️</div>
+                <div style="min-width:0;flex:1">
+                    <h1 class="hero-name" id="groupName">Loading group…</h1>
+                    <div class="hero-sub" id="heroSub"></div>
+                    <div class="avatars" id="heroAvatars"></div>
+                </div>
+            </div>
+        </section>
+
+        <div class="body">
+            <span class="chip"><span class="dot"></span><span id="statusText">Invite link</span><span class="count" id="countText"></span></span>
+            <h2 id="inviteTitle">Join this group</h2>
+            <p class="hint" id="inviteHint">See who paid for what, split expenses between everyone or specific people, and Daily works out exactly who pays whom — the fewest payments, no maths. No sign-up, and everything stays on your device.</p>
+
+            <div id="membersSection" style="display:none">
+                <div class="section-title">People in this group</div>
+                <div class="member-chips" id="memberChips"></div>
+            </div>
+
+            <div id="settleSection" style="display:none">
+                <div class="section-title">Who pays whom</div>
+                <div id="settleRows"></div>
+            </div>
+
+            <div class="name-block" id="nameBlock">
+                <label for="joinName">Your name</label>
+                <input id="joinName" type="text" placeholder="e.g. Priya" autocomplete="name">
+                <div class="name-hint">So the group knows it’s you. If your name is already in the group, we’ll match it — no duplicate. You can also skip and just join.</div>
+            </div>
+
+            <button class="join" id="joinBtn" disabled>Join group</button>
+            <div class="message" id="message" role="status"></div>
+        </div>
+    </main>
+
+    <footer>
+        <b>Made with Daily</b> — the calm, private workspace for tasks, notes and tools.<br>
+        <span id="footerNote">This invite link carries the whole group inside it.</span>
+    </footer>
+
+<script>
+(function () {
+    'use strict';
+
+    /* Same hero themes as Splitwise in the app (sky gradient + ridge shapes). */
+    var THEMES = {
+        'dusk-mountains': { sky: 'linear-gradient(180deg,#7b6fd0 0%,#5659c4 38%,#2c3a7d 72%,#1a224e 100%)', far: '#4a4f9e', near: '#171d3d', shape: 'mountains' },
+        'sunset-beach': { sky: 'linear-gradient(180deg,#f9a8c9 0%,#fb923c 42%,#2dd4bf 78%,#0f766e 100%)', far: '#0d9488', near: '#134e4a', shape: 'waves' },
+        'spring-meadow': { sky: 'linear-gradient(180deg,#bae6fd 0%,#a7f3d0 45%,#4ade80 100%)', far: '#4caf7d', near: '#166534', shape: 'hills' },
+        'autumn-valley': { sky: 'linear-gradient(180deg,#fde68a 0%,#fb923c 48%,#b45309 100%)', far: '#c2611f', near: '#572c0d', shape: 'hills' },
+        'winter-peaks': { sky: 'linear-gradient(180deg,#cbd5e1 0%,#93c5fd 45%,#e0f2fe 100%)', far: '#7d9bb8', near: '#1e3a5f', shape: 'mountains' },
+        'monsoon-mist': { sky: 'linear-gradient(180deg,#94a3b8 0%,#64748b 55%,#334155 100%)', far: '#54657c', near: '#1e293b', shape: 'hills' },
+        'desert-dunes': { sky: 'linear-gradient(180deg,#fcd34d 0%,#f59e0b 50%,#b45309 100%)', far: '#d97706', near: '#78350f', shape: 'dunes' },
+        'aurora-night': { sky: 'linear-gradient(180deg,#22d3ee 0%,#2dd4bf 30%,#312e81 75%,#0b1026 100%)', far: '#3730a3', near: '#070b1d', shape: 'mountains' },
+        'city-night': { sky: 'linear-gradient(180deg,#6366f1 0%,#a855f7 45%,#1e1b4b 100%)', far: '#4c1d95', near: '#111827', shape: 'city' }
+    };
+    var SHAPES = {
+        mountains: ['M0,185 L180,105 L360,168 L560,88 L760,158 L960,98 L1200,168 L1200,300 L0,300 Z', 'M0,238 L220,168 L420,230 L640,148 L860,220 L1040,178 L1200,228 L1200,300 L0,300 Z'],
+        waves: ['M0,190 Q200,150 400,185 T800,180 T1200,190 L1200,300 L0,300 Z', 'M0,245 Q250,210 500,242 T1200,238 L1200,300 L0,300 Z'],
+        hills: ['M0,200 Q300,130 600,185 T1200,175 L1200,300 L0,300 Z', 'M0,250 Q350,195 700,240 T1200,235 L1200,300 L0,300 Z'],
+        dunes: ['M0,210 Q300,150 650,205 T1200,195 L1200,300 L0,300 Z', 'M0,260 Q400,205 800,255 T1200,250 L1200,300 L0,300 Z'],
+        city: ['M0,300 L0,210 L90,210 L90,165 L170,165 L170,225 L260,225 L260,140 L340,140 L340,215 L430,215 L430,180 L520,180 L520,300 Z', 'M560,300 L560,200 L650,200 L650,150 L740,150 L740,220 L830,220 L830,170 L920,170 L920,230 L1010,230 L1010,185 L1200,185 L1200,300 Z']
+    };
+    var CATEGORY_EMOJI = { food: '🍽️', drinks: '☕', ride: '🚲', fuel: '⛽', travel: '✈️', stay: '🛏️', shopping: '🛍️', fun: '🎟️', bills: '🧾', other: '🏷️' };
+
+    var heroEl = document.getElementById('hero');
+    var groupNameEl = document.getElementById('groupName');
+    var heroSubEl = document.getElementById('heroSub');
+    var heroTileEl = document.getElementById('heroTile');
+    var heroAvatarsEl = document.getElementById('heroAvatars');
+    var statusTextEl = document.getElementById('statusText');
+    var countTextEl = document.getElementById('countText');
+    var inviteTitleEl = document.getElementById('inviteTitle');
+    var inviteHintEl = document.getElementById('inviteHint');
+    var joinBtn = document.getElementById('joinBtn');
+    var messageEl = document.getElementById('message');
+    var group = null;
+    var roomId = '';
+    var apiBase = '';
+
+    function roomApi(pathName, opts) {
+        var o = opts || {};
+        return fetch(apiBase.replace(/\/+$/, '') + '/api/personal' + pathName, {
+            method: o.method || 'GET',
+            headers: { 'Content-Type': 'application/json' },
+            body: o.body == null ? undefined : JSON.stringify(o.body)
+        }).then(function (res) {
+            return res.json().catch(function () { return null; }).then(function (data) {
+                if (!res.ok) throw new Error((data && data.error) || ('Request failed (' + res.status + ')'));
+                return data;
+            });
+        });
+    }
+    function saveJoinedGroupLocally() {
+        /* Match the app's account scope: organization session first, then
+           an individual/guest session, then the legacy unscoped key. */
+        var scope = '';
+        try {
+            var org = JSON.parse(localStorage.getItem('daily_org_session') || 'null');
+            var guest = JSON.parse(localStorage.getItem('daily_guest_session') || 'null');
+            if (org && org.user && org.user.id) scope = 'user:' + org.user.id;
+            else if (guest && guest.id) scope = 'guest:' + guest.id;
+        } catch (e) { }
+        var storageKey = 'daily_personal_split_v1' + (scope ? ':' + scope : '');
+        var raw = localStorage.getItem(storageKey);
+        var doc = raw ? JSON.parse(raw) : {};
+        var groups = Array.isArray(doc.groups) ? doc.groups : [];
+        var idx = groups.findIndex(function (g) { return (g.roomId && g.roomId === group.roomId) || g.id === group.id; });
+        if (idx === -1) groups.unshift(group);
+        else groups[idx] = group;
+        localStorage.setItem(storageKey, JSON.stringify({ groups: groups }));
+        localStorage.setItem('daily_personal_open_split', '1');
+    }
+
+    function showMessage(kind, text) {
+        messageEl.className = 'message show ' + kind;
+        messageEl.textContent = text;
+    }
+    function money(cents) {
+        var whole = ((cents || 0) % 100) === 0;
+        try {
+            return '₹' + new Intl.NumberFormat('en-IN', { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2 }).format((cents || 0) / 100);
+        } catch (e) { return '₹' + ((cents || 0) / 100); }
+    }
+    function initialsOf(name) {
+        var parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
+        return ((parts[0] || '?').charAt(0) + (parts[1] ? parts[1].charAt(0) : '')).toUpperCase();
+    }
+    function groupEmoji(name) {
+        var t = String(name || '').toLowerCase();
+        if (/goa|beach|sea|island/.test(t)) return '🏖️';
+        if (/home|house|flat|ghar/.test(t)) return '🏠';
+        if (/party|birthday|celebr/.test(t)) return '🎉';
+        if (/wedding|marriage|shaadi/.test(t)) return '💍';
+        if (/office|work/.test(t)) return '💼';
+        if (/snow|winter|manali|himalay/.test(t)) return '❄️';
+        if (/desert|rajasthan/.test(t)) return '🏜️';
+        if (/city|mumbai|delhi/.test(t)) return '🌆';
+        return '⛰️';
+    }
+    function decodeGroup(code) {
+        var clean = String(code || '').trim().replace(/-/g, '+').replace(/_/g, '/');
+        while (clean.length % 4) clean += '=';
+        var bin = atob(clean);
+        var bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        var text = (typeof TextDecoder !== 'undefined') ? new TextDecoder().decode(bytes) : decodeURIComponent(escape(bin));
+        var parsed = JSON.parse(text);
+        return parsed && parsed.group && typeof parsed.group === 'object' ? parsed.group : parsed;
+    }
+    function sharesOf(expense) {
+        var people = expense.splitBetween || [];
+        var out = {};
+        if (!people.length) return out;
+        var base = Math.floor((expense.amountCents || 0) / people.length);
+        var rem = (expense.amountCents || 0) - base * people.length;
+        people.forEach(function (id, i) { out[id] = base + (i < rem ? 1 : 0); });
+        return out;
+    }
+    function settlementsOf(g) {
+        var balances = {};
+        (g.members || []).forEach(function (m) { balances[m.id] = 0; });
+        (g.expenses || []).forEach(function (e) {
+            if (!(e.paidBy in balances)) return;
+            balances[e.paidBy] += e.amountCents || 0;
+            var sh = sharesOf(e);
+            Object.keys(sh).forEach(function (id) { if (id in balances) balances[id] -= sh[id]; });
+        });
+        (g.settlements || []).forEach(function (s) {
+            if (s.fromId in balances) balances[s.fromId] += s.amountCents;
+            if (s.toId in balances) balances[s.toId] -= s.amountCents;
+        });
+        var creditors = [], debtors = [], out = [];
+        Object.keys(balances).forEach(function (id) {
+            if (balances[id] > 0) creditors.push({ id: id, amount: balances[id] });
+            else if (balances[id] < 0) debtors.push({ id: id, amount: -balances[id] });
+        });
+        creditors.sort(function (a, b) { return b.amount - a.amount; });
+        debtors.sort(function (a, b) { return b.amount - a.amount; });
+        var ci = 0, di = 0;
+        while (ci < creditors.length && di < debtors.length) {
+            var amt = Math.min(creditors[ci].amount, debtors[di].amount);
+            if (amt > 0) out.push({ fromId: debtors[di].id, toId: creditors[ci].id, amountCents: amt });
+            creditors[ci].amount -= amt; debtors[di].amount -= amt;
+            if (!creditors[ci].amount) ci++;
+            if (!debtors[di].amount) di++;
+        }
+        return out;
+    }
+    function avatarSpan(member, size) {
+        var span = document.createElement('span');
+        span.className = 'avatar';
+        span.style.background = member.color || '#4f8ef7';
+        if (size) { span.style.width = size + 'px'; span.style.height = size + 'px'; }
+        span.title = member.name || '';
+        span.textContent = initialsOf(member.name);
+        return span;
+    }
+    function rowEl(emoji, title, sub, value, green) {
+        var row = document.createElement('div');
+        row.className = 'row';
+        var tile = document.createElement('span');
+        tile.className = 'tile';
+        tile.textContent = emoji;
+        var main = document.createElement('div');
+        main.className = 'main';
+        var t = document.createElement('div');
+        t.className = 'title';
+        t.textContent = title;
+        var s = document.createElement('div');
+        s.className = 'sub';
+        s.textContent = sub;
+        main.appendChild(t);
+        main.appendChild(s);
+        var amt = document.createElement('span');
+        amt.className = 'amount' + (green ? ' green' : '');
+        amt.textContent = value;
+        row.appendChild(tile);
+        row.appendChild(main);
+        row.appendChild(amt);
+        return row;
+    }
+    function render(g, host) {
+        var theme = THEMES[g.backgroundKey] || THEMES['dusk-mountains'];
+        var shape = SHAPES[theme.shape] || SHAPES.mountains;
+        heroEl.style.backgroundImage = 'radial-gradient(ellipse at 78% -10%, rgba(255,255,255,0.38), rgba(255,255,255,0) 55%), ' + theme.sky;
+        document.getElementById('ridgeFar').setAttribute('d', shape[0]);
+        document.getElementById('ridgeFar').setAttribute('fill', theme.far);
+        document.getElementById('ridgeNear').setAttribute('d', shape[1]);
+        document.getElementById('ridgeNear').setAttribute('fill', theme.near);
+
+        var members = Array.isArray(g.members) ? g.members : [];
+        var expenses = Array.isArray(g.expenses) ? g.expenses : [];
+        var byId = {};
+        members.forEach(function (m) { byId[m.id] = m; });
+        var total = expenses.reduce(function (sum, e) { return sum + (e.amountCents || 0); }, 0);
+
+        document.title = g.name + ' — Join on Daily';
+        groupNameEl.textContent = g.name;
+        heroSubEl.textContent = 'Total spent ' + money(total) + ' · ' + members.length + ' people' + (expenses.length ? ' · ' + expenses.length + ' expenses' : '');
+        heroTileEl.textContent = groupEmoji(g.name);
+        heroAvatarsEl.textContent = '';
+        members.slice(0, 5).forEach(function (m) { heroAvatarsEl.appendChild(avatarSpan(m)); });
+        if (members.length > 5) {
+            var more = document.createElement('span');
+            more.className = 'avatar more';
+            more.textContent = '+' + (members.length - 5);
+            heroAvatarsEl.appendChild(more);
+        }
+
+        statusTextEl.textContent = 'Group invite';
+        countTextEl.textContent = members.length + (members.length === 1 ? ' person' : ' people');
+        inviteTitleEl.textContent = host
+            ? host + ' wants you to join “' + g.name + '”'
+            : 'Join “' + g.name + '”';
+
+        if (members.length) {
+            document.getElementById('membersSection').style.display = '';
+            var chips = document.getElementById('memberChips');
+            chips.textContent = '';
+            members.forEach(function (m) {
+                var chip = document.createElement('span');
+                chip.className = 'member-chip';
+                chip.appendChild(avatarSpan(m, 22));
+                var name = document.createElement('span');
+                name.textContent = m.name;
+                chip.appendChild(name);
+                chips.appendChild(chip);
+            });
+        }
+        var transfers = settlementsOf(g);
+        if (transfers.length) {
+            document.getElementById('settleSection').style.display = '';
+            var srows = document.getElementById('settleRows');
+            srows.textContent = '';
+            transfers.forEach(function (t) {
+                var from = byId[t.fromId], to = byId[t.toId];
+                srows.appendChild(rowEl('↔️',
+                    (from ? from.name : '?') + ' → ' + (to ? to.name : '?'),
+                    'simplified — fewest payments',
+                    money(t.amountCents),
+                    true
+                ));
+            });
+        }
+        joinBtn.disabled = false;
+        joinBtn.textContent = 'Join group';
+    }
+    function fail(h1, hint) {
+        groupNameEl.textContent = h1;
+        heroSubEl.textContent = '';
+        statusTextEl.textContent = 'Unavailable';
+        inviteTitleEl.textContent = 'This invite link is incomplete';
+        inviteHintEl.textContent = hint;
+        document.getElementById('nameBlock').style.display = 'none';
+        joinBtn.style.display = 'none';
+    }
+    var MEMBER_COLORS = ['#4f8ef7', '#3ecf8e', '#f7c35a', '#a78bfa', '#f76f6f', '#fb923c', '#34d399', '#e879f9', '#60a5fa', '#fbbf24'];
+    function applyJoinerName(g) {
+        var input = document.getElementById('joinName');
+        var name = input ? String(input.value || '').trim() : '';
+        if (!name) return g;
+        var existing = (g.members || []).find(function (m) { return m.name.toLowerCase() === name.toLowerCase(); });
+        if (existing) return g;
+        var copy = Object.assign({}, g, { members: (g.members || []).concat([{
+            id: 'm-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+            name: name,
+            color: MEMBER_COLORS[(g.members || []).length % MEMBER_COLORS.length]
+        }]) });
+        return copy;
+    }
+    function joinGroup() {
+        if (!group) return;
+        joinBtn.disabled = true;
+        joinBtn.textContent = 'Joining…';
+        group = applyJoinerName(group);
+        /* Room groups live on the server, so a join must update the shared
+           copy or the creator never sees the new member. Snapshot-only
+           links keep working exactly as before. */
+        var update = Promise.resolve();
+        if (group.roomId && apiBase) {
+            update = roomApi('/split-groups/' + encodeURIComponent(group.roomId), { method: 'PUT', body: { group: group } });
+        }
+        update.then(function () {
+            try {
+                saveJoinedGroupLocally();
+            } catch (e) {
+                showMessage('err', 'Could not save this group on this device (storage may be full or blocked). Try again in a moment.');
+                joinBtn.disabled = false;
+                joinBtn.textContent = 'Join group';
+                return;
+            }
+            showMessage('ok', 'You’re in! 🎉 Opening Daily — the group is updated for everyone.');
+            joinBtn.textContent = 'Joined ✓ — opening Daily…';
+            setTimeout(function () { location.href = '../../index.html'; }, 900);
+        }).catch(function (err) {
+            showMessage('err', (err && err.message ? err.message : 'Could not update the shared group.') + ' Check your connection and try again.');
+            joinBtn.disabled = false;
+            joinBtn.textContent = 'Join group';
+        });
+    }
+    joinBtn.addEventListener('click', joinGroup);
+
+    try {
+        var hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+        var queryParams = new URLSearchParams(location.search);
+        var code = hashParams.get('g') || queryParams.get('g') || '';
+        var host = hashParams.get('host') || queryParams.get('host') || '';
+        roomId = hashParams.get('room') || queryParams.get('room') || '';
+        apiBase = hashParams.get('api') || queryParams.get('api') || '';
+        var acceptGroup = function (g) {
+            if (!g || !g.name || !Array.isArray(g.members) || !g.members.length) throw new Error('bad group');
+            group = g;
+            if (roomId) group.roomId = roomId;
+            document.getElementById('footerNote').textContent = roomId
+                ? 'This group is shared by ID ' + roomId + ' through your Daily relay.'
+                : 'This invite link carries the whole group inside it.';
+            render(group, host);
+        };
+        if (roomId && apiBase) {
+            joinBtn.disabled = true;
+            joinBtn.textContent = 'Loading group…';
+            roomApi('/split-groups/' + encodeURIComponent(roomId)).then(function (res) {
+                acceptGroup(Object.assign({}, res.group, { roomId: res.id || roomId }));
+            }).catch(function () {
+                if (code) acceptGroup(decodeGroup(code));
+                else fail('Could not load this group', 'The group ID may be wrong or the server unreachable. Ask the sender for a fresh invite link.');
+            });
+        } else if (!code) {
+            fail('No invite code', 'This link is missing its group. Ask the sender for a fresh invite link.');
+        } else {
+            acceptGroup(decodeGroup(code));
+        }
+    } catch (e) {
+        group = null;
+        fail('This invite link is incomplete', 'The group in this link could not be read. Ask the sender for a fresh invite link.');
+    }
+})();
+</script>
+</body>
+</html>
