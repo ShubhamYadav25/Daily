@@ -1541,12 +1541,73 @@ test('calendar CSV merge adds new events and skips duplicates', () => {
     assert.equal(merged.added[0].repeat, 'none');
 });
 
+test('Google Calendar events map to Daily events and merge without duplicates', () => {
+    const h = calCsvHarness();
+    let n = 0;
+    const makeId = () => 'id' + (++n);
+    const timed = h.mapGoogleCalendarEvent({
+        id: 'ev1', status: 'confirmed', summary: 'Design review', location: 'Room 4',
+        description: 'Bring mockups', htmlLink: 'https://calendar.google.com/x',
+        start: { dateTime: '2026-12-20T10:30:00+05:30' }, end: { dateTime: '2026-12-20T11:30:00+05:30' },
+        attendees: [{ email: 'a@x.com' }, { email: 'b@x.com' }]
+    }, 'primary@google.com', makeId);
+    assert.equal(timed.title, 'Design review');
+    assert.equal(timed.date, '2026-12-20');
+    assert.equal(timed.time, '10:30');
+    assert.equal(timed.endTime, '11:30');
+    assert.equal(timed.category, 'Meeting');
+    assert.equal(timed.source, 'Google Calendar');
+    assert.equal(timed.externalId, 'google:primary@google.com:ev1');
+    assert.ok(timed.notes.includes('Location: Room 4'));
+
+    const allDay = h.mapGoogleCalendarEvent({
+        id: 'ev2', status: 'confirmed', summary: 'Holiday',
+        start: { date: '2026-12-25' }, end: { date: '2026-12-26' }
+    }, 'primary@google.com', makeId);
+    assert.equal(allDay.date, '2026-12-25');
+    assert.equal(allDay.time, '');
+    assert.equal(allDay.allDay, true);
+    assert.equal(h.mapGoogleCalendarEvent({ id: 'ev3', status: 'cancelled', start: { date: '2026-12-25' } }, 'c', makeId), null);
+
+    const first = h.mergeExternalCalendarEvents([], [timed, allDay]);
+    assert.equal(first.added, 2);
+    assert.equal(first.updated, 0);
+    timed.title = 'Design review v2';
+    const second = h.mergeExternalCalendarEvents(first.events, [timed]);
+    assert.equal(second.added, 0);
+    assert.equal(second.updated, 1);
+    assert.equal(second.events.length, 2);
+    assert.equal(second.events[0].title, 'Design review v2');
+    assert.equal(second.events[0].id, first.events[0].id);
+});
+
+test('Slack scheduled messages map to Daily events', () => {
+    const h = calCsvHarness();
+    let n = 0;
+    const mapped = h.mapSlackScheduledMessage({
+        scheduled_message_id: 'Q123', channel_id: 'C1', post_at: 1797225000,
+        text: 'Ship the release\nSecond line of the message'
+    }, () => 'id' + (++n));
+    assert.equal(mapped.title, 'Ship the release');
+    assert.equal(mapped.source, 'Slack');
+    assert.equal(mapped.externalId, 'slack:Q123');
+    assert.equal(mapped.color, '#b07cc6');
+    assert.ok(mapped.date >= '2026-01-01');
+    assert.equal(h.mapSlackScheduledMessage({ text: 'no time' }, () => 'x'), null);
+});
+
 test('calendar exposes a collapsed CSV import that keeps the saved CSV', () => {
     assert.ok(source.includes('daily_calendar_csv_v1'));
     assert.ok(source.includes('daily_calendar_csv_expanded'));
     assert.ok(source.includes('parseCalendarCsv'));
     assert.ok(source.includes('aria-label="Import events"'));
     assert.ok(!source.includes('>Mini calendar<'), 'mini calendar removed from the events screen sidebar');
+    assert.ok(source.includes('Connect & sync Google Calendar'));
+    assert.ok(source.includes('https://www.googleapis.com/auth/calendar.readonly'));
+    assert.ok(source.includes('chat.scheduledMessages.list'));
+    assert.ok(source.includes('aria-label="Connected calendars"'));
+    assert.ok(source.includes("code === 'invalid_client'"));
+    assert.ok(source.includes('apps\\.googleusercontent\\.com'));
 });
 
 function mdHarness(withHighlighter = true) {

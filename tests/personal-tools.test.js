@@ -29,6 +29,13 @@ test('backend serves personal-tools.js and the app mount cannot crash without it
     assert.ok(index.includes('window.DailyPersonalTools && window.DailyPersonalTools.Splitwise'), 'Splitwise mount must be guarded');
 });
 
+test('Splitwise adapts to mobile widths', () => {
+    assert.ok(source.includes("window.matchMedia('(max-width: 640px)')"), 'Splitwise must detect narrow viewports');
+    assert.ok(source.includes("className: 'splitwise-body'"), 'Splitwise body carries the mobile CSS hook');
+    const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    assert.ok(index.includes('.splitwise-body .finput'), 'mobile inputs use 16px to stop iOS zoom');
+});
+
 function counter(prefix) {
     let n = 0;
     return () => prefix + (++n);

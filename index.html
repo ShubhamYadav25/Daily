@@ -4440,6 +4440,15 @@
             color: #5a5d66
         }
 
+        /* Splitwise on phones: 16px inputs stop iOS auto-zoom on focus, and
+           buttons inside the panel get comfortable touch targets. */
+        @media (max-width: 640px) {
+            .splitwise-body .finput,
+            .splitwise-body .fselect { font-size: 16px !important; }
+
+            .splitwise-body .btn { min-height: 38px; }
+        }
+
         .offline-pill {
             display: flex;
             align-items: center;
@@ -19566,6 +19575,20 @@
                this device so it never needs re-uploading — just edit and re-add. */
             const [calCsvOpen, setCalCsvOpen] = useState(() => { try { return localStorage.getItem('daily_calendar_csv_expanded') === '1'; } catch { return false; } });
             const [calCsvText, setCalCsvText] = useState(() => { try { return localStorage.getItem('daily_calendar_csv_v1') || ''; } catch { return ''; } });
+            /* Connected calendars (Google Calendar sync + Slack). Settings and
+               tokens live only on this device; Google uses a read-only OAuth
+               token obtained in the browser, so no client secret is involved. */
+            const [calSyncOpen, setCalSyncOpen] = useState(() => { try { return localStorage.getItem('daily_cal_sync_expanded') === '1'; } catch { return false; } });
+            const [gcalClientId, setGcalClientId] = useState(() => { try { return localStorage.getItem('daily_gcal_client_id') || ''; } catch { return ''; } });
+            const [gcalBusy, setGcalBusy] = useState(false);
+            const [gcalLastSync, setGcalLastSync] = useState(() => { try { return JSON.parse(localStorage.getItem('daily_gcal_last_sync') || 'null'); } catch { return null; } });
+            const [slackToken, setSlackToken] = useState(() => { try { return localStorage.getItem('daily_slack_token') || ''; } catch { return ''; } });
+            const [slackWebhook, setSlackWebhook] = useState(() => { try { return localStorage.getItem('daily_slack_webhook') || ''; } catch { return ''; } });
+            const [slackBusy, setSlackBusy] = useState(false);
+            useEffect(() => { try { localStorage.setItem('daily_cal_sync_expanded', calSyncOpen ? '1' : '0'); } catch { } }, [calSyncOpen]);
+            function saveCalSetting(key, value) {
+                try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch { }
+            }
             useEffect(() => { try { localStorage.setItem('daily_calendar_csv_expanded', calCsvOpen ? '1' : '0'); } catch { } }, [calCsvOpen]);
             useEffect(() => {
                 if (!holidaysOpen) return;
@@ -20616,6 +20639,191 @@
                     </div>
                 );
             }
+            function loadGoogleGis() {
+                return new Promise((resolve, reject) => {
+                    if (window.google && window.google.accounts && window.google.accounts.oauth2) { resolve(); return; }
+                    const existing = document.querySelector('script[data-daily-gis]');
+                    if (existing) { existing.addEventListener('load', resolve, { once: true }); existing.addEventListener('error', reject, { once: true }); return; }
+                    const s = document.createElement('script');
+                    s.src = 'https://accounts.google.com/gsi/client';
+                    s.async = true;
+                    s.dataset.dailyGis = '1';
+                    s.onload = resolve;
+                    s.onerror = () => reject(new Error('Could not load Google sign-in.'));
+                    document.head.appendChild(s);
+                    setTimeout(() => reject(new Error('Google sign-in timed out. Check your connection.')), 15000);
+                });
+            }
+            async function googleApiFetch(url, token) {
+                const res = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+                if (!res.ok) throw new Error('Google Calendar request failed (' + res.status + ').');
+                return res.json();
+            }
+            function googleAuthErrorMessage(resp) {
+                const code = (resp && (resp.error || resp.type)) || '';
+                const desc = (resp && (resp.error_description || resp.message || resp.details)) || '';
+                if (code === 'invalid_client') return 'Google rejected the Client ID (invalid_client). Create a Web application OAuth client in Google Cloud Console, enable the Google Calendar API, add this site under Authorized JavaScript origins, then paste the full Client ID again.' + (desc ? ' ' + desc : '');
+                if (code === 'origin_mismatch') return 'This site origin (' + location.origin + ') is not authorized for that Client ID. Add it under Authorized JavaScript origins in Google Cloud Console.' + (desc ? ' ' + desc : '');
+                if (code === 'access_denied') return 'Google sign-in was denied. If the app is still in Testing mode, add your Google account as a Test user on the OAuth consent screen.';
+                return 'Google sign-in failed' + (code ? ' (' + code + ')' : '') + (desc ? ' — ' + desc : '') + '.';
+            }
+            function syncGoogleCalendar() {
+                const clientId = gcalClientId.trim();
+                if (!clientId) { if (addToast) addToast('Paste your Google Client ID first.', 'error'); return; }
+                if (!/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/i.test(clientId)) {
+                    if (addToast) addToast('That does not look like a Google Client ID — it should end with .apps.googleusercontent.com. Copy the full Client ID from APIs & Services → Credentials.', 'error');
+                    return;
+                }
+                if (gcalBusy) return;
+                saveCalSetting('daily_gcal_client_id', clientId);
+                setGcalBusy(true);
+                (async () => {
+                    try {
+                        await loadGoogleGis();
+                        const tokenClient = window.google.accounts.oauth2.initTokenClient({
+                            client_id: clientId,
+                            scope: 'https://www.googleapis.com/auth/calendar.readonly',
+                            error_callback: err => {
+                                setGcalBusy(false);
+                                if (addToast) addToast(googleAuthErrorMessage(err), 'error');
+                            },
+                            callback: async resp => {
+                                try {
+                                    if (!resp || resp.error || !resp.access_token) throw new Error(googleAuthErrorMessage(resp));
+                                    const token = resp.access_token;
+                                    const calList = await googleApiFetch('https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=50', token);
+                                    const calendars = (calList && calList.items) || [];
+                                    const now = new Date();
+                                    const timeMin = new Date(now.getTime() - 30 * 864e5).toISOString();
+                                    const timeMax = new Date(now.getTime() + 90 * 864e5).toISOString();
+                                    const imported = [];
+                                    for (const cal of calendars) {
+                                        const q = new URLSearchParams({ timeMin: timeMin, timeMax: timeMax, singleEvents: 'true', orderBy: 'startTime', maxResults: '250' });
+                                        const data = await googleApiFetch('https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(cal.id) + '/events?' + q.toString(), token);
+                                        ((data && data.items) || []).forEach(ev => {
+                                            const mapped = mapGoogleCalendarEvent(ev, cal.id, uid);
+                                            if (mapped) imported.push(mapped);
+                                        });
+                                    }
+                                    const merged = mergeExternalCalendarEvents(loadEvents(), imported);
+                                    saveEvents(merged.events);
+                                    setEvents(loadEvents());
+                                    const info = { at: Date.now(), count: imported.length };
+                                    saveCalSetting('daily_gcal_last_sync', JSON.stringify(info));
+                                    setGcalLastSync(info);
+                                    if (addToast) addToast('Google Calendar: synced ' + imported.length + ' events from ' + calendars.length + ' calendars (' + merged.added + ' new, ' + merged.updated + ' updated).', 'success');
+                                } catch (err) {
+                                    if (addToast) addToast(err.message || 'Google Calendar sync failed.', 'error');
+                                } finally {
+                                    setGcalBusy(false);
+                                }
+                            }
+                        });
+                        tokenClient.requestAccessToken({ prompt: '' });
+                    } catch (err) {
+                        setGcalBusy(false);
+                        if (addToast) addToast(err.message || 'Google Calendar sync failed.', 'error');
+                    }
+                })();
+            }
+            function disconnectGoogleCalendar() {
+                setGcalClientId('');
+                saveCalSetting('daily_gcal_client_id', '');
+                saveCalSetting('daily_gcal_last_sync', '');
+                setGcalLastSync(null);
+                if (addToast) addToast('Google Calendar settings cleared on this device.', 'info');
+            }
+            async function importSlackScheduled() {
+                const token = slackToken.trim();
+                if (!token) { if (addToast) addToast('Paste your Slack bot token first.', 'error'); return; }
+                saveCalSetting('daily_slack_token', token);
+                setSlackBusy(true);
+                try {
+                    const res = await fetch('https://slack.com/api/chat.scheduledMessages.list?limit=100', { headers: { Authorization: 'Bearer ' + token } });
+                    const data = await res.json().catch(() => null);
+                    if (!res.ok || !data || data.ok !== true) throw new Error('Slack request failed' + (data && data.error ? ' (' + data.error + ')' : '') + '. Check the bot token scopes (chat:write).');
+                    const imported = ((data.scheduled_messages) || []).map(m => mapSlackScheduledMessage(m, uid)).filter(Boolean);
+                    const merged = mergeExternalCalendarEvents(loadEvents(), imported);
+                    saveEvents(merged.events);
+                    setEvents(loadEvents());
+                    if (addToast) addToast('Slack: imported ' + imported.length + ' scheduled messages (' + merged.added + ' new, ' + merged.updated + ' updated).', 'success');
+                } catch (err) {
+                    if (addToast) addToast(err.message || 'Slack import failed — your browser may be blocked by CORS; use the webhook digest instead.', 'error');
+                } finally {
+                    setSlackBusy(false);
+                }
+            }
+            async function sendSlackDigest() {
+                const webhook = slackWebhook.trim();
+                if (!/^https:\/\/hooks\.slack\.com\//.test(webhook)) { if (addToast) addToast('Paste a Slack incoming webhook URL (https://hooks.slack.com/…) first.', 'error'); return; }
+                saveCalSetting('daily_slack_webhook', webhook);
+                setSlackBusy(true);
+                try {
+                    const today = todayStr();
+                    const upcoming = loadEvents()
+                        .filter(e => e.date >= today)
+                        .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
+                        .slice(0, 12);
+                    const lines = upcoming.length
+                        ? upcoming.map(e => '• ' + e.date + (e.time ? ' ' + e.time : '') + ' — ' + e.title)
+                        : ['No upcoming events in Daily right now.'];
+                    const res = await fetch(webhook, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: '*Daily — upcoming events*\n' + lines.join('\n') }) });
+                    if (!res.ok) throw new Error('Slack webhook failed (' + res.status + ').');
+                    if (addToast) addToast('Posted ' + upcoming.length + ' upcoming events to Slack.', 'success');
+                } catch (err) {
+                    if (addToast) addToast(err.message || 'Could not post to Slack.', 'error');
+                } finally {
+                    setSlackBusy(false);
+                }
+            }
+            function renderCalIntegrations() {
+                return (
+                    <div>
+                        <button type="button" className="cal2-holiday-head" aria-expanded={calSyncOpen} aria-label="Connected calendars" onClick={() => setCalSyncOpen(v => !v)}>
+                            <span className="cal2-holiday-head-title"><Icon name="CalendarDays" size={13} /> Connected calendars</span>
+                            {!calSyncOpen && <span className="cal2-holiday-next">{gcalLastSync ? 'Google synced · ' + gcalLastSync.count + ' events' : 'Google Calendar · Slack'}</span>}
+                            <Icon name={calSyncOpen ? 'ChevronDown' : 'ChevronRight'} size={14} />
+                        </button>
+                        {calSyncOpen && (
+                            <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 14 }}>
+                                <div>
+                                    <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>Google Calendar</div>
+                                    <div className="cal2-side-note" style={{ marginTop: 0, marginBottom: 8 }}>
+                                        Syncs all your Google calendars (read-only) into this calendar. Create a free OAuth Client ID in Google Cloud Console (Web application; add this site's origin as an authorized origin) and paste it here — it is stored only on this device.
+                                    </div>
+                                    <input className="finput" value={gcalClientId} onChange={e => setGcalClientId(e.target.value)} placeholder="Google Client ID (…apps.googleusercontent.com)" aria-label="Google Client ID" style={{ width: '100%', fontSize: 12, marginBottom: 8 }} />
+                                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                        <button type="button" className="btn primary" style={{ fontSize: 12, padding: '5px 12px' }} disabled={gcalBusy || !gcalClientId.trim()} onClick={syncGoogleCalendar}>
+                                            <Icon name="RefreshCw" size={12} /> {gcalBusy ? 'Syncing…' : 'Connect & sync Google Calendar'}
+                                        </button>
+                                        {gcalClientId && (
+                                            <button type="button" className="btn" style={{ fontSize: 12, padding: '5px 12px' }} disabled={gcalBusy} onClick={disconnectGoogleCalendar}>Disconnect</button>
+                                        )}
+                                    </div>
+                                    {gcalLastSync && <div className="cal2-side-note" style={{ marginTop: 6 }}>Last synced {new Date(gcalLastSync.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · {gcalLastSync.count} events imported.</div>}
+                                </div>
+                                <div>
+                                    <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>Slack (team)</div>
+                                    <div className="cal2-side-note" style={{ marginTop: 0, marginBottom: 8 }}>
+                                        Slack has no calendar feed, so Daily imports Slack <b>scheduled messages</b> as events (bot token with chat:write), and can post your upcoming Daily events to a channel via incoming webhook.
+                                    </div>
+                                    <input className="finput" type="password" value={slackToken} onChange={e => { setSlackToken(e.target.value); saveCalSetting('daily_slack_token', e.target.value.trim()); }} placeholder="Slack bot token xoxb-… (optional)" aria-label="Slack bot token" style={{ width: '100%', fontSize: 12, marginBottom: 8 }} />
+                                    <input className="finput" value={slackWebhook} onChange={e => { setSlackWebhook(e.target.value); saveCalSetting('daily_slack_webhook', e.target.value.trim()); }} placeholder="Slack incoming webhook URL (optional)" aria-label="Slack webhook URL" style={{ width: '100%', fontSize: 12, marginBottom: 8 }} />
+                                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                        <button type="button" className="btn primary" style={{ fontSize: 12, padding: '5px 12px' }} disabled={slackBusy || !slackToken.trim()} onClick={importSlackScheduled}>
+                                            <Icon name="RefreshCw" size={12} /> Import Slack scheduled
+                                        </button>
+                                        <button type="button" className="btn" style={{ fontSize: 12, padding: '5px 12px' }} disabled={slackBusy || !slackWebhook.trim()} onClick={sendSlackDigest}>
+                                            <Icon name="Send" size={12} /> Send upcoming to Slack
+                                        </button>
+                                    </div>
+                                    <div className="cal2-side-note" style={{ marginTop: 6 }}>Token and webhook are stored only on this device.</div>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                );
+            }
             function renderCal2() {
                 let periodTitle = calMonthNames[calMonth] + ' ' + calYear;
                 if (calView === 'week') {
@@ -20760,6 +20968,7 @@
                                 )}
                             </div>
                             {renderCalCsvImport()}
+                            {renderCalIntegrations()}
                         </aside>
                         <section className="cal2-main">
                             <div className="cal2-toolbar">
@@ -21592,6 +21801,81 @@
             });
             return { events: [...(existing || []), ...added], added: added, duplicates: duplicates };
         }
+        function calIntegrationDateTime(dt) {
+            const pad = n => String(n).padStart(2, '0');
+            return {
+                date: dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate()),
+                time: pad(dt.getHours()) + ':' + pad(dt.getMinutes())
+            };
+        }
+        function mapGoogleCalendarEvent(ev, calendarId, makeId) {
+            if (!ev || !ev.id || ev.status === 'cancelled' || !ev.start) return null;
+            const allDay = !ev.start.dateTime;
+            const startRaw = allDay ? ev.start.date : ev.start.dateTime;
+            const endRaw = ev.end ? (allDay ? ev.end.date : ev.end.dateTime) : startRaw;
+            const start = new Date(allDay ? String(startRaw) + 'T00:00:00' : startRaw);
+            const end = new Date(allDay ? String(endRaw) + 'T00:00:00' : endRaw);
+            if (isNaN(start.getTime())) return null;
+            const s = calIntegrationDateTime(start);
+            const e = isNaN(end.getTime()) ? s : calIntegrationDateTime(end);
+            const notes = [ev.location ? 'Location: ' + ev.location : '', ev.description || '', ev.htmlLink ? 'Google Calendar: ' + ev.htmlLink : ''].filter(Boolean).join('\n\n').slice(0, 2000);
+            return {
+                id: makeId(),
+                title: String(ev.summary || '(No title)').trim().slice(0, 200),
+                date: s.date,
+                time: allDay ? '' : s.time,
+                endTime: allDay ? '' : e.time,
+                allDay: allDay,
+                notes: notes,
+                repeat: 'none',
+                notifyBefore: 0,
+                category: (ev.attendees && ev.attendees.length > 1) ? 'Meeting' : 'Work',
+                source: 'Google Calendar',
+                externalId: 'google:' + calendarId + ':' + ev.id
+            };
+        }
+        function mapSlackScheduledMessage(msg, makeId) {
+            if (!msg) return null;
+            const postAt = Number(msg.post_at || msg.scheduled_time || 0);
+            if (!postAt) return null;
+            const dt = new Date(postAt * 1000);
+            if (isNaN(dt.getTime())) return null;
+            const text = String(msg.text || '').trim();
+            const title = (text.split('\n').find(l => l.trim()) || 'Slack scheduled message').trim().slice(0, 90);
+            const s = calIntegrationDateTime(dt);
+            return {
+                id: makeId(),
+                title: title,
+                date: s.date,
+                time: s.time,
+                endTime: '',
+                notes: text.slice(0, 2000),
+                repeat: 'none',
+                notifyBefore: 0,
+                category: 'General',
+                color: '#b07cc6',
+                source: 'Slack',
+                externalId: 'slack:' + (msg.scheduled_message_id || msg.id || (postAt + ':' + text.slice(0, 40)))
+            };
+        }
+        function mergeExternalCalendarEvents(existing, imported) {
+            const out = (existing || []).map(e => ({ ...e }));
+            const indexByKey = new Map(out.filter(e => e.externalId).map(e => [e.externalId, out.indexOf(e)]));
+            let added = 0, updated = 0;
+            (imported || []).forEach(imp => {
+                if (!imp || !imp.externalId) return;
+                if (indexByKey.has(imp.externalId)) {
+                    const idx = indexByKey.get(imp.externalId);
+                    out[idx] = { ...imp, id: out[idx].id };
+                    updated++;
+                } else {
+                    indexByKey.set(imp.externalId, out.length);
+                    out.push(imp);
+                    added++;
+                }
+            });
+            return { events: out, added: added, updated: updated };
+        }
         function loadEvents() {
             try { const d = localStorage.getItem('daily_events'); if (!d) return []; return JSON.parse(d); }
             catch { return []; }
@@ -22139,7 +22423,7 @@
                 id: 'one-on-one', label: '1-on-1', icon: 'Users', hint: 'Projects · People · Personal',
                 columns: [
                     { key: 'projects', label: 'Projects', color: 'var(--blue)', icon: 'FolderGit2', match: /\bprojects?\b/i, placeholder: '- Checkout flow redesign' },
-                    { key: 'people', label: 'People', color: 'var(--purple)', icon: 'Users', match: /\bpeople\b/i, placeholder: '- Priya needs design review' },
+                    { key: 'people', label: 'People', color: 'var(--purple)', icon: 'Users', match: /\bpeople\b/i, placeholder: '- John needs design review' },
                     { key: 'personal', label: 'Personal growth', color: 'var(--green)', icon: 'Leaf', match: /\bpersonal\b/i, placeholder: '- Want more mentoring time' },
                     { key: 'actionItems', label: 'Action items', color: 'var(--amber)', icon: 'SquareKanban', match: /action items?/i, placeholder: '- [ ] Book design review', isAction: true }
                 ]

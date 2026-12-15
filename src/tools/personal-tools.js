@@ -1257,6 +1257,20 @@
         var [roomBusy, setRoomBusy] = useState(false);
         var [guestNameDraft, setGuestNameDraft] = useState(String(props.displayName || ''));
         var [showPayments, setShowPayments] = useState(false);
+        var [isMobile, setIsMobile] = useState(function () {
+            return typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
+        });
+
+        useEffect(function () {
+            if (typeof window === 'undefined' || !window.matchMedia) return;
+            var mq = window.matchMedia('(max-width: 640px)');
+            var onChange = function () { setIsMobile(mq.matches); };
+            onChange();
+            if (mq.addEventListener) mq.addEventListener('change', onChange); else if (mq.addListener) mq.addListener(onChange);
+            return function () {
+                if (mq.removeEventListener) mq.removeEventListener('change', onChange); else if (mq.removeListener) mq.removeListener(onChange);
+            };
+        }, []);
 
         useEffect(function () {
             setShowGroupMenu(false);
@@ -1683,9 +1697,9 @@
             return h('div', { style: Object.assign({}, CARD, { display: 'flex', flexDirection: 'column', gap: 12 }) },
                 h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
                     h('span', { style: { fontSize: 13.5, fontWeight: 700 } }, editingExpenseId ? 'Edit expense' : 'Add expense'),
-                    h('span', { style: { marginLeft: 'auto', fontSize: 11, color: 'var(--text3)' } }, 'Splits equally between chosen people')),
+                    h('span', { style: { marginLeft: 'auto', fontSize: 11, color: 'var(--text3)', display: isMobile ? 'none' : undefined } }, 'Splits equally between chosen people')),
                 h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-                    h('div', { style: { flex: '2 1 200px' } },
+                    h('div', { style: { flex: isMobile ? '1 1 100%' : '2 1 200px' } },
                         h('label', { style: LABEL }, 'What was it?'),
                         h('input', {
                             className: 'finput', value: form.title, placeholder: 'e.g. Bike petrol, Chai, Dinner', 'aria-label': 'Expense title', style: INPUT, autoFocus: true,
@@ -1695,7 +1709,7 @@
                                 else upd({ title: title });
                             }
                         })),
-                    h('div', { style: { flex: '1 1 130px' } },
+                    h('div', { style: { flex: isMobile ? '1 1 100%' : '1 1 130px' } },
                         h('label', { style: LABEL }, 'Amount (₹)'),
                         h('input', {
                             className: 'finput', value: form.amount, placeholder: '0', inputMode: 'decimal', 'aria-label': 'Amount in rupees', style: INPUT,
@@ -1704,7 +1718,7 @@
                 h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
                     h('span', { style: { fontSize: 11, color: 'var(--text3)', whiteSpace: 'nowrap' } },
                         'Category · ' + (expenseCategory(form.category).label)),
-                    h('div', { style: { display: 'flex', gap: 5, overflowX: 'auto', paddingBottom: 2, flex: 1 } },
+                    h('div', { style: { display: 'flex', gap: 5, overflowX: 'auto', paddingBottom: 2, flex: 1, minWidth: 0 } },
                         EXPENSE_CATEGORIES.map(function (c) {
                             var on = form.category === c.key;
                             return h('button', {
@@ -1754,10 +1768,10 @@
                                     on ? h(Icon, { name: 'Check', size: 12 }) : null);
                             })) : null)),
                 h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-                    h('div', { style: { flex: '1 1 150px' } },
+                    h('div', { style: { flex: isMobile ? '1 1 100%' : '1 1 150px' } },
                         h('label', { style: LABEL }, 'Date'),
                         h('input', { className: 'finput', type: 'date', value: form.date, 'aria-label': 'Expense date', style: INPUT, onChange: function (e) { upd({ date: e.target.value }); } })),
-                    h('div', { style: { flex: '2 1 200px' } },
+                    h('div', { style: { flex: isMobile ? '1 1 100%' : '2 1 200px' } },
                         h('label', { style: LABEL }, 'Note (optional)'),
                         h('input', { className: 'finput', value: form.note, placeholder: 'Anything to remember?', 'aria-label': 'Expense note', style: INPUT, onChange: function (e) { upd({ note: e.target.value }); } }))),
                 h('div', { style: { display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' } },
@@ -1773,21 +1787,21 @@
             return h('div', { style: Object.assign({}, CARD, { display: 'flex', flexDirection: 'column', gap: 10, borderColor: 'var(--green)' }) },
                 h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, fontWeight: 700 } },
                     h(Icon, { name: 'CircleCheck', size: 16 }), ' Record a payment'),
-                h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' } },
-                    h('div', { style: { flex: '1 1 150px' } },
+                h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: isMobile ? 'stretch' : 'flex-end' } },
+                    h('div', { style: { flex: isMobile ? '1 1 100%' : '1 1 150px' } },
                         h('label', { style: LABEL }, 'From'),
                         h('select', {
                             className: 'fselect', value: settleDraft.fromId, 'aria-label': 'Payment from',
                             onChange: function (e) { setSettleDraft(function (p) { return Object.assign({}, p, { fromId: e.target.value }); }); }
                         }, group.members.map(function (m) { return h('option', { key: m.id, value: m.id }, m.name); }))),
-                    h('span', { style: { color: 'var(--text3)', paddingBottom: 10, display: 'inline-flex' } }, h(Icon, { name: 'ArrowRight', size: 16 })),
-                    h('div', { style: { flex: '1 1 150px' } },
+                    h('span', { style: { color: 'var(--text3)', paddingBottom: isMobile ? 0 : 10, display: 'inline-flex', alignSelf: isMobile ? 'center' : undefined, width: isMobile ? '100%' : undefined, justifyContent: isMobile ? 'center' : undefined, transform: isMobile ? 'rotate(90deg)' : undefined } }, h(Icon, { name: 'ArrowRight', size: 16 })),
+                    h('div', { style: { flex: isMobile ? '1 1 100%' : '1 1 150px' } },
                         h('label', { style: LABEL }, 'To'),
                         h('select', {
                             className: 'fselect', value: settleDraft.toId, 'aria-label': 'Payment to',
                             onChange: function (e) { setSettleDraft(function (p) { return Object.assign({}, p, { toId: e.target.value }); }); }
                         }, group.members.map(function (m) { return h('option', { key: m.id, value: m.id }, m.name); }))),
-                    h('div', { style: { flex: '1 1 120px' } },
+                    h('div', { style: { flex: isMobile ? '1 1 100%' : '1 1 120px' } },
                         h('label', { style: LABEL }, 'Amount (₹)'),
                         h('input', {
                             className: 'finput', value: settleDraft.amount, inputMode: 'decimal', 'aria-label': 'Settlement amount',
@@ -1812,7 +1826,7 @@
                 return h('button', {
                     type: 'button', className: 'btn', 'aria-label': label, title: title || label,
                     style: {
-                        width: 34, height: 34, padding: 0, borderRadius: '50%', flexShrink: 0,
+                        width: isMobile ? 38 : 34, height: isMobile ? 38 : 34, padding: 0, borderRadius: '50%', flexShrink: 0,
                         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                         background: 'rgba(13,15,22,0.55)', border: '1px solid rgba(255,255,255,0.18)', color: '#fff'
                     },
@@ -1834,16 +1848,17 @@
                 },
                     h('path', { d: BG_SHAPES[theme.shape][0], fill: theme.far, opacity: '0.75' }),
                     h('path', { d: BG_SHAPES[theme.shape][1], fill: theme.near })),
-                h('div', { style: { position: 'relative', display: 'flex', gap: 13, alignItems: 'flex-start', minWidth: 0 } },
+                h('div', { style: { position: 'relative', display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: isMobile ? 10 : 13, alignItems: isMobile ? 'stretch' : 'flex-start', minWidth: 0 } },
+                    h('div', { style: { display: 'flex', gap: isMobile ? 10 : 13, alignItems: 'flex-start', minWidth: 0 } },
                     h('span', {
                         'aria-hidden': 'true',
                         style: {
-                            width: 56, height: 56, borderRadius: 14, flexShrink: 0, display: 'inline-flex',
+                            width: isMobile ? 44 : 56, height: isMobile ? 44 : 56, borderRadius: isMobile ? 12 : 14, flexShrink: 0, display: 'inline-flex',
                             alignItems: 'center', justifyContent: 'center', color: '#fff',
                             background: 'linear-gradient(145deg, #6db3f7 0%, #2f6fe4 60%, #1d4fb8 100%)',
                             boxShadow: '0 6px 18px rgba(10,14,40,0.45)'
                         }
-                    }, h(Icon, { name: meta.icon, size: 27 })),
+                    }, h(Icon, { name: meta.icon, size: isMobile ? 21 : 27 })),
                     h('div', { style: { minWidth: 0, flex: 1, paddingTop: 2 } },
                         renaming
                             ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
@@ -1858,7 +1873,7 @@
                                 }),
                                 heroBtn('Check', 'Save group name', function () { var nm = String(renameText || '').trim(); if (nm) patchGroup(Object.assign({}, group, { name: nm })); setRenaming(false); }),
                                 heroBtn('X', 'Cancel rename', function () { setRenaming(false); }))
-                            : h('div', { style: { fontSize: 19, fontWeight: 800, color: '#fff', lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, group.name),
+                            : h('div', { style: { fontSize: isMobile ? 17 : 19, fontWeight: 800, color: '#fff', lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, group.name),
                         h('div', { style: { fontSize: 12, color: 'rgba(255,255,255,0.78)', marginTop: 2 } },
                             'Total spent ' + formatMoney(groupTotalCents(group)) + ' · ' + group.members.length + ' people' + (group.expenses.length ? ' · ' + group.expenses.length + ' expenses' : '')),
                         h('div', { style: { display: 'flex', alignItems: 'center', marginTop: 9 } },
@@ -1886,8 +1901,8 @@
                                 : h('button', {
                                     type: 'button', className: 'btn', style: { padding: '2px 7px', fontSize: 10, background: 'rgba(10,12,20,0.5)', border: '1px solid rgba(255,255,255,0.22)', color: '#fff' },
                                     onClick: function () { ensureRoomId(group); }
-                                }, 'Create ID'))),
-                    h('div', { style: { display: 'flex', gap: 6, flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' } },
+                                }, 'Create ID')))),
+                    h('div', { style: { display: 'flex', gap: 6, flexShrink: 0, flexWrap: 'wrap', justifyContent: isMobile ? 'flex-start' : 'flex-end', width: isMobile ? '100%' : undefined } },
                         group.roomId ? heroBtn('RefreshCw', 'Refresh group from server', function () { refreshRoom(group.roomId, group.id, true); }) : null,
                         heroBtn('UserPlus', 'Add a person', function () { setShowAddPerson(!showAddPerson); setShowShare(false); setShowBgPicker(false); setShowGroupMenu(false); }),
                         heroBtn('Image', 'Change background', function () { setShowBgPicker(!showBgPicker); setShowAddPerson(false); setShowShare(false); setShowGroupMenu(false); }),
@@ -1952,12 +1967,12 @@
                         : h('span', { style: { display: 'inline-flex', gap: 6, flexShrink: 0 } },
                             h('button', {
                                 type: 'button', className: 'btn', 'aria-label': 'Edit expense ' + e.title, title: 'Edit',
-                                style: { width: 28, height: 28, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
+                                style: { width: isMobile ? 36 : 28, height: isMobile ? 36 : 28, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, flexShrink: 0 },
                                 onClick: function () { openEditExpense(e); }
                             }, h(Icon, { name: 'Pencil', size: 12 })),
                             h('button', {
                                 type: 'button', className: 'btn', 'aria-label': 'Delete expense ' + e.title, title: 'Delete',
-                                style: { width: 28, height: 28, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, color: 'var(--red)' },
+                                style: { width: isMobile ? 36 : 28, height: isMobile ? 36 : 28, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, color: 'var(--red)', flexShrink: 0 },
                                 onClick: function () { setConfirmDeleteExpenseId(e.id); }
                             }, h(Icon, { name: 'Trash2', size: 12 }))));
             }
@@ -2057,9 +2072,9 @@
             var inviteText = buildGroupInviteText(group, inviterName, appUrl, shareUrl);
 
             var addPersonPanel = showAddPerson ? h('div', { style: Object.assign({}, CARD, { display: 'flex', gap: 8, alignItems: 'center', padding: '10px 12px' }) },
-                h('span', { style: { display: 'inline-flex', color: 'var(--text3)', flexShrink: 0 } }, h(Icon, { name: 'Users', size: 15 })),
+                h('span', { style: { display: isMobile ? 'none' : 'inline-flex', color: 'var(--text3)', flexShrink: 0 } }, h(Icon, { name: 'Users', size: 15 })),
                 h('input', {
-                    className: 'finput', value: newMemberName, placeholder: 'Person name — e.g. Priya', 'aria-label': 'New member name', autoFocus: true,
+                    className: 'finput', value: newMemberName, placeholder: 'Person name — e.g. John', 'aria-label': 'New member name', autoFocus: true,
                     style: Object.assign({}, INPUT, { flex: 1, minWidth: 0, width: 'auto' }),
                     onChange: function (e) { setNewMemberName(e.target.value); },
                     onKeyDown: function (e) { if (e.key === 'Enter') addMember(); }
@@ -2200,7 +2215,7 @@
                 !accountId ? h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
                     h('input', {
                         className: 'finput', value: guestNameDraft, placeholder: 'Your name (one step, no email)', 'aria-label': 'Your name to sign in',
-                        style: Object.assign({}, INPUT, { flex: '1 1 180px', width: 'auto' }),
+                        style: Object.assign({}, INPUT, { flex: isMobile ? '1 1 100%' : '1 1 180px', width: 'auto' }),
                         onChange: function (e) { setGuestNameDraft(e.target.value); },
                         onKeyDown: function (e) { if (e.key === 'Enter') signInGuest(); }
                     }),
@@ -2215,7 +2230,7 @@
                 h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
                     h('input', {
                         className: 'finput', value: roomInput, placeholder: 'Open by group ID — e.g. AB3K7M2Q', 'aria-label': 'Group ID',
-                        style: Object.assign({}, INPUT, { flex: '1 1 180px', width: 'auto' }),
+                        style: Object.assign({}, INPUT, { flex: isMobile ? '1 1 100%' : '1 1 180px', width: 'auto' }),
                         onChange: function (e) { setRoomInput(e.target.value.toUpperCase()); },
                         onKeyDown: function (e) { if (e.key === 'Enter') openByRoomId(); }
                     }),
@@ -2230,7 +2245,7 @@
                     h('span', { style: { fontSize: 12.5, color: 'var(--text3)', flex: '1 1 220px', lineHeight: 1.5 } },
                         'Trips, flatmates, dinners — add who paid, choose who it splits between, and Daily nets it into the fewest “who pays whom” payments.'),
                     h('button', {
-                        type: 'button', className: 'btn primary', style: Object.assign({}, BTN_SM, { background: 'var(--blue)', border: 'none', color: '#fff', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }),
+                        type: 'button', className: 'btn primary', style: Object.assign({}, BTN_SM, { background: 'var(--blue)', border: 'none', color: '#fff', fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: isMobile ? 'center' : undefined, gap: 5, flex: isMobile ? '1 1 100%' : undefined, minHeight: isMobile ? 40 : undefined }),
                         'aria-label': 'Create a new split group', onClick: function () { setShowNewGroup(!showNewGroup); }
                     }, h(Icon, { name: 'Plus', size: 13 }), ' New group'),
                     h('label', { className: 'btn', style: Object.assign({}, BTN_SM, { cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }) },
@@ -2244,7 +2259,7 @@
                         h('div', { style: { flex: '2 1 260px' } },
                             h('label', { style: LABEL }, 'People *'),
                             h('input', {
-                                className: 'finput', value: newMembers, placeholder: 'Shubham, Aman, Nishant, Priya', 'aria-label': 'Group members, comma separated', style: INPUT,
+                                className: 'finput', value: newMembers, placeholder: 'Shubham, John', 'aria-label': 'Group members, comma separated', style: INPUT,
                                 onChange: function (e) { setNewMembers(e.target.value); },
                                 onKeyDown: function (e) { if (e.key === 'Enter') createGroup(); }
                             }))),
@@ -2273,7 +2288,7 @@
                         groups.map(renderGroupCard)));
         }
 
-        var body = h('div', { style: { padding: '12px 14px', overflowY: 'auto', flex: 1, minHeight: 0 } },
+        var body = h('div', { className: 'splitwise-body', style: { padding: isMobile ? '10px 10px 20px' : '12px 14px', overflowY: 'auto', overflowX: 'hidden', flex: 1, minHeight: 0 } },
             group ? renderGroupDetail() : renderGroupsHome());
         return h(Panel, { title: 'Splitwise', icon: 'ArrowRightLeft', onClose: onClose, initW: 980, initH: 720, storageKey: 'personalsplit' }, body);
     }
