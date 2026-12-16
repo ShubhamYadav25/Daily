@@ -1,7 +1,7 @@
 /*
  * Daily. — Personal tools
  * ------------------------------------------------------------------
- * Vault · Splitwise
+ * Vault · Splitwise · Conversion
  *
  * Part of Daily's Personal section (header, with Project Management /
  * Developer / Team / Design / Tool / HR). Loaded as a plain script
@@ -581,6 +581,18 @@
             createdAt: (g && g.createdAt) || new Date().toISOString(),
             updatedAt: (g && g.updatedAt) || new Date().toISOString()
         };
+    }
+    /* Joining a group under your name: if the name is already there
+       (case-insensitive), you are matched to that member — never duplicated.
+       If it is not there yet, you are added as a new member. */
+    function ensureMemberNamed(g, name, makeId) {
+        var clean = String(name || '').trim();
+        var members = ((g && g.members) || []).slice();
+        if (!clean) return { group: g, added: false, member: null };
+        var existing = members.filter(function (m) { return m && String(m.name || '').trim().toLowerCase() === clean.toLowerCase(); })[0];
+        if (existing) return { group: g, added: false, member: existing };
+        var member = { id: makeId(), name: clean, color: MEMBER_COLORS[members.length % MEMBER_COLORS.length] };
+        return { group: Object.assign({}, g, { members: members.concat([member]) }), added: true, member: member };
     }
     function validateGroup(g) {
         var errors = [];
@@ -1295,17 +1307,38 @@
                 var migrated = false;
                 try { migrated = localStorage.getItem(marker) === '1'; } catch (e) { }
                 if (!migrated) {
-                    var legacy = loadJson(SPLIT_KEY, null);
-                    if (legacy && (legacy.groups || []).length) {
-                        var current = loadJson(splitKey, { groups: [] });
-                        var seen = {}, merged = [];
-                        (((current && current.groups) || []).concat(legacy.groups)).forEach(function (g) {
+                    /* Adopt groups created while signed out on this device:
+                       the legacy unscoped store and the guest-scoped store. */
+                    var current = loadJson(splitKey, { groups: [] });
+                    var currentGroups = (current && current.groups) || [];
+                    var seen = {}, merged = [], adopted = [];
+                    currentGroups.forEach(function (g) {
+                        var key = (g && (g.roomId || g.id)) || JSON.stringify(g);
+                        if (seen[key]) return;
+                        seen[key] = 1;
+                        merged.push(g);
+                    });
+                    var guestKey = guestAccountKey(props);
+                    [SPLIT_KEY, guestKey ? SPLIT_KEY + ':' + guestKey : ''].forEach(function (sourceKey) {
+                        if (!sourceKey) return;
+                        var legacy = loadJson(sourceKey, null);
+                        ((legacy && legacy.groups) || []).forEach(function (g) {
                             var key = (g && (g.roomId || g.id)) || JSON.stringify(g);
                             if (seen[key]) return;
                             seen[key] = 1;
                             merged.push(g);
+                            adopted.push(g);
                         });
+                    });
+                    if (merged.length !== currentGroups.length) {
                         saveJson(splitKey, { groups: merged });
+                        /* Link adopted server rooms to this account too, so
+                           they follow the account to other devices. */
+                        adopted.forEach(function (g) {
+                            if (g && g.roomId && personalApiBase(props)) {
+                                personalApiRequest(props, '/split-groups/' + encodeURIComponent(g.roomId) + '/join', { method: 'POST', body: {} }).catch(function () { });
+                            }
+                        });
                     }
                     try { localStorage.setItem(marker, '1'); } catch (e) { }
                 }
@@ -1386,6 +1419,30 @@
                 document.removeEventListener('visibilitychange', refresh);
             };
         }, [accountId, openRoomId, selectedId, groups]);
+
+        /* The name this device/account joins groups under. */
+        function myMemberName() {
+            var candidates = [
+                props.personalSession && props.personalSession.user && props.personalSession.user.name,
+                props.orgSession && props.orgSession.user && props.orgSession.user.name,
+                props.guestSession && props.guestSession.name,
+                props.displayName && props.displayName !== 'Guest' ? props.displayName : ''
+            ];
+            for (var i = 0; i < candidates.length; i++) {
+                var name = String(candidates[i] || '').trim();
+                if (name) return name;
+            }
+            return '';
+        }
+        function ensureSelfMember(g) {
+            return ensureMemberNamed(g, myMemberName(), function () { return nextId('mbr'); });
+        }
+        function linkAccountToRoom(roomId, memberName) {
+            if (!roomId || !personalApiBase(props)) return;
+            var body = accountPayload(props);
+            if (memberName) body.memberName = memberName;
+            personalApiRequest(props, '/split-groups/' + encodeURIComponent(roomId) + '/join', { method: 'POST', body: body }).catch(function () { });
+        }
 
         function persist(nextGroups) {
             setGroups(nextGroups);
@@ -1472,10 +1529,13 @@
         }
         function applyImportedGroup(candidate, sourceLabel) {
             if (!candidate || validateGroup(candidate).length) { toast('That ' + sourceLabel + ' is missing a group name or members.', 'error'); return; }
-            var fresh = Object.assign({}, candidate, { id: nextId('grp') });
+            var ensured = ensureSelfMember(candidate);
+            var fresh = Object.assign({}, ensured.group, { id: nextId('grp') });
             persist([fresh].concat(groups));
             setSelectedId(fresh.id);
-            toast('Joined “' + fresh.name + '” ✓', 'success');
+            if (ensured.added) toast('Joined “' + fresh.name + '” as ' + ensured.member.name + ' ✓', 'success');
+            else if (ensured.member) toast('Welcome back, ' + ensured.member.name + ' — already in “' + fresh.name + '”.', 'info');
+            else toast('Joined “' + fresh.name + '” ✓', 'success');
         }
         function shareGroupInvite(text, title) {
             var done = function () { toast('Invite copied — paste it in WhatsApp or your group chat ✓', 'success'); };
@@ -1536,7 +1596,18 @@
             var local = groups.filter(function (g) {
                 return String(g.roomId || '').toUpperCase() === id || String(g.id).toUpperCase() === id;
             })[0];
-            if (local) { setSelectedId(local.id); setRoomInput(''); return; }
+            if (local) {
+                var ensuredLocal = ensureSelfMember(local);
+                if (ensuredLocal.added) {
+                    patchGroup(ensuredLocal.group);
+                    toast('Joined “' + local.name + '” as ' + ensuredLocal.member.name + ' ✓', 'success');
+                } else if (ensuredLocal.member) {
+                    toast('Welcome back, ' + ensuredLocal.member.name + ' — already in “' + local.name + '”.', 'info');
+                }
+                setSelectedId(local.id); setRoomInput('');
+                if (local.roomId) linkAccountToRoom(local.roomId, myMemberName());
+                return;
+            }
             if (!personalApiBase(props)) { toast('No group with that ID on this device.', 'error'); return; }
             setRoomBusy(true);
             personalApiRequest(props, '/split-groups/' + encodeURIComponent(id)).then(function (res) {
@@ -1545,13 +1616,21 @@
                 if (existing) { setSelectedId(existing.id); setRoomInput(''); return; }
                 var remote = normalizeGroup(Object.assign({}, res.group, { roomId: res.id }), function () { return nextId('x'); });
                 if (res.updatedAt) remote.updatedAt = res.updatedAt;
-                persist([remote].concat(groups));
-                setSelectedId(remote.id);
+                var ensured = ensureSelfMember(remote);
+                persist([ensured.group].concat(groups));
+                setSelectedId(ensured.group.id);
                 setRoomInput('');
-                toast('Opened “' + remote.name + '” (' + res.id + ').', 'success');
-                if (accountId) {
-                    personalApiRequest(props, '/split-groups/' + encodeURIComponent(res.id) + '/join', { method: 'POST', body: accountPayload(props) }).catch(function () { });
+                if (ensured.added) {
+                    toast('Joined “' + remote.name + '” as ' + ensured.member.name + ' ✓', 'success');
+                    /* Persist the new member to the shared server copy so
+                       everyone sees them (also covers guest joins). */
+                    personalApiRequest(props, '/split-groups/' + encodeURIComponent(res.id), { method: 'PUT', body: { group: ensured.group } }).catch(function () { });
+                } else if (ensured.member) {
+                    toast('Welcome back, ' + ensured.member.name + ' — you were already in “' + remote.name + '”.', 'info');
+                } else {
+                    toast('Opened “' + remote.name + '” (' + res.id + ').', 'success');
                 }
+                linkAccountToRoom(res.id, myMemberName());
             }).catch(function (err) {
                 toast(err && err.message ? err.message : 'No group found with that ID.', 'error');
             }).then(function () { setRoomBusy(false); });
@@ -1643,7 +1722,7 @@
             if (!group) return;
             var used = group.expenses.some(function (e) { return e.paidBy === member.id || (e.splitBetween || []).indexOf(member.id) !== -1; })
                 || (group.settlements || []).some(function (s) { return s.fromId === member.id || s.toId === member.id; });
-            if (used) { toast(member.name + ' has expenses in this group — rename the group instead of removing them.', 'error'); return; }
+            if (used) { toast(member.name + ' has expenses or payments in this group, so they cannot be removed without breaking the balances.', 'error'); return; }
             if (group.members.length <= 2) { toast('A group needs at least 2 people.', 'error'); return; }
             patchGroup(Object.assign({}, group, { members: group.members.filter(function (m) { return m.id !== member.id; }) }));
             toast(member.name + ' removed.', 'info');
@@ -2071,22 +2150,37 @@
             var shareUrl = buildGroupShareUrl(group, inviterName, (typeof location !== 'undefined' ? location.href : ''), personalApiBase(props));
             var inviteText = buildGroupInviteText(group, inviterName, appUrl, shareUrl);
 
-            var addPersonPanel = showAddPerson ? h('div', { style: Object.assign({}, CARD, { display: 'flex', gap: 8, alignItems: 'center', padding: '10px 12px' }) },
-                h('span', { style: { display: isMobile ? 'none' : 'inline-flex', color: 'var(--text3)', flexShrink: 0 } }, h(Icon, { name: 'Users', size: 15 })),
-                h('input', {
-                    className: 'finput', value: newMemberName, placeholder: 'Person name — e.g. John', 'aria-label': 'New member name', autoFocus: true,
-                    style: Object.assign({}, INPUT, { flex: 1, minWidth: 0, width: 'auto' }),
-                    onChange: function (e) { setNewMemberName(e.target.value); },
-                    onKeyDown: function (e) { if (e.key === 'Enter') addMember(); }
-                }),
-                h('button', {
-                    type: 'button', className: 'btn primary', style: Object.assign({}, BTN_SM, { background: 'var(--blue)', border: 'none', color: '#fff', fontWeight: 700 }),
-                    disabled: !String(newMemberName || '').trim(), 'aria-label': 'Add member', onClick: addMember
-                }, h(Icon, { name: 'Plus', size: 12 }), ' Add'),
-                h('button', {
-                    type: 'button', className: 'btn', style: { padding: '6px 8px', flexShrink: 0 }, 'aria-label': 'Close add person',
-                    onClick: function () { setShowAddPerson(false); }
-                }, h(Icon, { name: 'X', size: 13 }))) : null;
+            var addPersonPanel = showAddPerson ? h('div', { style: Object.assign({}, CARD, { display: 'flex', flexDirection: 'column', gap: 10, padding: '10px 12px' }) },
+                h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+                    h('span', { style: { display: isMobile ? 'none' : 'inline-flex', color: 'var(--text3)', flexShrink: 0 } }, h(Icon, { name: 'Users', size: 15 })),
+                    h('input', {
+                        className: 'finput', value: newMemberName, placeholder: 'Person name — e.g. John', 'aria-label': 'New member name', autoFocus: true,
+                        style: Object.assign({}, INPUT, { flex: 1, minWidth: 0, width: 'auto' }),
+                        onChange: function (e) { setNewMemberName(e.target.value); },
+                        onKeyDown: function (e) { if (e.key === 'Enter') addMember(); }
+                    }),
+                    h('button', {
+                        type: 'button', className: 'btn primary', style: Object.assign({}, BTN_SM, { background: 'var(--blue)', border: 'none', color: '#fff', fontWeight: 700 }),
+                        disabled: !String(newMemberName || '').trim(), 'aria-label': 'Add member', onClick: addMember
+                    }, h(Icon, { name: 'Plus', size: 12 }), ' Add'),
+                    h('button', {
+                        type: 'button', className: 'btn', style: { padding: '6px 8px', flexShrink: 0 }, 'aria-label': 'Close add person',
+                        onClick: function () { setShowAddPerson(false); }
+                    }, h(Icon, { name: 'X', size: 13 }))),
+                h('div', null,
+                    h('div', { style: { fontSize: 11, color: 'var(--text3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: .5, marginBottom: 6 } },
+                        'People in this group · ' + group.members.length),
+                    h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+                        group.members.map(function (m) {
+                            return h('div', { key: m.id, style: { display: 'flex', alignItems: 'center', gap: 8, padding: '4px 6px', borderRadius: 8, background: 'var(--bg4)' } },
+                                h(Avatar, { name: m.name, color: m.color, size: 24 }),
+                                h('span', { style: { flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, m.name),
+                                h('button', {
+                                    type: 'button', className: 'btn', style: { padding: '4px 8px', flexShrink: 0, color: 'var(--red)', display: 'inline-flex', alignItems: 'center', gap: 4 },
+                                    'aria-label': 'Remove ' + m.name + ' from group', title: 'Remove ' + m.name + ' from group',
+                                    onClick: function () { removeMember(m); }
+                                }, h(Icon, { name: 'X', size: 12 }), ' Remove'));
+                        })))) : null;
 
             var seasonFilters = ['Spring', 'Summer', 'Monsoon', 'Autumn', 'Winter'];
             var bgPickerPanel = showBgPicker ? h('div', { style: Object.assign({}, CARD, { display: 'flex', flexDirection: 'column', gap: 10 }) },
@@ -2293,9 +2387,1390 @@
         return h(Panel, { title: 'Splitwise', icon: 'ArrowRightLeft', onClose: onClose, initW: 980, initH: 720, storageKey: 'personalsplit' }, body);
     }
 
+    /* ══════════════════════════════════════════════════════════
+       CONVERSION — pure helpers (dimension / size / rotate math,
+       PDF text grouping, minimal DOCX/XLSX builders). The heavy
+       lifting runs in the browser with pdf.js + pdf-lib + JSZip,
+       lazy-loaded from CDNs exactly like the PDF Editor — files
+       never leave the device.
+       ══════════════════════════════════════════════════════════ */
+
+    var CONVERSION_FORMATS = [
+        { key: 'pdf', label: 'PDF' },
+        { key: 'jpg', label: 'JPG' },
+        { key: 'png', label: 'PNG' },
+        { key: 'webp', label: 'WebP' },
+        { key: 'docx', label: 'Word' },
+        { key: 'xlsx', label: 'Excel' },
+        { key: 'txt', label: 'Text' },
+        { key: 'csv', label: 'CSV' },
+        { key: 'md', label: 'Markdown' },
+        { key: 'html', label: 'HTML' }
+    ];
+    var CONVERSION_OFFICE_EXTS = /\.(docx|xlsx|pptx|odt|ods|odp|txt|md|html|htm|csv)$/;
+    var CONVERSION_PAPER_MM = { A4: [210, 297], A5: [148, 210], A6: [105, 148], LETTER: [215.9, 279.4], LEGAL: [215.9, 355.6] };
+    var CONVERSION_WIDTH_PRESETS = { W800: 800, W1240: 1240, W2480: 2480 };
+    var CONVERSION_QUALITY_JPEG = { 1: 95, 2: 90, 3: 85, 4: 80, 5: 72, 6: 64, 7: 55, 8: 46, 9: 38 };
+    var CONVERSION_QUALITY_DPI = { 1: 300, 2: 250, 3: 200, 4: 175, 5: 150, 6: 125, 7: 100, 8: 85, 9: 72 };
+
+    function conversionKindOf(name, type) {
+        var ext = ('.' + String(name || '').split('.').pop()).toLowerCase();
+        if (ext === '.pdf' || type === 'application/pdf') return 'pdf';
+        if (/\.(jpe?g|png|webp|bmp|gif|tiff?)$/.test(ext) || String(type || '').indexOf('image/') === 0) return 'image';
+        if (CONVERSION_OFFICE_EXTS.test(ext) || /\.(docx|xlsx|pptx|odt|ods|odp)$/.test(ext)) return 'office';
+        if (/\.(doc|xls|ppt|rtf)$/.test(ext)) return 'office';
+        return 'other';
+    }
+    function conversionTargetsFor(kind) {
+        if (kind === 'pdf') return CONVERSION_FORMATS.map(function (f) { return f.key; }).concat(['extract']);
+        /* images: picture formats plus OCR text outputs (Tesseract runs on-device) */
+        if (kind === 'image') return ['pdf', 'jpg', 'png', 'webp', 'txt', 'docx', 'xlsx', 'csv', 'md', 'html'];
+        if (kind === 'office') return ['pdf'];
+        return [];
+    }
+    function conversionToPt(value, unit) {
+        var v = Number(value) || 0;
+        if (unit === 'mm') return v / 25.4 * 72;
+        if (unit === 'inch') return v * 72;
+        return v / 96 * 72; /* px at 96dpi */
+    }
+    function conversionToPx(value, unit) {
+        var v = Number(value) || 0;
+        if (unit === 'mm') return v / 25.4 * 150; /* paper presets render at 150dpi for images */
+        if (unit === 'inch') return v * 150;
+        return v;
+    }
+    function conversionFitScale(sw, sh, dw, dh, fit) {
+        if (!sw || !sh) return [1, 1];
+        if (fit === 'stretch') return [dw / sw, dh / sh];
+        var s = fit === 'fill' ? Math.max(dw / sw, dh / sh) : Math.min(dw / sw, dh / sh);
+        return [s, s];
+    }
+    function resolveConversionPagePt(o, sw, sh) {
+        if (!o || o.dimMode === 'same') return [sw, sh];
+        if (o.dimMode === 'preset') {
+            if (CONVERSION_PAPER_MM[o.preset]) {
+                var m = CONVERSION_PAPER_MM[o.preset];
+                return [conversionToPt(m[0], 'mm'), conversionToPt(m[1], 'mm')];
+            }
+            if (CONVERSION_WIDTH_PRESETS[o.preset]) {
+                var tw = conversionToPt(CONVERSION_WIDTH_PRESETS[o.preset], 'px');
+                return [tw, tw * sh / Math.max(sw, 1)];
+            }
+            return [sw, sh];
+        }
+        var w = o.w ? conversionToPt(o.w, o.unit) : null;
+        var hgt = o.h ? conversionToPt(o.h, o.unit) : null;
+        if (o.lockRatio) {
+            if (w && !hgt) hgt = w * sh / Math.max(sw, 1);
+            else if (hgt && !w) w = hgt * sw / Math.max(sh, 1);
+        }
+        return [w || sw, hgt || sh];
+    }
+    function resolveConversionImagePx(o, sw, sh) {
+        if (!o || o.dimMode === 'same') return [sw, sh];
+        if (o.dimMode === 'preset') {
+            if (CONVERSION_WIDTH_PRESETS[o.preset]) {
+                var tw = CONVERSION_WIDTH_PRESETS[o.preset];
+                return [tw, Math.max(1, Math.round(tw * sh / Math.max(sw, 1)))];
+            }
+            if (CONVERSION_PAPER_MM[o.preset]) {
+                var m = CONVERSION_PAPER_MM[o.preset];
+                return [Math.max(1, Math.round(conversionToPx(m[0], 'mm'))), Math.max(1, Math.round(conversionToPx(m[1], 'mm')))];
+            }
+            return [sw, sh];
+        }
+        var w = o.w ? conversionToPx(o.w, o.unit) : null;
+        var hgt = o.h ? conversionToPx(o.h, o.unit) : null;
+        if (o.lockRatio) {
+            if (w && !hgt) hgt = w * sh / Math.max(sw, 1);
+            else if (hgt && !w) w = hgt * sw / Math.max(sh, 1);
+        }
+        return [Math.max(1, Math.round(w || sw)), Math.max(1, Math.round(hgt || sh))];
+    }
+    function formatConversionBytes(n) {
+        n = Number(n) || 0;
+        if (n < 1024) return n + ' B';
+        if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+        return (n / 1048576).toFixed(2) + ' MB';
+    }
+    function conversionQualityLabel(level) {
+        return { 1: '1 — Best quality', 2: '2 — Excellent', 3: '3 — Very good', 4: '4 — Good', 5: '5 — Balanced', 6: '6 — Smaller', 7: '7 — Small', 8: '8 — Very small', 9: '9 — Smallest file' }[level] || ('Level ' + level);
+    }
+    function xmlEscape(s) {
+        return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+    }
+    function conversionColumnLetter(n) {
+        var out = '';
+        while (n > 0) { var r = (n - 1) % 26; out = String.fromCharCode(65 + r) + out; n = Math.floor((n - 1) / 26); }
+        return out || 'A';
+    }
+    /* Group pdf.js text items ({str,x,y,width,hasEOL}) into lines/cells. */
+    function pdfTextLines(items) {
+        var lines = [], cur = null, prev = null;
+        (items || []).forEach(function (it) {
+            if (!it || !String(it.str || '').trim()) return;
+            if (!cur || cur.hasEOL || Math.abs(it.y - cur.y) > 3) {
+                cur = { y: it.y, text: '', cells: [], lastText: '', lastEnd: null };
+                lines.push(cur);
+            }
+            if (cur.lastEnd != null && it.x - cur.lastEnd > 14 && cur.lastText) {
+                cur.cells.push(cur.lastText);
+                cur.lastText = '';
+            }
+            cur.lastText = (cur.lastText ? cur.lastText + ' ' : '') + it.str;
+            cur.lastEnd = it.x + (Number(it.width) || 0);
+            cur.text = (cur.text ? cur.text + ' ' : '') + it.str;
+            prev = it;
+            cur.hasEOL = !!it.hasEOL;
+            if (cur.hasEOL) cur = null;
+        });
+        return lines.filter(function (l) { return l.text.trim(); }).map(function (l) {
+            var cells = l.cells.slice();
+            if (l.lastText) cells.push(l.lastText);
+            return { text: l.text.replace(/\s+/g, ' ').trim(), cells: cells.length > 1 ? cells : [l.text.replace(/\s+/g, ' ').trim()] };
+        });
+    }
+    function docxDocumentXml(pagesLines) {
+        var body = (pagesLines || []).map(function (lines, pi) {
+            var out = '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Page ' + (pi + 1) + '</w:t></w:r></w:p>';
+            (lines || []).forEach(function (line) {
+                out += '<w:p><w:r><w:t xml:space="preserve">' + xmlEscape(line.text || line) + '</w:t></w:r></w:p>';
+            });
+            return out;
+        }).join('');
+        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body +
+            '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/></w:sectPr></w:body></w:document>';
+    }
+    var CONVERSION_DOCX_PACKAGE = {
+        contentTypes: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+        rels: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
+    };
+    function xlsxSheetXml(rows) {
+        var body = (rows || []).map(function (row, ri) {
+            var cells = (row || []).map(function (val, ci) {
+                return '<c r="' + conversionColumnLetter(ci + 1) + (ri + 1) + '" t="inlineStr"><is><t xml:space="preserve">' + xmlEscape(val) + '</t></is></c>';
+            }).join('');
+            return '<row r="' + (ri + 1) + '">' + cells + '</row>';
+        }).join('');
+        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' + body + '</sheetData></worksheet>';
+    }
+    function xlsxWorkbookXml(sheetNames) {
+        var sheets = (sheetNames || []).map(function (name, i) {
+            return '<sheet name="' + xmlEscape(name) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>';
+        }).join('');
+        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + sheets + '</sheets></workbook>';
+    }
+    function xlsxWorkbookRelsXml(count) {
+        var rels = '';
+        for (var i = 1; i <= count; i++) {
+            rels += '<Relationship Id="rId' + i + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + i + '.xml"/>';
+        }
+        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + rels + '</Relationships>';
+    }
+    function xlsxContentTypesXml(count) {
+        var out = '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+            '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>';
+        for (var i = 1; i <= count; i++) {
+            out += '<Override PartName="/xl/worksheets/sheet' + i + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
+        }
+        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' + out + '</Types>';
+    }
+
+    /* ── Same-quality JPEG estimation (reads the DQT segment and finds the
+       IJG quality whose scaled quantization table matches best) ── */
+    var JPEG_Q_TABLE = [
+        16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55,
+        14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62,
+        18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92,
+        49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99
+    ];
+    function estimateJpegQuality(bytes) {
+        if (!bytes || bytes.length < 4 || bytes[0] !== 0xFF || bytes[1] !== 0xD8) return null;
+        var table = null, i = 2;
+        while (i + 3 < bytes.length) {
+            if (bytes[i] !== 0xFF) { i++; continue; }
+            var marker = bytes[i + 1];
+            if (marker === 0xDA) break; /* SOS: quantization tables are before this */
+            var len = (bytes[i + 2] << 8) | bytes[i + 3];
+            if (len < 2) break;
+            if (marker === 0xDB) { /* DQT */
+                var p = i + 4, end = i + 2 + len;
+                while (p < end) {
+                    var pq = bytes[p] >> 4, tq = bytes[p] & 15;
+                    p++;
+                    if (pq === 0) { if (tq === 0 && !table) table = Array.prototype.slice.call(bytes.slice(p, p + 64)); p += 64; }
+                    else { if (tq === 0 && !table) { var t = []; for (var k = 0; k < 64; k++) t.push((bytes[p + 2 * k] << 8) | bytes[p + 2 * k + 1]); table = t; } p += 128; }
+                }
+            }
+            i += 2 + len;
+        }
+        if (!table || table.length < 64) return null;
+        var zig = [0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63];
+        var stored = [];
+        for (var z = 0; z < 64; z++) stored[zig[z]] = table[z];
+        var bestQ = 95, bestErr = Infinity;
+        for (var q = 1; q <= 100; q++) {
+            var scale = q < 50 ? 5000 / q : 200 - q * 2;
+            var err = 0;
+            for (var n = 0; n < 64; n++) {
+                var v = Math.floor((JPEG_Q_TABLE[n] * scale + 50) / 100);
+                if (v < 1) v = 1;
+                var d = v - stored[n];
+                err += d * d;
+                if (err >= bestErr) break;
+            }
+            if (err < bestErr) { bestErr = err; bestQ = q; }
+        }
+        return bestQ;
+    }
+    function isJpegBytes(bytes) { return !!bytes && bytes.length > 2 && bytes[0] === 0xFF && bytes[1] === 0xD8; }
+    function linesFromPlainText(text) {
+        return String(text || '').split(/\r?\n/).map(function (line) {
+            var t = line.trim();
+            return { text: t, cells: t ? t.split(/\t| {2,}/).map(function (c) { return c.trim(); }).filter(Boolean) : [] };
+        }).filter(function (l) { return l.text; });
+    }
+    function csvFromPages(pagesLines) {
+        function cell(v) {
+            var s = String(v == null ? '' : v);
+            return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+        }
+        return (pagesLines || []).map(function (lines) {
+            return lines.map(function (l) { return (l.cells && l.cells.length ? l.cells : [l.text]).map(cell).join(','); }).join('\n');
+        }).join('\n\n');
+    }
+    function markdownFromPages(pagesLines) {
+        function esc(s) { return String(s == null ? '' : s).replace(/\|/g, '\\|'); }
+        return (pagesLines || []).map(function (lines, pi) {
+            var out = ['## Page ' + (pi + 1), ''];
+            var i = 0;
+            while (i < lines.length) {
+                var line = lines[i];
+                if (line.cells && line.cells.length > 1) {
+                    var rows = [];
+                    var cols = line.cells.length;
+                    while (i < lines.length && lines[i].cells && lines[i].cells.length === cols) { rows.push(lines[i].cells); i++; }
+                    if (rows.length > 1) {
+                        out.push('| ' + rows[0].map(esc).join(' | ') + ' |');
+                        out.push('| ' + rows[0].map(function () { return '---'; }).join(' | ') + ' |');
+                        rows.slice(1).forEach(function (r) { out.push('| ' + r.map(esc).join(' | ') + ' |'); });
+                    } else {
+                        out.push(rows[0].map(esc).join(' · '));
+                    }
+                    out.push('');
+                } else {
+                    var para = [];
+                    while (i < lines.length && !(lines[i].cells && lines[i].cells.length > 1)) { para.push(lines[i].text); i++; }
+                    out.push(para.join(' '), '');
+                }
+            }
+            return out.join('\n');
+        }).join('\n');
+    }
+    function htmlFromPages(pagesLines) {
+        return (pagesLines || []).map(function (lines, pi) {
+            var out = ['<h2>Page ' + (pi + 1) + '</h2>'];
+            var i = 0;
+            while (i < lines.length) {
+                var line = lines[i];
+                if (line.cells && line.cells.length > 1) {
+                    var rows = [], cols = line.cells.length;
+                    while (i < lines.length && lines[i].cells && lines[i].cells.length === cols) { rows.push(lines[i].cells); i++; }
+                    out.push('<table>' + rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + xmlEscape(c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>');
+                } else {
+                    out.push('<p>' + xmlEscape(line.text) + '</p>');
+                    i++;
+                }
+            }
+            return out.join('\n');
+        }).join('\n');
+    }
+    function paginateLines(lines, perPage) {
+        perPage = Math.max(1, perPage || 40);
+        var pages = [], cur = [];
+        (lines || []).forEach(function (line) {
+            if (cur.length >= perPage) { pages.push(cur); cur = []; }
+            cur.push(line);
+        });
+        if (cur.length || !pages.length) pages.push(cur);
+        return pages;
+    }
+    function xmlDecodeEntities(s) {
+        return String(s == null ? '' : s)
+            .replace(/&#x([0-9a-fA-F]+);/g, function (_, h) { try { return String.fromCharCode(parseInt(h, 16)); } catch (e) { return ''; } })
+            .replace(/&#(\d+);/g, function (_, d) { try { return String.fromCharCode(parseInt(d, 10)); } catch (e) { return ''; } })
+            .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+    }
+    function xmlTextOf(fragment) {
+        return xmlDecodeEntities(String(fragment || '').replace(/<[^>]+>/g, ''));
+    }
+    function officeDocxLines(xml) {
+        var lines = [], re = /<w:p[\s\S]*?<\/w:p>/g, m;
+        while ((m = re.exec(String(xml || '')))) {
+            var text = '';
+            var tre = /<w:t[^>]*>([\s\S]*?)<\/w:t>/g, tm;
+            while ((tm = tre.exec(m[0]))) text += tm[1];
+            text = xmlDecodeEntities(text).trim();
+            if (text) lines.push(text);
+        }
+        return lines;
+    }
+    function officeSharedStrings(xml) {
+        var out = [], re = /<si[\s>][\s\S]*?<\/si>/g, m;
+        while ((m = re.exec(String(xml || '')))) out.push(xmlTextOf(m[0]));
+        return out;
+    }
+    function columnRefIndex(ref) {
+        var letters = String(ref || '').match(/^[A-Z]+/);
+        if (!letters) return 0;
+        var n = 0, s = letters[0];
+        for (var i = 0; i < s.length; i++) n = n * 26 + (s.charCodeAt(i) - 64);
+        return n - 1;
+    }
+    function officeXlsxRows(sheetXml, shared) {
+        var rows = [], rowRe = /<row[\s\S]*?<\/row>/g, rm;
+        while ((rm = rowRe.exec(String(sheetXml || '')))) {
+            var cells = [], cellRe = /<c\s+([^>]*)>([\s\S]*?)<\/c>/g, cm;
+            while ((cm = cellRe.exec(rm[0]))) {
+                var attrs = cm[1], inner = cm[2];
+                var refM = attrs.match(/r="([A-Z]+\d+)"/);
+                var idx = refM ? columnRefIndex(refM[1]) : cells.length;
+                var val = '';
+                if (/t="s"/.test(attrs)) {
+                    var vm = inner.match(/<v>([\s\S]*?)<\/v>/);
+                    val = vm ? (shared[parseInt(vm[1], 10)] || '') : '';
+                } else if (/t="inlineStr"/.test(attrs) || /<is>/.test(inner)) {
+                    val = xmlTextOf(inner);
+                } else {
+                    var vm2 = inner.match(/<v>([\s\S]*?)<\/v>/);
+                    val = vm2 ? xmlDecodeEntities(vm2[1]) : xmlTextOf(inner);
+                }
+                cells[idx] = String(val == null ? '' : val).trim();
+            }
+            while (cells.length && !cells[cells.length - 1]) cells.pop();
+            if (cells.some(function (c) { return c; })) rows.push(cells.join('  '));
+        }
+        return rows;
+    }
+    function officePptxLines(slideXml) {
+        var lines = [], re = /<a:p[\s\S]*?<\/a:p>/g, m;
+        while ((m = re.exec(String(slideXml || '')))) {
+            var text = '', tre = /<a:t[^>]*>([\s\S]*?)<\/a:t>/g, tm;
+            while ((tm = tre.exec(m[0]))) text += tm[1];
+            text = xmlDecodeEntities(text).trim();
+            if (text) lines.push(text);
+        }
+        return lines;
+    }
+    function officeOdtLines(contentXml) {
+        var lines = [], re = /<text:(?:p|h)[\s\S]*?<\/text:(?:p|h)>/g, m;
+        while ((m = re.exec(String(contentXml || '')))) {
+            var text = xmlTextOf(m[0]).replace(/\s+/g, ' ').trim();
+            if (text) lines.push(text);
+        }
+        return lines;
+    }
+    function officeOdsRows(contentXml) {
+        var rows = [], rowRe = /<table:table-row[\s\S]*?<\/table:table-row>/g, rm;
+        while ((rm = rowRe.exec(String(contentXml || '')))) {
+            var cells = [], cellRe = /<table:table-cell[\s\S]*?<\/table:table-cell>/g, cm;
+            while ((cm = cellRe.exec(rm[0]))) {
+                var spanM = cm[0].match(/number-columns-repeated="(\d+)"/);
+                var val = xmlTextOf(cm[0]).replace(/\s+/g, ' ').trim();
+                cells.push(val);
+                var rep = spanM ? Math.min(parseInt(spanM[1], 10) - 1, 40) : 0;
+                for (var k = 0; k < rep; k++) cells.push('');
+            }
+            while (cells.length && !cells[cells.length - 1]) cells.pop();
+            if (cells.some(function (c) { return c; })) rows.push(cells.join('  '));
+        }
+        return rows.length ? rows : officeOdtLines(contentXml);
+    }
+
+    /* ── Browser engine: pdf.js render + canvas + pdf-lib + JSZip ── */
+    var conversionScriptCache = {};
+    function loadConversionScript(name, url) {
+        if (window[name]) return Promise.resolve(window[name]);
+        if (!conversionScriptCache[name]) {
+            conversionScriptCache[name] = new Promise(function (resolve, reject) {
+                var s = document.createElement('script');
+                s.src = url;
+                s.onload = function () { window[name] ? resolve(window[name]) : reject(new Error(name + ' could not initialize.')); };
+                s.onerror = function () { reject(new Error(name + ' could not be downloaded. Check your connection and retry.')); };
+                document.head.appendChild(s);
+            }).catch(function (e) { delete conversionScriptCache[name]; throw e; });
+        }
+        return conversionScriptCache[name];
+    }
+    function loadConversionDeps() {
+        return Promise.all([
+            loadConversionScript('pdfjsLib', 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js'),
+            loadConversionScript('PDFLib', 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js'),
+            loadConversionScript('JSZip', 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js')
+        ]).then(function () {
+            if (window.pdfjsLib) window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        });
+    }
+    function conversionCanvas(w, hgt) {
+        var c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(hgt));
+        return c;
+    }
+    function canvasToBlobPromise(canvas, type, quality) {
+        return new Promise(function (resolve, reject) {
+            canvas.toBlob(function (b) { b ? resolve(b) : reject(new Error('Could not encode the image.')); }, type, quality);
+        });
+    }
+    function rotateConversionCanvas(src, deg) {
+        deg = ((Number(deg) || 0) % 360 + 360) % 360;
+        if (!deg) return src;
+        var out = conversionCanvas(deg === 180 ? src.width : src.height, deg === 180 ? src.height : src.width);
+        var ctx = out.getContext('2d');
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, out.width, out.height);
+        if (deg === 90) { ctx.translate(src.height, 0); ctx.rotate(Math.PI / 2); }
+        else if (deg === 180) { ctx.translate(src.width, src.height); ctx.rotate(Math.PI); }
+        else { ctx.translate(0, src.width); ctx.rotate(-Math.PI / 2); }
+        ctx.drawImage(src, 0, 0);
+        return out;
+    }
+    function fitConversionCanvas(src, tw, th, fit) {
+        tw = Math.max(1, Math.round(tw)); th = Math.max(1, Math.round(th));
+        if (src.width === tw && src.height === th && fit === 'stretch') return src;
+        var out = conversionCanvas(tw, th);
+        var ctx = out.getContext('2d');
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, tw, th);
+        var sc = conversionFitScale(src.width, src.height, tw, th, fit || 'fit');
+        var nw = Math.max(1, Math.round(src.width * sc[0])), nh = Math.max(1, Math.round(src.height * sc[1]));
+        if (fit === 'fill') {
+            var tmp = conversionCanvas(nw, nh);
+            tmp.getContext('2d').drawImage(src, 0, 0, nw, nh);
+            ctx.drawImage(tmp, -Math.round((nw - tw) / 2), -Math.round((nh - th) / 2));
+        } else {
+            ctx.drawImage(src, Math.round((tw - nw) / 2), Math.round((th - nh) / 2), nw, nh);
+        }
+        return out;
+    }
+    function scaleConversionCanvas(src, factor) {
+        if (factor >= 1) return src;
+        var out = conversionCanvas(src.width * factor, src.height * factor);
+        out.getContext('2d').drawImage(src, 0, 0, out.width, out.height);
+        return out;
+    }
+    function encodeUnderTarget(canvas, targetBytes, mime, startQuality) {
+        var q = startQuality || 88;
+        function attempt(cv) {
+            var lo = 10, hi = q, best = null;
+            function step() {
+                if (lo > hi) return Promise.resolve(best);
+                var mid = Math.round((lo + hi) / 2);
+                return canvasToBlobPromise(cv, mime, mid / 100).then(function (b) {
+                    if (b.type && mime === 'image/webp' && b.type !== 'image/webp') { best = { blob: b, quality: mid, fallbackPng: true }; lo = mid + 1; return step(); }
+                    if (!targetBytes || b.size <= targetBytes) { best = { blob: b, quality: mid }; lo = mid + 1; }
+                    else hi = mid - 1;
+                    return step();
+                });
+            }
+            return step();
+        }
+        function loop(cv, scale) {
+            return attempt(cv).then(function (r) {
+                if (r) return { blob: r.blob, quality: r.quality, scale: scale, fallbackPng: !!r.fallbackPng };
+                if (scale <= 0.3) return canvasToBlobPromise(cv, mime, 0.10).then(function (b) { return { blob: b, quality: 10, scale: scale, fallbackPng: b.type === 'image/png' }; });
+                var ns = Math.max(0.3, scale * 0.75);
+                return loop(scaleConversionCanvas(canvas, ns), ns);
+            });
+        }
+        return loop(canvas, 1);
+    }
+    /* sameQ: estimated original JPEG quality (1-100) for 'same' mode, or null */
+    function encodeConvertedCanvas(canvas, fmt, o, budgetBytes, sameQ) {
+        if (fmt === 'jpg' || fmt === 'webp') {
+            var mime = fmt === 'jpg' ? 'image/jpeg' : 'image/webp';
+            var label = fmt === 'jpg' ? 'JPEG' : 'WebP';
+            if (o.compressMode === 'target' && budgetBytes) {
+                return encodeUnderTarget(canvas, budgetBytes, mime, 88).then(function (r) {
+                    var fb = r.blob.type && mime === 'image/webp' && r.blob.type !== 'image/webp';
+                    return { blob: r.blob, format: fb ? 'png' : fmt, detail: (fb ? 'WebP unsupported in this browser — saved PNG. ' : '') + label + ' quality ' + r.quality + (r.scale < 1 ? ', scaled ' + Math.round(r.scale * 100) + '%' : '') };
+                });
+            }
+            var jq = o.compressMode === 'same' ? (sameQ || 95)
+                : o.compressMode === 'quality' ? (CONVERSION_QUALITY_JPEG[o.qualityLevel] || 72) : 88;
+            return canvasToBlobPromise(canvas, mime, jq / 100).then(function (b) {
+                var fb2 = mime === 'image/webp' && b.type && b.type !== 'image/webp';
+                var pre = o.compressMode === 'same' ? 'Same quality — ' : '';
+                return { blob: b, format: fb2 ? 'png' : fmt, detail: pre + (fb2 ? 'WebP unsupported in this browser — saved lossless PNG' : label + ' quality ' + jq + (o.compressMode === 'same' && sameQ ? ' (from original)' : '')) };
+            });
+        }
+        /* png: lossless; target/quality only shrink by downscaling */
+        var work = canvas;
+        if (o.compressMode === 'quality' && o.qualityLevel >= 6) work = scaleConversionCanvas(canvas, Math.pow(0.85, o.qualityLevel - 5));
+        return canvasToBlobPromise(work, 'image/png').then(function (b) {
+            if (o.compressMode !== 'target' || !budgetBytes || b.size <= budgetBytes) return { blob: b, format: 'png', detail: o.compressMode === 'same' ? 'Same quality — PNG lossless' : 'PNG lossless' };
+            var scale = 0.85, cur = work;
+            function step() {
+                if (scale < 0.3) return { blob: b, format: 'png', detail: 'PNG lossless (target not reached — use JPG or WebP for strict KB limits)' };
+                cur = scaleConversionCanvas(work, scale);
+                return canvasToBlobPromise(cur, 'image/png').then(function (nb) {
+                    if (nb.size <= budgetBytes) return { blob: nb, format: 'png', detail: 'PNG scaled ' + Math.round(scale * 100) + '% to reach target size' };
+                    scale *= 0.8; b = nb; return step();
+                });
+            }
+            return step();
+        });
+    }
+    function loadImageCanvas(file) {
+        function fromBitmap(bm) {
+            var c = conversionCanvas(bm.width, bm.height);
+            c.getContext('2d').drawImage(bm, 0, 0);
+            return c;
+        }
+        if (typeof createImageBitmap === 'function') {
+            return createImageBitmap(file, { imageOrientation: 'from-image' }).then(fromBitmap).catch(function () {
+                return createImageBitmap(file).then(fromBitmap);
+            });
+        }
+        return new Promise(function (resolve, reject) {
+            var url = URL.createObjectURL(file), img = new Image();
+            img.onload = function () {
+                var c = conversionCanvas(img.naturalWidth, img.naturalHeight);
+                c.getContext('2d').drawImage(img, 0, 0);
+                URL.revokeObjectURL(url); resolve(c);
+            };
+            img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('Could not read image: ' + file.name)); };
+            img.src = url;
+        });
+    }
+    function renderPdfPageCanvas(page, dpi) {
+        var physical = page.getViewport({ scale: 1 });
+        var scale = dpi / 72;
+        var maxScale = Math.min(16384 / Math.max(physical.width, physical.height), Math.sqrt(12000000 / Math.max(1, physical.width * physical.height)));
+        scale = Math.min(scale, maxScale);
+        var viewport = page.getViewport({ scale: scale });
+        var canvas = conversionCanvas(viewport.width, viewport.height);
+        return page.render({ canvasContext: canvas.getContext('2d'), viewport: viewport, intent: 'print', background: '#ffffff' }).promise.then(function () { return canvas; });
+    }
+    function conversionStem(name) {
+        return String(name || 'file').replace(/\.[^.]*$/, '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'file';
+    }
+    /* OCR one canvas with Tesseract (already used by Daily's OCR tools).
+       state.worker is created lazily and reused across pages. */
+    async function ocrCanvasText(canvas, state) {
+        await loadConversionScript('Tesseract', 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+        if (!state.worker) state.worker = await window.Tesseract.createWorker('eng');
+        var result = await state.worker.recognize(canvas);
+        return (result && result.data && result.data.text) || '';
+    }
+    async function stopOcr(state) {
+        if (state && state.worker) { try { await state.worker.terminate(); } catch (e) { } state.worker = null; }
+    }
+    /* Lossless PDF page transform (keeps text/vector/images): rotate, then
+       scale+translate the existing content stream into the new page box. */
+    function applyLosslessPageTransform(page, o) {
+        var mbW = page.getWidth(), mbH = page.getHeight();
+        var origRot = ((page.getRotation().angle || 0) % 360 + 360) % 360;
+        if (o.rotateDeg) page.setRotation(PDFLib.degrees((origRot + Number(o.rotateDeg)) % 360));
+        if (o.dimMode === 'same') return;
+        var newRot = (origRot + Number(o.rotateDeg || 0)) % 360;
+        var swapped = newRot === 90 || newRot === 270;
+        var dispW = swapped ? mbH : mbW, dispH = swapped ? mbW : mbH;
+        var dstDisp = resolveConversionPagePt(o, dispW, dispH);
+        var dstMbW = swapped ? dstDisp[1] : dstDisp[0], dstMbH = swapped ? dstDisp[0] : dstDisp[1];
+        var sc = conversionFitScale(mbW, mbH, dstMbW, dstMbH, o.fitMode);
+        page.setSize(dstMbW, dstMbH);
+        page.scaleContent(sc[0], sc[1]);
+        page.translateContent((dstMbW - mbW * sc[0]) / 2, (dstMbH - mbH * sc[1]) / 2);
+    }
+    function signatureOfCanvas(canvas) {
+        var t = conversionCanvas(16, 16);
+        t.getContext('2d').drawImage(canvas, 0, 0, 16, 16);
+        var d = t.getContext('2d').getImageData(0, 0, 16, 16).data;
+        var s = canvas.width + 'x' + canvas.height + ':';
+        for (var i = 0; i < d.length; i += 61) s += d[i] + '.';
+        return s;
+    }
+    /* Shared text-output builders from pagesLines (array of {text,cells}). */
+    async function buildTextOutput(pagesLines, o, stem, warnings) {
+        if (o.target === 'txt') {
+            var text = pagesLines.map(function (ls) { return ls.map(function (l) { return l.text; }).join('\n'); }).join('\n\n');
+            return { outputs: [{ blob: new Blob([text], { type: 'text/plain;charset=utf-8' }), name: stem + '_converted.txt' }], warnings: warnings, detail: 'Plain text extracted' };
+        }
+        if (o.target === 'csv') {
+            return { outputs: [{ blob: new Blob([csvFromPages(pagesLines)], { type: 'text/csv;charset=utf-8' }), name: stem + '_converted.csv' }], warnings: warnings, detail: 'Rows from PDF text lines (columns split by spacing)' };
+        }
+        if (o.target === 'md') {
+            return { outputs: [{ blob: new Blob([markdownFromPages(pagesLines)], { type: 'text/markdown;charset=utf-8' }), name: stem + '_converted.md' }], warnings: warnings, detail: 'Markdown with page headings and tables where columns repeat' };
+        }
+        if (o.target === 'html') {
+            var html = '<!DOCTYPE html>\n<html><head><meta charset="utf-8"><title>' + xmlEscape(stem) + '</title></head><body>\n' + htmlFromPages(pagesLines) + '\n</body></html>';
+            return { outputs: [{ blob: new Blob([html], { type: 'text/html;charset=utf-8' }), name: stem + '_converted.html' }], warnings: warnings, detail: 'HTML with page headings, paragraphs and tables' };
+        }
+        if (o.target === 'docx') {
+            var zip1 = new window.JSZip();
+            zip1.file('[Content_Types].xml', CONVERSION_DOCX_PACKAGE.contentTypes);
+            zip1.file('_rels/.rels', CONVERSION_DOCX_PACKAGE.rels);
+            zip1.file('word/document.xml', docxDocumentXml(pagesLines));
+            var zb1 = await zip1.generateAsync({ type: 'blob', compression: 'STORE' });
+            return { outputs: [{ blob: zb1, name: stem + '_converted.docx' }], warnings: warnings, detail: 'Editable text (original layout simplified)' };
+        }
+        var names = pagesLines.map(function (_, i) { return 'Page ' + (i + 1); });
+        var zip2 = new window.JSZip();
+        zip2.file('[Content_Types].xml', xlsxContentTypesXml(pagesLines.length));
+        zip2.file('_rels/.rels', CONVERSION_DOCX_PACKAGE.rels.replace('word/document.xml', 'xl/workbook.xml'));
+        zip2.file('xl/workbook.xml', xlsxWorkbookXml(names));
+        zip2.file('xl/_rels/workbook.xml.rels', xlsxWorkbookRelsXml(pagesLines.length));
+        pagesLines.forEach(function (ls, i) {
+            zip2.file('xl/worksheets/sheet' + (i + 1) + '.xml', xlsxSheetXml(ls.map(function (l) { return l.cells; })));
+        });
+        var zb2 = await zip2.generateAsync({ type: 'blob', compression: 'STORE' });
+        return { outputs: [{ blob: zb2, name: stem + '_converted.xlsx' }], warnings: warnings, detail: 'Text lines per page sheet' };
+    }
+    function asciiSafe(s) {
+        return String(s || '').replace(/[^\x20-\x7E]*/g, '');
+    }
+    function wrapLine(line, maxWidth, font, size) {
+        var words = String(line || '').split(/\s+/).filter(Boolean);
+        if (!words.length) return [''];
+        var out = [], cur = '';
+        words.forEach(function (word) {
+            var trial = cur ? cur + ' ' + word : word;
+            if (cur && font.widthOfTextAtSize(trial, size) > maxWidth) { out.push(cur); cur = word; }
+            else cur = trial;
+            while (cur && font.widthOfTextAtSize(cur, size) > maxWidth && cur.length > 1) {
+                var cut = cur.length - 1;
+                while (cut > 1 && font.widthOfTextAtSize(cur.slice(0, cut), size) > maxWidth) cut--;
+                out.push(cur.slice(0, cut)); cur = cur.slice(cut);
+            }
+        });
+        if (cur) out.push(cur);
+        return out;
+    }
+    async function linesToPdf(pagesLines, o) {
+        var pagePt = o.dimMode === 'same' ? [595.28, 841.89] : resolveConversionPagePt(o, 595.28, 841.89);
+        var doc = await PDFLib.PDFDocument.create();
+        var font = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
+        var size = 11, margin = 48, lineHeight = 15;
+        var maxW = pagePt[0] - margin * 2;
+        var perPage = Math.max(5, Math.floor((pagePt[1] - margin * 2) / lineHeight));
+        var allLines = [];
+        pagesLines.forEach(function (ls, pi) {
+            if (pi > 0) allLines.push('\f');
+            ls.forEach(function (l) { allLines.push(typeof l === 'string' ? l : (l.cells && l.cells.length > 1 ? l.cells.join('  ') : l.text)); });
+        });
+        var wrapped = [];
+        allLines.forEach(function (l) { wrapLine(asciiSafe(l), maxW, font, size).forEach(function (w) { wrapped.push(w); }); });
+        var pages = paginateLines(wrapped.filter(function (l) { return l !== '\f'; }), perPage);
+        /* paginateLines flattened page breaks; rebuild per original page instead */
+        pages = [];
+        pagesLines.forEach(function (ls) {
+            var flat = [];
+            ls.forEach(function (l) { wrapLine(asciiSafe(typeof l === 'string' ? l : (l.cells && l.cells.length > 1 ? l.cells.join('  ') : l.text)), maxW, font, size).forEach(function (w) { flat.push(w); }); });
+            paginateLines(flat, perPage).forEach(function (p) { pages.push(p); });
+        });
+        if (!pages.length) pages = [['']];
+        pages.forEach(function (lines) {
+            var pg = doc.addPage([pagePt[0], pagePt[1]]);
+            if (o.rotateDeg) pg.setRotation(PDFLib.degrees(Number(o.rotateDeg) % 360));
+            var y = pagePt[1] - margin;
+            lines.forEach(function (line) {
+                if (line) pg.drawText(line, { x: margin, y: y, size: size, font: font, color: PDFLib.rgb(0, 0, 0) });
+                y -= lineHeight;
+            });
+        });
+        return await doc.save();
+    }
+    async function officeFileToPagesLines(file) {
+        var ext = ('.' + String(file.name || '').split('.').pop()).toLowerCase();
+        if (/\.(doc|xls|ppt|rtf)$/.test(ext)) throw new Error('This old format (' + ext + ') cannot be read here — save it as .docx, .xlsx or .pptx first, then convert.');
+        if (/\.(txt|md|csv)$/.test(ext)) {
+            var text = await file.text();
+            if (ext === '.csv') return [text.split(/\r?\n/).filter(function (l) { return l.trim(); }).map(function (l) { return { text: l.trim(), cells: l.split(',').map(function (c) { return c.trim(); }) }; })];
+            return [linesFromPlainText(text)];
+        }
+        if (/\.(html|htm)$/.test(ext)) {
+            var html = await file.text();
+            try {
+                var docEl = new DOMParser().parseFromString(html, 'text/html');
+                var t = (docEl.body && docEl.body.innerText) || '';
+                return [linesFromPlainText(t)];
+            } catch (e) {
+                return [linesFromPlainText(html.replace(/<[^>]+>/g, '\n'))];
+            }
+        }
+        var zip = await window.JSZip.loadAsync(file);
+        function xmlOf(path) {
+            var entry = zip.file(path);
+            return entry ? entry.async('string') : Promise.resolve(null);
+        }
+        if (ext === '.docx') {
+            var dx = await xmlOf('word/document.xml');
+            if (!dx) throw new Error('Could not read this Word document.');
+            return [officeDocxLines(dx).map(function (t) { return { text: t, cells: [t] }; })];
+        }
+        if (ext === '.xlsx') {
+            var shared = [];
+            var ss = await xmlOf('xl/sharedStrings.xml');
+            if (ss) shared = officeSharedStrings(ss);
+            var wbXml = await xmlOf('xl/workbook.xml');
+            var relsXml = await xmlOf('xl/_rels/workbook.xml.rels');
+            var relMap = {};
+            if (relsXml) {
+                var rre = /<Relationship[^>]*>/g, rm;
+                while ((rm = rre.exec(relsXml))) {
+                    var idm = rm[0].match(/Id="([^"]+)"/), tgm = rm[0].match(/Target="([^"]+)"/);
+                    if (idm && tgm) relMap[idm[1]] = tgm[1].replace(/^\//, '').replace(/^xl\//, '');
+                }
+            }
+            var sheetIds = [];
+            if (wbXml) {
+                var sre = /<sheet[^>]*r:id="([^"]+)"/g, sm;
+                while ((sm = sre.exec(wbXml))) sheetIds.push(sm[1]);
+            }
+            if (!sheetIds.length) sheetIds = Object.keys(relMap);
+            var pages = [];
+            for (var si = 0; si < sheetIds.length; si++) {
+                var target = relMap[sheetIds[si]];
+                var sx = target ? await xmlOf(target.indexOf('xl/') === 0 ? target : 'xl/' + target) : null;
+                if (sx) pages.push(officeXlsxRows(sx, shared).map(function (t) { return { text: t, cells: t.split(/\s{2,}/) }; }));
+            }
+            if (!pages.length) throw new Error('No sheets found in this Excel file.');
+            return pages;
+        }
+        if (ext === '.pptx') {
+            var slideFiles = Object.keys(zip.files).filter(function (p) { return /^ppt\/slides\/slide\d+\.xml$/.test(p); })
+                .sort(function (a, b) { return parseInt(a.match(/(\d+)\.xml$/)[1], 10) - parseInt(b.match(/(\d+)\.xml$/)[1], 10); });
+            var spages = [];
+            for (var pi2 = 0; pi2 < slideFiles.length; pi2++) {
+                var sxml = await zip.file(slideFiles[pi2]).async('string');
+                spages.push(officePptxLines(sxml).map(function (t) { return { text: t, cells: [t] }; }));
+            }
+            if (!spages.length) throw new Error('No slides found in this PowerPoint file.');
+            return spages;
+        }
+        var content = await xmlOf('content.xml');
+        if (!content) throw new Error('Could not read this OpenDocument file.');
+        if (ext === '.ods') return [officeOdsRows(content).map(function (t) { return { text: t, cells: t.split(/\s{2,}/) }; })];
+        if (ext === '.odp') {
+            var slideRe = /<draw:page[\s\S]*?<\/draw:page>/g, sm2, opages = [];
+            while ((sm2 = slideRe.exec(content))) opages.push(officeOdtLines(sm2[0]).map(function (t) { return { text: t, cells: [t] }; }));
+            return opages.length ? opages : [officeOdtLines(content).map(function (t) { return { text: t, cells: [t] }; })];
+        }
+        return [officeOdtLines(content).map(function (t) { return { text: t, cells: [t] }; })];
+    }
+
+    async function runConversion(files, o) {
+        var kinds = {};
+        files.forEach(function (f) { kinds[conversionKindOf(f.name, f.type)] = true; });
+        var kindKeys = Object.keys(kinds);
+        if (kindKeys.length !== 1 || kindKeys[0] === 'other') {
+            if (kindKeys[0] === 'other') throw new Error('Conversion works with PDF, image and Office files on this device. This file type is not supported here.');
+            throw new Error('Please choose files of one type at a time: all PDFs, all images, or all Office files.');
+        }
+        var kind = kindKeys[0];
+        if (conversionTargetsFor(kind).indexOf(o.target) === -1) throw new Error('This file type cannot convert to ' + o.target.toUpperCase() + ' here.');
+        await loadConversionDeps();
+        var warnings = [];
+        var TEXT_TARGETS = ['docx', 'xlsx', 'txt', 'csv', 'md', 'html'];
+        if (TEXT_TARGETS.indexOf(o.target) !== -1 && (o.dimMode !== 'same' || o.rotateDeg || (o.compressMode !== 'none' && o.compressMode !== 'same'))) {
+            warnings.push('Dimension, size and rotation do not apply to Word, Excel, Text, CSV, Markdown or HTML output — they apply to PDF and image output.');
+        }
+        var targetBytes = o.compressMode === 'target' && o.targetKb ? o.targetKb * 1024 : null;
+
+        if (kind === 'office') {
+            var officeOuts = [];
+            for (var oi3 = 0; oi3 < files.length; oi3++) {
+                var olines = await officeFileToPagesLines(files[oi3]);
+                var obytes = await linesToPdf(olines, o);
+                officeOuts.push({ blob: new Blob([obytes], { type: 'application/pdf' }), name: conversionStem(files[oi3].name) + '_converted.pdf' });
+            }
+            if (o.compressMode === 'target' || o.compressMode === 'quality') warnings.push('Size options do not apply to Office conversion — the result is a simple text-layout PDF.');
+            warnings.push('Office conversion keeps the text (simple layout) — original formatting and pictures are not preserved. For a faithful copy, use LibreOffice or Word\'s own PDF export.');
+            return { outputs: officeOuts, warnings: warnings, detail: 'Simple text-layout PDF generated on this device' };
+        }
+
+        if (kind === 'image') {
+            var canvases = [], fileBytes = [], sameQs = [];
+            for (var ci = 0; ci < files.length; ci++) {
+                canvases.push(rotateConversionCanvas(await loadImageCanvas(files[ci]), o.rotateDeg));
+                var fb2 = new Uint8Array(await files[ci].arrayBuffer());
+                fileBytes.push(fb2);
+                sameQs.push(isJpegBytes(fb2) ? estimateJpegQuality(fb2) : null);
+            }
+            var untouched = o.dimMode === 'same' && !o.rotateDeg;
+            function sourceFormat(i) {
+                var b = fileBytes[i];
+                if (isJpegBytes(b)) return 'jpg';
+                if (b.length > 3 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47) return 'png';
+                if (b.length > 11 && String.fromCharCode(b[8], b[9], b[10], b[11]) === 'WEBP') return 'webp';
+                return null;
+            }
+            if (TEXT_TARGETS.indexOf(o.target) !== -1) {
+                var ocrState = { worker: null }, opages = [];
+                try {
+                    for (var ti = 0; ti < canvases.length; ti++) opages.push(linesFromPlainText(await ocrCanvasText(canvases[ti], ocrState)));
+                } finally { await stopOcr(ocrState); }
+                var builtText = await buildTextOutput(opages, o, files.length === 1 ? conversionStem(files[0].name) : 'images', warnings);
+                builtText.detail = 'OCR text from image(s) (free Tesseract, on this device)';
+                builtText.previewBlob = await canvasToBlobPromise(scaleConversionCanvas(canvases[0], Math.min(1, 480 / canvases[0].width)), 'image/jpeg', 0.82);
+                return builtText;
+            }
+            if (o.target === 'pdf') {
+                var steps = o.compressMode === 'quality' ? [[1, CONVERSION_QUALITY_JPEG[o.qualityLevel] || 72]]
+                    : o.compressMode === 'target' ? [[1, 88], [0.85, 80], [0.7, 72], [0.55, 62], [0.4, 52], [0.3, 42]]
+                    : o.compressMode === 'same' ? [[1, 95]] : [[1, 88]];
+                var built = null;
+                for (var si = 0; si < steps.length; si++) {
+                    var doc = await PDFLib.PDFDocument.create();
+                    for (var ii = 0; ii < canvases.length; ii++) {
+                        var src = canvases[ii];
+                        var scaled = steps[si][0] < 1 ? scaleConversionCanvas(src, steps[si][0]) : src;
+                        var pt = resolveConversionPagePt(o, scaled.width / 96 * 72, scaled.height / 96 * 72);
+                        var fitted = fitConversionCanvas(scaled, pt[0] / 72 * 96, pt[1] / 72 * 96, o.fitMode);
+                        var qHere = o.compressMode === 'same' ? (sameQs[ii] || 95) : steps[si][1];
+                        var jb = await canvasToBlobPromise(fitted, 'image/jpeg', qHere / 100);
+                        var emb = await doc.embedJpg(await jb.arrayBuffer());
+                        var pg = doc.addPage([pt[0], pt[1]]);
+                        pg.drawImage(emb, { x: 0, y: 0, width: pt[0], height: pt[1] });
+                    }
+                    var bytes = await doc.save();
+                    built = { bytes: bytes, scale: steps[si][0], q: steps[si][1] };
+                    if (!targetBytes || bytes.length <= targetBytes) break;
+                }
+                if (targetBytes && built.bytes.length > targetBytes) warnings.push('Smallest PDF still above target size — try a larger KB value.');
+                var stem = files.length === 1 ? conversionStem(files[0].name) : 'images';
+                var pdfDetail = o.compressMode === 'same'
+                    ? 'Same quality — each image keeps its original JPEG quality' + (untouched && o.dimMode === 'same' ? '' : ' (re-encoded only where size/rotation changed)')
+                    : 'JPEG quality ' + built.q + (built.scale < 1 ? ', images scaled ' + Math.round(built.scale * 100) + '%' : '');
+                return { outputs: [{ blob: new Blob([built.bytes], { type: 'application/pdf' }), name: stem + '_converted.pdf' }], warnings: warnings, detail: pdfDetail, previewBlob: await canvasToBlobPromise(fitConversionCanvas(canvases[0], 480, Math.max(1, Math.round(480 * canvases[0].height / canvases[0].width)), 'fit'), 'image/jpeg', 0.82) };
+            }
+            var outs = [], detail = '';
+            for (var oi = 0; oi < canvases.length; oi++) {
+                var outFmt = o.target, encBlob = null, encDetail = '';
+                if (o.compressMode === 'same' && untouched && sourceFormat(oi) === o.target) {
+                    /* truly unchanged: copy the original bytes, no re-encode at all */
+                    encBlob = new Blob([fileBytes[oi]], { type: o.target === 'jpg' ? 'image/jpeg' : o.target === 'webp' ? 'image/webp' : 'image/png' });
+                    encDetail = 'Same quality — original file copied unchanged';
+                } else {
+                    var px = resolveConversionImagePx(o, canvases[oi].width, canvases[oi].height);
+                    var fitted2 = fitConversionCanvas(canvases[oi], px[0], px[1], o.fitMode);
+                    var budget = targetBytes ? Math.floor(targetBytes / canvases.length) : null;
+                    var enc = await encodeConvertedCanvas(fitted2, o.target, o, budget, sameQs[oi]);
+                    encBlob = enc.blob; encDetail = enc.detail; outFmt = enc.format || o.target;
+                }
+                detail = encDetail;
+                outs.push({ blob: encBlob, name: conversionStem(files[oi].name) + '_converted.' + outFmt });
+            }
+            return { outputs: outs, warnings: warnings, detail: detail, previewBlob: outs.length === 1 && outs[0].name.endsWith('.jpg') ? outs[0].blob : await canvasToBlobPromise(scaleConversionCanvas(canvases[0], Math.min(1, 480 / canvases[0].width)), 'image/jpeg', 0.82) };
+        }
+
+        /* PDF input */
+        var fileBuffers = [];
+        for (var bi = 0; bi < files.length; bi++) fileBuffers.push(new Uint8Array(await files[bi].arrayBuffer()));
+
+        async function previewOfPdfBytes(bytes) {
+            try {
+                var pdoc2 = await window.pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
+                var pg0 = await pdoc2.getPage(1);
+                var cv0 = await renderPdfPageCanvas(pg0, 100);
+                pg0.cleanup(); await pdoc2.destroy();
+                return await canvasToBlobPromise(scaleConversionCanvas(cv0, Math.min(1, 480 / cv0.width)), 'image/jpeg', 0.82);
+            } catch (e) { return null; }
+        }
+
+        if (o.target === 'pdf') {
+            var stemPdf = files.length === 1 ? conversionStem(files[0].name) : 'merged';
+            if (o.compressMode === 'same' || o.compressMode === 'none') {
+                /* Lossless: rotate/resize page boxes, merge by copying pages.
+                   Text, vectors and embedded images are never rasterized. */
+                var outDoc = await PDFLib.PDFDocument.create();
+                for (var mi = 0; mi < fileBuffers.length; mi++) {
+                    var srcDoc = await PDFLib.PDFDocument.load(fileBuffers[mi].slice(0));
+                    srcDoc.getPages().forEach(function (pgx) { applyLosslessPageTransform(pgx, o); });
+                    var copied = await outDoc.copyPages(srcDoc, srcDoc.getPageIndices());
+                    copied.forEach(function (cp) { outDoc.addPage(cp); });
+                }
+                var mergedBytes = await outDoc.save();
+                var how = files.length > 1 ? 'Merged ' + files.length + ' PDFs' : 'Converted';
+                return { outputs: [{ blob: new Blob([mergedBytes], { type: 'application/pdf' }), name: stemPdf + '_converted.pdf' }], warnings: warnings, detail: how + ' — lossless, original quality kept (no compression)', previewBlob: await previewOfPdfBytes(mergedBytes) };
+            }
+            warnings.push('Resizing/compressing a PDF rebuilds pages as images — text will no longer be selectable in the output. Pick "Same quality" to keep the original PDF untouched.');
+            var pageCanvases = [], pagePts = [];
+            for (var fi2 = 0; fi2 < fileBuffers.length; fi2++) {
+                var pdfN = await window.pdfjsLib.getDocument({ data: fileBuffers[fi2].slice(0) }).promise;
+                for (var pn = 1; pn <= pdfN.numPages; pn++) {
+                    var pageN = await pdfN.getPage(pn);
+                    var vpN = pageN.getViewport({ scale: 1 });
+                    /* pdf.js viewport already includes the page's own rotation */
+                    pagePts.push(resolveConversionPagePt(o, vpN.width, vpN.height));
+                    pageCanvases.push(rotateConversionCanvas(await renderPdfPageCanvas(pageN, 300), o.rotateDeg));
+                    pageN.cleanup();
+                }
+                await pdfN.destroy();
+            }
+            var steps2 = o.compressMode === 'quality' ? [[CONVERSION_QUALITY_DPI[o.qualityLevel] || 150, CONVERSION_QUALITY_JPEG[o.qualityLevel] || 72]]
+                : [[200, 85], [175, 80], [150, 72], [125, 64], [100, 55], [85, 46], [72, 38]];
+            var built2 = null;
+            for (var sj = 0; sj < steps2.length; sj++) {
+                var od = await PDFLib.PDFDocument.create();
+                for (var pj = 0; pj < pageCanvases.length; pj++) {
+                    var twPx = Math.max(1, Math.round(pagePts[pj][0] / 72 * steps2[sj][0]));
+                    var thPx = Math.max(1, Math.round(pagePts[pj][1] / 72 * steps2[sj][0]));
+                    var jb2 = await canvasToBlobPromise(fitConversionCanvas(pageCanvases[pj], twPx, thPx, o.fitMode), 'image/jpeg', steps2[sj][1] / 100);
+                    var emb2 = await od.embedJpg(await jb2.arrayBuffer());
+                    var pg2 = od.addPage([pagePts[pj][0], pagePts[pj][1]]);
+                    pg2.drawImage(emb2, { x: 0, y: 0, width: pagePts[pj][0], height: pagePts[pj][1] });
+                }
+                var bb = await od.save();
+                built2 = { bytes: bb, dpi: steps2[sj][0], q: steps2[sj][1] };
+                if (o.compressMode !== 'target' || !targetBytes || bb.length <= targetBytes) break;
+            }
+            if (targetBytes && built2.bytes.length > targetBytes) warnings.push('Smallest PDF still above target size — try a larger KB value.');
+            return { outputs: [{ blob: new Blob([built2.bytes], { type: 'application/pdf' }), name: stemPdf + '_converted.pdf' }], warnings: warnings, detail: 'Rebuilt at ' + built2.dpi + ' DPI, JPEG quality ' + built2.q, previewBlob: await canvasToBlobPromise(scaleConversionCanvas(pageCanvases[0], Math.min(1, 480 / pageCanvases[0].width)), 'image/jpeg', 0.82) };
+        }
+
+        if (o.target === 'extract') {
+            var extracted = [], seenSig = {};
+            function canvasFromBitmap(bm) {
+                var c = conversionCanvas(bm.width, bm.height);
+                c.getContext('2d').drawImage(bm, 0, 0);
+                return c;
+            }
+            function canvasFromInline(img) {
+                var c = conversionCanvas(img.width, img.height);
+                var ctx = c.getContext('2d');
+                var out = ctx.createImageData(img.width, img.height);
+                var d = img.data;
+                for (var px2 = 0; px2 < img.width * img.height; px2++) {
+                    var r, g, b;
+                    if (img.kind === 1) { r = g = b = d[px2]; }
+                    else if (img.kind === 3) { var cc = d[px2 * 4], mm = d[px2 * 4 + 1], yy = d[px2 * 4 + 2], kk = d[px2 * 4 + 3]; r = 255 - Math.min(255, cc + kk); g = 255 - Math.min(255, mm + kk); b = 255 - Math.min(255, yy + kk); }
+                    else { r = d[px2 * 3]; g = d[px2 * 3 + 1]; b = d[px2 * 3 + 2]; }
+                    out.data[px2 * 4] = r; out.data[px2 * 4 + 1] = g; out.data[px2 * 4 + 2] = b; out.data[px2 * 4 + 3] = 255;
+                }
+                ctx.putImageData(out, 0, 0);
+                return c;
+            }
+            for (var ei = 0; ei < fileBuffers.length; ei++) {
+                var edoc = await window.pdfjsLib.getDocument({ data: fileBuffers[ei].slice(0) }).promise;
+                var revOps = {};
+                Object.keys(window.pdfjsLib.OPS).forEach(function (k) { revOps[window.pdfjsLib.OPS[k]] = k; });
+                for (var ep = 1; ep <= edoc.numPages; ep++) {
+                    var epage = await edoc.getPage(ep);
+                    var oplist = await epage.getOperatorList();
+                    for (var oi4 = 0; oi4 < oplist.fnArray.length; oi4++) {
+                        var opName = revOps[oplist.fnArray[oi4]];
+                        var exCanvas = null;
+                        if (opName === 'paintImageXObject' || opName === 'paintJpegXObject') {
+                            var xname = oplist.argsArray[oi4][0];
+                            var xobj = await new Promise(function (res2) {
+                                var done = false;
+                                try { epage.objs.get(xname, function (o3) { if (!done) { done = true; res2(o3); } }); } catch (e3) { if (!done) { done = true; res2(null); } }
+                                setTimeout(function () { if (!done) { done = true; res2(null); } }, 3000);
+                            });
+                            if (xobj && xobj.bitmap) exCanvas = canvasFromBitmap(xobj.bitmap);
+                            else if (xobj && xobj.data && xobj.data.length) {
+                                var rawBlob = new Blob([xobj.data], { type: 'image/jpeg' });
+                                try { exCanvas = await loadImageCanvas(new File([rawBlob], 'x.jpg', { type: 'image/jpeg' })); } catch (e4) { exCanvas = null; }
+                            }
+                        } else if (opName === 'paintInlineImageXObject') {
+                            var idata = oplist.argsArray[oi4][0];
+                            if (idata && idata.data) { try { exCanvas = canvasFromInline(idata); } catch (e5) { exCanvas = null; } }
+                        }
+                        if (!exCanvas) continue;
+                        if (o.rotateDeg) exCanvas = rotateConversionCanvas(exCanvas, o.rotateDeg);
+                        var sig = signatureOfCanvas(exCanvas);
+                        if (seenSig[sig]) continue;
+                        seenSig[sig] = true;
+                        var exOut = exCanvas, exFmt = 'png', exBlob = null, exDetail = 'PNG lossless at original resolution';
+                        if (o.dimMode !== 'same') {
+                            var esz = resolveConversionImagePx(o, exCanvas.width, exCanvas.height);
+                            exOut = fitConversionCanvas(exCanvas, esz[0], esz[1], o.fitMode);
+                        }
+                        if (o.compressMode === 'target' || o.compressMode === 'quality') {
+                            var eenc = await encodeConvertedCanvas(exOut, 'jpg', o, targetBytes, null);
+                            exBlob = eenc.blob; exFmt = eenc.format || 'jpg'; exDetail = eenc.detail;
+                        } else {
+                            exBlob = await canvasToBlobPromise(exOut, 'image/png');
+                        }
+                        extracted.push({ blob: exBlob, name: conversionStem(files[ei].name) + '_img' + ('0' + (extracted.length + 1)).slice(-2) + '.' + exFmt, detail: exDetail });
+                    }
+                    epage.cleanup();
+                }
+                await edoc.destroy();
+            }
+            if (!extracted.length) throw new Error('No embedded images found in this PDF (it may be text/vector only). Use JPG conversion to render pages as images.');
+            return { outputs: extracted.map(function (x) { return { blob: x.blob, name: x.name }; }), warnings: warnings, detail: 'Extracted ' + extracted.length + ' embedded image(s) — ' + extracted[0].detail, previewBlob: extracted[0].blob && extracted[0].name.endsWith('.jpg') ? extracted[0].blob : null };
+        }
+
+        if (o.target === 'jpg' || o.target === 'png' || o.target === 'webp') {
+            var allOuts = [], imgDetail = '';
+            for (var fi = 0; fi < fileBuffers.length; fi++) {
+                var pdoc = await window.pdfjsLib.getDocument({ data: fileBuffers[fi].slice(0) }).promise;
+                var streams = [];
+                for (var pp = 1; pp <= pdoc.numPages; pp++) {
+                    var ppage = await pdoc.getPage(pp);
+                    streams.push(rotateConversionCanvas(await renderPdfPageCanvas(ppage, 300), o.rotateDeg));
+                    ppage.cleanup();
+                }
+                await pdoc.destroy();
+                for (var qi = 0; qi < streams.length; qi++) {
+                    var sz = resolveConversionImagePx(o, streams[qi].width, streams[qi].height);
+                    var fc = fitConversionCanvas(streams[qi], sz[0], sz[1], o.fitMode);
+                    var enc2 = await encodeConvertedCanvas(fc, o.target, o, targetBytes ? Math.floor(targetBytes / streams.length) : null, o.compressMode === 'same' ? 95 : null);
+                    imgDetail = enc2.detail;
+                    var nm = conversionStem(files[fi].name) + '_page' + ('0' + (qi + 1)).slice(-2) + '.' + (enc2.format || o.target);
+                    allOuts.push({ blob: enc2.blob, name: nm });
+                }
+            }
+            return { outputs: allOuts, warnings: warnings, detail: imgDetail, previewBlob: allOuts.length === 1 && allOuts[0].name.endsWith('.jpg') ? allOuts[0].blob : null };
+        }
+
+        if (files.length > 1) throw new Error('Word, Excel, Text, CSV, Markdown and HTML conversion works on one PDF at a time.');
+        var doc2 = await window.pdfjsLib.getDocument({ data: fileBuffers[0].slice(0) }).promise;
+        var pagesLines = [], ocrState2 = { worker: null }, ocrUsed = false;
+        try {
+            for (var tp = 1; tp <= doc2.numPages; tp++) {
+                var tpage = await doc2.getPage(tp);
+                var tc = await tpage.getTextContent();
+                var items = (tc.items || []).map(function (it) {
+                    return { str: it.str, x: it.transform ? it.transform[4] : 0, y: it.transform ? it.transform[5] : 0, width: it.width || 0, hasEOL: !!it.hasEOL };
+                });
+                var plines = pdfTextLines(items);
+                var chars = plines.reduce(function (s, l) { return s + l.text.length; }, 0);
+                if (chars < 8) {
+                    /* scanned/image-only page: OCR the rendered page on-device */
+                    var oc = await renderPdfPageCanvas(tpage, 300);
+                    var otext = await ocrCanvasText(oc, ocrState2);
+                    var olines = linesFromPlainText(otext);
+                    if (olines.length) { plines = olines; ocrUsed = true; }
+                }
+                pagesLines.push(plines);
+                tpage.cleanup();
+            }
+        } finally {
+            await doc2.destroy();
+            await stopOcr(ocrState2);
+        }
+        if (ocrUsed) warnings.push('One or more scanned pages had no embedded text, so OCR (free Tesseract, on this device) was used — check names/numbers carefully.');
+        var builtText2 = await buildTextOutput(pagesLines, o, conversionStem(files[0].name), warnings);
+        if (ocrUsed) builtText2.detail = (builtText2.detail || '') + ' · OCR used for scanned page(s)';
+        return builtText2;
+    }
+
+    /* ══════════════════════════════════════════════════════════
+       CONVERSION — panel UI (same tokens/components as Vault &
+       Splitwise: Panel, Icon, Chip, INPUT/LABEL/HINT/CARD, .btn).
+       ══════════════════════════════════════════════════════════ */
+    function Conversion(props) {
+        var Panel = props.Panel, Icon = props.Icon, onClose = props.onClose, addToast = props.addToast;
+        var React = window.React;
+        var useState = React.useState, useEffect = React.useEffect, useRef = React.useRef;
+
+        var [isMobile, setIsMobile] = useState(function () {
+            return typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
+        });
+        useEffect(function () {
+            if (typeof window === 'undefined' || !window.matchMedia) return;
+            var mq = window.matchMedia('(max-width: 640px)');
+            var onChange = function () { setIsMobile(mq.matches); };
+            onChange();
+            if (mq.addEventListener) mq.addEventListener('change', onChange); else if (mq.addListener) mq.addListener(onChange);
+            return function () {
+                if (mq.removeEventListener) mq.removeEventListener('change', onChange); else if (mq.removeListener) mq.removeListener(onChange);
+            };
+        }, []);
+
+        var [files, setFiles] = useState([]);
+        var [target, setTarget] = useState('pdf');
+        var [dimMode, setDimMode] = useState('same');
+        var [preset, setPreset] = useState('A4');
+        var [specW, setSpecW] = useState('');
+        var [specH, setSpecH] = useState('');
+        var [specUnit, setSpecUnit] = useState('mm');
+        var [lockRatio, setLockRatio] = useState(true);
+        var [fitMode, setFitMode] = useState('fit');
+        var [compressMode, setCompressMode] = useState('none');
+        var [targetNum, setTargetNum] = useState('500');
+        var [targetUnit, setTargetUnit] = useState('KB');
+        var [qualityLevel, setQualityLevel] = useState(5);
+        var [rotateDeg, setRotateDeg] = useState(0);
+        var [busy, setBusy] = useState(false);
+        var [busyText, setBusyText] = useState('');
+        var [error, setError] = useState('');
+        var [result, setResult] = useState(null);
+        var fileInputRef = useRef(null);
+        var photoInputRef = useRef(null);
+        var previewUrlRef = useRef(null);
+
+        var kinds = {};
+        files.forEach(function (f) { kinds[conversionKindOf(f.name, f.type)] = true; });
+        var kindKeys = Object.keys(kinds);
+        var mixed = kindKeys.length > 1;
+        var kind = kindKeys.length === 1 ? kindKeys[0] : null;
+        var allowed = kind ? conversionTargetsFor(kind) : CONVERSION_FORMATS.map(function (f) { return f.key; });
+        var originalBytes = files.reduce(function (s, f) { return s + f.size; }, 0);
+        var textOnly = ['docx', 'xlsx', 'txt', 'csv', 'md', 'html'].indexOf(target) !== -1;
+        var sectionOff = textOnly ? { opacity: 0.45, pointerEvents: 'none' } : null;
+
+        useEffect(function () {
+            if (kind && conversionTargetsFor(kind).indexOf(target) === -1) {
+                var t = conversionTargetsFor(kind);
+                if (t.length) setTarget(t[0]);
+            }
+        }, [kind]);
+
+        function toast(msg, type) { if (addToast) addToast(msg, type); }
+        function addFiles(list) {
+            var incoming = Array.prototype.slice.call(list || []);
+            if (!incoming.length) return;
+            setError(''); setResult(null);
+            setFiles(function (prev) {
+                var next = prev.slice();
+                incoming.forEach(function (f) {
+                    if (!next.some(function (x) { return x.name === f.name && x.size === f.size; })) next.push(f);
+                });
+                return next;
+            });
+        }
+        function removeFile(i) {
+            setFiles(function (prev) { return prev.filter(function (_, j) { return j !== i; }); });
+            setResult(null);
+        }
+        function clearPreview() {
+            if (previewUrlRef.current) { try { URL.revokeObjectURL(previewUrlRef.current); } catch (e) { } previewUrlRef.current = null; }
+        }
+        useEffect(function () { return clearPreview; }, []);
+
+        function downloadResult() {
+            if (!result) return;
+            var url = URL.createObjectURL(result.blob);
+            var a = document.createElement('a');
+            a.href = url; a.download = result.name;
+            document.body.appendChild(a); a.click();
+            setTimeout(function () { try { URL.revokeObjectURL(url); a.remove(); } catch (e) { } }, 800);
+        }
+        function formatChip(f) {
+            var ok = allowed.indexOf(f.key) !== -1;
+            var on = target === f.key;
+            return h('button', {
+                key: f.key, type: 'button', className: 'btn', 'aria-pressed': on, disabled: !ok,
+                style: Object.assign({}, BTN_SM, { flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 5, minHeight: isMobile ? 40 : undefined }, on ? { background: 'var(--blue)', borderColor: 'var(--blue)', color: '#fff', fontWeight: 600 } : null, ok ? null : { opacity: 0.4 }),
+                onClick: function () { setTarget(f.key); }
+            }, f.label);
+        }
+        function dimChip(value, label, sub) {
+            var on = dimMode === value;
+            return h('label', {
+                key: value,
+                style: Object.assign({}, CARD, { flex: '1 1 0', minWidth: 0, textAlign: 'center', cursor: 'pointer', padding: '10px 8px', background: on ? 'var(--blue-dim)' : 'var(--bg3)', borderColor: on ? 'var(--blue)' : 'var(--border)' })
+            },
+                h('input', { type: 'radio', name: 'conversion-dim', checked: on, 'aria-label': label, style: { display: 'none' }, onChange: function () { setDimMode(value); } }),
+                h('div', { style: { fontSize: 13, fontWeight: 700, color: on ? 'var(--blue)' : 'var(--text)' } }, label),
+                h('div', { style: { fontSize: 11, color: 'var(--text3)', marginTop: 2 } }, sub));
+        }
+        function sectionTitle(text) {
+            return h('div', { style: { fontSize: 13, fontWeight: 700, color: 'var(--text)', marginBottom: 8 } }, text);
+        }
+
+        function doConvert() {
+            setError('');
+            if (!files.length || mixed || busy) return;
+            if (dimMode === 'specific' && !specW && !specH) { setError('Specific size: enter a width, a height, or both.'); return; }
+            var targetKb = null;
+            if (compressMode === 'target') {
+                var n = parseFloat(targetNum);
+                if (!n || n <= 0) { setError('Enter a target size (for example 500 KB), or tap a preset below.'); return; }
+                targetKb = Math.round(targetUnit === 'MB' ? n * 1024 : n);
+            }
+            clearPreview();
+            setResult(null);
+            setBusy(true);
+            setBusyText('Converting on this device… large files can take a minute.');
+            runConversion(files, {
+                target: target, dimMode: dimMode, preset: preset,
+                w: specW === '' ? null : Number(specW), h: specH === '' ? null : Number(specH),
+                unit: specUnit, lockRatio: lockRatio, fitMode: fitMode,
+                compressMode: compressMode, targetKb: targetKb, qualityLevel: Number(qualityLevel), rotateDeg: Number(rotateDeg)
+            }).then(function (res) {
+                var outputs = res.outputs;
+                var deliver = null;
+                if (outputs.length === 1) {
+                    deliver = outputs[0];
+                } else {
+                    return loadConversionDeps().then(function () {
+                        var zip = new window.JSZip();
+                        outputs.forEach(function (o2) { zip.file(o2.name, o2.blob); });
+                        return zip.generateAsync({ type: 'blob', compression: 'STORE' }).then(function (zb) {
+                            deliver = { blob: zb, name: conversionStem(files[0].name) + '_converted.zip' };
+                            finish(deliver, res, outputs[0]);
+                        });
+                    });
+                }
+                finish(deliver, res, outputs[0]);
+            }).catch(function (e) {
+                setError(String((e && e.message) || e || 'Conversion failed.'));
+            }).then(function () { setBusy(false); setBusyText(''); });
+        }
+        function finish(deliver, res, firstOut) {
+            var previewUrl = null;
+            if (res.previewBlob) { previewUrl = URL.createObjectURL(res.previewBlob); previewUrlRef.current = previewUrl; }
+            else if (firstOut && /\.(jpe?g|png)$/i.test(firstOut.name)) { previewUrl = URL.createObjectURL(firstOut.blob); previewUrlRef.current = previewUrl; }
+            var saved = originalBytes > 0 ? Math.round(1000 * (originalBytes - deliver.blob.size) / originalBytes) / 10 : 0;
+            setResult({ blob: deliver.blob, name: deliver.name, previewUrl: previewUrl, detail: res.detail || '', warnings: res.warnings || [], saved: saved });
+            toast('Converted ✓ ' + deliver.name, 'success');
+        }
+
+        var savedTxt = result ? (result.saved > 0 ? ' (−' + result.saved + '% smaller)' : result.saved < 0 ? ' (+' + Math.abs(result.saved) + '% larger)' : '') : '';
+
+        var body = h('div', { className: 'conversion-body', style: { padding: isMobile ? '10px 10px 20px' : '12px 14px', overflowY: 'auto', overflowX: 'hidden', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 760, width: '100%', margin: '0 auto', boxSizing: 'border-box' } },
+            /* intro */
+            h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+                h('span', { style: { fontSize: 12.5, color: 'var(--text3)', flex: '1 1 240px', lineHeight: 1.55 } },
+                    'Convert a PDF, image or Office file, set the output size, optionally shrink it to a target KB and rotate it — all in one step. Pick Same quality to keep the original quality untouched. Everything runs free in your browser (pdf.js · pdf-lib · Tesseract OCR); files never leave this device.'),
+                h('label', { className: 'btn primary', style: Object.assign({}, BTN_SM, { cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5, background: 'var(--blue)', border: 'none', color: '#fff', fontWeight: 700, justifyContent: isMobile ? 'center' : undefined, flex: isMobile ? '1 1 100%' : undefined, minHeight: isMobile ? 42 : undefined }) },
+                    h(Icon, { name: 'Upload', size: 13 }), ' Add files',
+                    h('input', { ref: fileInputRef, type: 'file', multiple: true, accept: '.pdf,.jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff,.gif,.docx,.xlsx,.pptx,.odt,.ods,.odp,.txt,.md,.html,.htm,.csv,.doc,.xls,.ppt', 'aria-label': 'Choose PDF, image or Office files', style: { display: 'none' }, onChange: function (e) { addFiles(e.target.files); e.target.value = ''; } })),
+                h('label', { className: 'btn', style: Object.assign({}, BTN_SM, { cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5, justifyContent: isMobile ? 'center' : undefined, flex: isMobile ? '1 1 100%' : undefined, minHeight: isMobile ? 42 : undefined }) },
+                    h(Icon, { name: 'Image', size: 13 }), ' Take photo',
+                    h('input', { ref: photoInputRef, type: 'file', accept: 'image/*', capture: 'environment', 'aria-label': 'Take a photo', style: { display: 'none' }, onChange: function (e) { addFiles(e.target.files); e.target.value = ''; } }))),
+            mixed ? h('div', { style: { fontSize: 12.5, color: 'var(--amber)', lineHeight: 1.55 } }, 'Mixed file types selected — please use all PDFs, or all images (they convert separately).') : null,
+            kind === 'other' ? h('div', { style: { fontSize: 12.5, color: 'var(--amber)', lineHeight: 1.55 } }, 'This file type is not supported here. Use a PDF, an image (JPG/PNG/WebP…), or an Office file (.docx/.xlsx/.pptx/.odt/.ods/.odp).') : null,
+            kind === 'office' ? h('div', { style: HINT }, 'Office files convert to a simple text-layout PDF on this device (formatting/pictures simplified). For a faithful copy, use LibreOffice in the standalone converter.') : null,
+            files.length ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+                files.map(function (f, i) {
+                    var fk = conversionKindOf(f.name, f.type);
+                    return h('div', { key: f.name + '-' + i, style: Object.assign({}, CARD, { display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px' }) },
+                        h(IconTile, { Icon: Icon, icon: fk === 'image' ? 'Image' : 'FileText', tone: fk === 'pdf' ? 'var(--red)' : 'var(--blue)', size: 36 }),
+                        h('div', { style: { flex: 1, minWidth: 0 } },
+                            h('div', { style: { fontSize: 13, fontWeight: 600, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, f.name),
+                            h('div', { style: { fontSize: 11, color: 'var(--text3)' } }, formatConversionBytes(f.size) + (fk === 'pdf' ? ' · PDF' : fk === 'image' ? ' · Image' : fk === 'office' ? ' · Office' : ''))),
+                        h('button', { type: 'button', className: 'btn', 'aria-label': 'Remove ' + f.name, style: Object.assign({}, BTN_SM, { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 36, minHeight: 36, padding: 0 }), onClick: function () { removeFile(i); } },
+                            h(Icon, { name: 'X', size: 13 })));
+                })) : null,
+            /* format */
+            h('div', { style: CARD },
+                sectionTitle('Convert to'),
+                h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' }, role: 'group', 'aria-label': 'Output format' },
+                    CONVERSION_FORMATS.map(formatChip),
+                    kind === 'pdf' ? h('button', {
+                        type: 'button', className: 'btn', 'aria-pressed': target === 'extract',
+                        style: Object.assign({}, BTN_SM, { flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 5, minHeight: isMobile ? 40 : undefined }, target === 'extract' ? { background: 'var(--blue)', borderColor: 'var(--blue)', color: '#fff', fontWeight: 600 } : null),
+                        onClick: function () { setTarget('extract'); }
+                    }, 'Extract images') : null),
+                h('div', { style: Object.assign({}, HINT, { marginTop: 8 }) },
+                    kind === 'office' ? 'Office files convert to PDF with a simple text layout (see note above).'
+                    : kind === 'image' ? 'Images convert to PDF, JPG, PNG or WebP — or OCR them on this device to Text, Word, Excel, CSV, Markdown or HTML.'
+                    : kind === 'pdf' && files.length > 1 && target === 'pdf' ? 'Multiple PDFs will be merged into one PDF.'
+                    : kind === 'pdf' ? 'PDFs can convert to every format above, or Extract their embedded images at original resolution. Scanned pages are OCRed automatically for text outputs.'
+                    : 'Add a PDF, image or Office file to see its conversions.')),
+            /* dimension */
+            h('div', { style: Object.assign({}, CARD, sectionOff || {}) },
+                sectionTitle('Output dimension'),
+                h('div', { style: { display: 'flex', gap: 8 } },
+                    dimChip('same', 'Same', 'Original size'),
+                    dimChip('preset', 'Sample size', 'Ready presets'),
+                    dimChip('specific', 'Specific', 'My own W × H')),
+                dimMode === 'preset' ? h('div', { style: { marginTop: 10 } },
+                    h('label', { style: LABEL }, 'Sample size'),
+                    h('select', { className: 'fselect', value: preset, 'aria-label': 'Sample size preset', style: INPUT, onChange: function (e) { setPreset(e.target.value); } },
+                        h('option', { value: 'A4' }, 'A4 — 210 × 297 mm'),
+                        h('option', { value: 'A5' }, 'A5 — 148 × 210 mm'),
+                        h('option', { value: 'A6' }, 'A6 — 105 × 148 mm'),
+                        h('option', { value: 'LETTER' }, 'US Letter — 8.5 × 11 in'),
+                        h('option', { value: 'LEGAL' }, 'US Legal — 8.5 × 14 in'),
+                        h('option', { value: 'W800' }, 'Width 800 px'),
+                        h('option', { value: 'W1240' }, 'Width 1240 px (A4 @150dpi)'),
+                        h('option', { value: 'W2480' }, 'Width 2480 px (A4 @300dpi)'))) : null,
+                dimMode === 'specific' ? h('div', { style: { marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 } },
+                    h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+                        h('div', { style: { flex: '1 1 110px' } },
+                            h('label', { style: LABEL }, 'Width'),
+                            h('input', { className: 'finput', type: 'number', inputMode: 'decimal', min: '0', step: 'any', value: specW, placeholder: '210', 'aria-label': 'Width', style: INPUT, onChange: function (e) { setSpecW(e.target.value); } })),
+                        h('div', { style: { flex: '1 1 110px' } },
+                            h('label', { style: LABEL }, 'Height'),
+                            h('input', { className: 'finput', type: 'number', inputMode: 'decimal', min: '0', step: 'any', value: specH, placeholder: '297', 'aria-label': 'Height', style: INPUT, onChange: function (e) { setSpecH(e.target.value); } })),
+                        h('div', { style: { flex: '1 1 90px' } },
+                            h('label', { style: LABEL }, 'Unit'),
+                            h('select', { className: 'fselect', value: specUnit, 'aria-label': 'Dimension unit', style: INPUT, onChange: function (e) { setSpecUnit(e.target.value); } },
+                                h('option', { value: 'mm' }, 'mm'), h('option', { value: 'inch' }, 'inch'), h('option', { value: 'px' }, 'px')))),
+                    h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, color: 'var(--text2)', cursor: 'pointer', minHeight: 36 } },
+                        h('input', { type: 'checkbox', checked: lockRatio, onChange: function (e) { setLockRatio(e.target.checked); }, style: { accentColor: 'var(--blue)' } }),
+                        'Keep aspect ratio')) : null,
+                dimMode !== 'same' ? h('div', { style: { marginTop: 10 } },
+                    h('label', { style: LABEL }, 'Fit inside the size'),
+                    h('select', { className: 'fselect', value: fitMode, 'aria-label': 'Fit mode', style: INPUT, onChange: function (e) { setFitMode(e.target.value); } },
+                        h('option', { value: 'fit' }, 'Fit — whole page/image, white space if needed (recommended)'),
+                        h('option', { value: 'fill' }, 'Fill — cover the whole size, crop edges'),
+                        h('option', { value: 'stretch' }, 'Stretch — may distort'))) : null),
+            /* size */
+            h('div', { style: Object.assign({}, CARD, sectionOff || {}) },
+                sectionTitle('Reduce file size'),
+                h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' }, role: 'group', 'aria-label': 'Compression mode' },
+                    h(Chip, { on: compressMode === 'none', onClick: function () { setCompressMode('none'); } }, 'No compression'),
+                    h(Chip, { on: compressMode === 'same', onClick: function () { setCompressMode('same'); } }, 'Same quality'),
+                    h(Chip, { on: compressMode === 'target', onClick: function () { setCompressMode('target'); } }, 'Target size (KB)'),
+                    h(Chip, { on: compressMode === 'quality', onClick: function () { setCompressMode('quality'); } }, 'Quality 1–9')),
+                compressMode === 'same' ? h('div', { style: Object.assign({}, HINT, { marginTop: 8 }) },
+                    kind === 'pdf' && target === 'pdf'
+                        ? 'Original quality kept: PDF pages are copied without re-rendering — text, vectors and embedded images stay untouched, even when you resize or rotate.'
+                        : 'Original quality kept: an untouched JPG/PNG/WebP is copied byte-for-byte, and anything resized or rotated is re-encoded at its original JPEG quality — never lowered by a target or slider.') : null,
+                compressMode === 'target' ? h('div', { style: { marginTop: 10 } },
+                    h('label', { style: LABEL }, 'Get as close as possible to'),
+                    h('div', { style: { display: 'flex', gap: 8 } },
+                        h('input', { className: 'finput', type: 'number', inputMode: 'numeric', min: '1', value: targetNum, 'aria-label': 'Target size number', style: Object.assign({}, INPUT, { flex: 1 }), onChange: function (e) { setTargetNum(e.target.value); } }),
+                        h('select', { className: 'fselect', value: targetUnit, 'aria-label': 'Target size unit', style: Object.assign({}, INPUT, { width: 86, flexShrink: 0 }), onChange: function (e) { setTargetUnit(e.target.value); } },
+                            h('option', { value: 'KB' }, 'KB'), h('option', { value: 'MB' }, 'MB'))),
+                    h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 } },
+                        [200, 300, 500, 1024, 2048, 5120].map(function (kb) {
+                            return h(Chip, { key: kb, on: targetUnit === 'KB' && Number(targetNum) === kb, onClick: function () { setTargetNum(String(kb)); setTargetUnit('KB'); } }, kb >= 1024 ? (kb / 1024) + ' MB' : kb + ' KB');
+                        }))) : null,
+                compressMode === 'quality' ? h('div', { style: { marginTop: 10 } },
+                    h('label', { style: LABEL }, 'Quality level: ', h('span', { style: { color: 'var(--text)', fontWeight: 600 } }, conversionQualityLabel(Number(qualityLevel)))),
+                    h('input', { type: 'range', min: '1', max: '9', step: '1', value: qualityLevel, 'aria-label': 'Quality level 1 to 9', style: { width: '100%', accentColor: 'var(--blue)', minHeight: 40 }, onChange: function (e) { setQualityLevel(Number(e.target.value)); } }),
+                    h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text3)' } },
+                        h('span', null, '1 · Best quality'), h('span', null, '9 · Smallest file'))) : null),
+            /* rotate */
+            h('div', { style: Object.assign({}, CARD, sectionOff || {}) },
+                sectionTitle('Rotate'),
+                h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' }, role: 'group', 'aria-label': 'Rotation degrees clockwise' },
+                    [0, 90, 180, 270].map(function (d) {
+                        return h(Chip, { key: d, on: rotateDeg === d, onClick: function () { setRotateDeg(d); } }, d === 0 ? '0°' : d + '°');
+                    })),
+                h('div', { style: Object.assign({}, HINT, { marginTop: 8 }) }, 'Rotation is applied first, then size — 90°/270° swaps width and height.')),
+            textOnly ? h('div', { style: HINT }, 'Dimension, size and rotation apply to PDF/JPG/PNG/WebP output — Word, Excel, Text, CSV, Markdown and HTML keep the document content. Scanned pages are OCRed automatically (free, on this device).') : null,
+            error ? h('div', { role: 'alert', style: { fontSize: 12.5, color: 'var(--red)', lineHeight: 1.55, border: '1px solid var(--red-dim)', background: 'var(--bg3)', borderRadius: 10, padding: '10px 12px' } }, error) : null,
+            busy ? h('div', { style: Object.assign({}, HINT, { display: 'inline-flex', alignItems: 'center', gap: 6 }) },
+                h(Icon, { name: 'RefreshCw', size: 13 }), busyText || 'Converting…') : null,
+            result ? h('div', { style: Object.assign({}, CARD, { display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'stretch' }) },
+                h('div', { style: { display: 'flex', gap: 10, alignItems: 'center' } },
+                    h(IconTile, { Icon: Icon, icon: 'Download', tone: 'var(--green)', size: 40 }),
+                    h('div', { style: { flex: 1, minWidth: 0 } },
+                        h('div', { style: { fontSize: 14, fontWeight: 700, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, result.name),
+                        h('div', { style: { fontSize: 12.5, color: 'var(--text2)' } }, formatConversionBytes(originalBytes) + ' → ' + formatConversionBytes(result.blob.size),
+                            savedTxt ? h('span', { style: { color: result.saved > 0 ? 'var(--green)' : 'var(--text3)', fontWeight: 700 } }, savedTxt) : null)),
+                    h('button', { type: 'button', className: 'btn primary', 'aria-label': 'Download converted file', style: Object.assign({}, BTN_SM, { background: 'var(--blue)', border: 'none', color: '#fff', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5, minHeight: isMobile ? 42 : undefined }), onClick: downloadResult },
+                        h(Icon, { name: 'Download', size: 13 }), ' Download')),
+                result.previewUrl ? h('img', { src: result.previewUrl, alt: 'Preview of converted file', style: { maxWidth: '100%', maxHeight: 260, borderRadius: 10, border: '1px solid var(--border)', alignSelf: 'center' } }) : null,
+                result.detail ? h('div', { style: HINT }, result.detail) : null,
+                (result.warnings || []).map(function (w, i) {
+                    return h('div', { key: 'w' + i, style: { fontSize: 12, color: 'var(--amber)', lineHeight: 1.55 } }, w);
+                }),
+                h('button', { type: 'button', className: 'btn', style: Object.assign({}, BTN_SM, { alignSelf: 'flex-start' }), onClick: function () { clearPreview(); setResult(null); setFiles([]); } }, 'Convert another file')) : null,
+            /* convert action */
+            h('button', {
+                type: 'button', className: 'btn primary', disabled: busy || !files.length || mixed || kind === 'other',
+                'aria-label': 'Convert and download',
+                style: { background: 'var(--blue)', border: 'none', color: '#fff', fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '11px 16px', fontSize: 14, minHeight: isMobile ? 48 : 40, width: '100%' },
+                onClick: doConvert
+            }, h(Icon, { name: 'Repeat', size: 14 }), busy ? ' Converting…' : ' Convert & Download'));
+        return h(Panel, { title: 'Conversion', icon: 'Repeat', onClose: onClose, initW: 980, initH: 720, storageKey: 'personalconversion' }, body);
+    }
+
     window.DailyPersonalTools = {
         Vault: Vault,
         Splitwise: Splitwise,
+        Conversion: Conversion,
         helpers: {
             VAULT_CATEGORIES: VAULT_CATEGORIES,
             normalizeVaultEntry: normalizeVaultEntry,
@@ -2327,12 +3802,43 @@
             normalizeExpense: normalizeExpense,
             validateExpense: validateExpense,
             normalizeGroup: normalizeGroup,
+            ensureMemberNamed: ensureMemberNamed,
             validateGroup: validateGroup,
             expenseShares: expenseShares,
             computeBalances: computeBalances,
             computeSettlements: computeSettlements,
             groupTotalCents: groupTotalCents,
-            settlementSummaryText: settlementSummaryText
+            settlementSummaryText: settlementSummaryText,
+            CONVERSION_FORMATS: CONVERSION_FORMATS,
+            conversionKindOf: conversionKindOf,
+            conversionTargetsFor: conversionTargetsFor,
+            conversionToPt: conversionToPt,
+            conversionToPx: conversionToPx,
+            resolveConversionPagePt: resolveConversionPagePt,
+            resolveConversionImagePx: resolveConversionImagePx,
+            formatConversionBytes: formatConversionBytes,
+            conversionQualityLabel: conversionQualityLabel,
+            pdfTextLines: pdfTextLines,
+            docxDocumentXml: docxDocumentXml,
+            xlsxSheetXml: xlsxSheetXml,
+            xlsxWorkbookXml: xlsxWorkbookXml,
+            xlsxWorkbookRelsXml: xlsxWorkbookRelsXml,
+            xlsxContentTypesXml: xlsxContentTypesXml,
+            xmlEscape: xmlEscape,
+            estimateJpegQuality: estimateJpegQuality,
+            isJpegBytes: isJpegBytes,
+            linesFromPlainText: linesFromPlainText,
+            csvFromPages: csvFromPages,
+            markdownFromPages: markdownFromPages,
+            htmlFromPages: htmlFromPages,
+            paginateLines: paginateLines,
+            officeDocxLines: officeDocxLines,
+            officeSharedStrings: officeSharedStrings,
+            officeXlsxRows: officeXlsxRows,
+            officePptxLines: officePptxLines,
+            officeOdtLines: officeOdtLines,
+            officeOdsRows: officeOdsRows,
+            CONVERSION_DOCX_PACKAGE: CONVERSION_DOCX_PACKAGE
         }
     };
 })();

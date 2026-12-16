@@ -181,6 +181,36 @@ test('split groups get a unique room ID, open without login, and list per accoun
     await assert.rejects(() => svc.getSplitGroup(created.id), /No group found/);
 });
 
+test('groups created while signed in with a personal account list on other devices, and joins dedupe by name', async () => {
+    const { svc } = service();
+    const acct = await svc.personalSignup({ name: 'Alex', email: 'alex2@example.com', password: 'long-enough-pw' });
+    const auth = await svc.personalAuthenticate(acct.token);
+    assert.equal(auth.accountKey, 'account:' + acct.user.id);
+
+    /* Created while signed in: linked to the personal account. */
+    const created = await svc.createSplitGroup(auth, {
+        group: { name: 'Flat 402', members: [{ id: 'm1', name: 'Alex' }, { id: 'm2', name: 'Sam' }], expenses: [] }
+    });
+
+    /* A fresh login (another device) lists the group for the same account. */
+    const login2 = await svc.personalLogin({ email: 'alex2@example.com', password: 'long-enough-pw' });
+    const auth2 = await svc.personalAuthenticate(login2.token);
+    assert.deepEqual((await svc.listSplitGroups(auth2, {})).groups.map(g => g.id), [created.id]);
+
+    /* Joining with a name already in the group (any case) adds no duplicate. */
+    await svc.joinSplitGroup(auth2, created.id, { memberName: 'alex' });
+    let opened = await svc.getSplitGroup(created.id);
+    assert.equal(opened.group.members.length, 2);
+
+    /* Joining with a new name appends that person exactly once. */
+    await svc.joinSplitGroup(null, created.id, { accountKey: 'guest:device-cccccccc', memberName: 'Jordan' });
+    await svc.joinSplitGroup(null, created.id, { accountKey: 'guest:device-cccccccc', memberName: 'Jordan' });
+    opened = await svc.getSplitGroup(created.id);
+    assert.equal(opened.group.members.length, 3);
+    assert.ok(opened.group.members.some(m => m.name === 'Jordan'));
+    assert.deepEqual((await svc.listSplitGroups(null, { accountKey: 'guest:device-cccccccc' })).groups.map(g => g.id), [created.id]);
+});
+
 test('personal email accounts sign up, log in, expire on logout and scope their vault', async () => {
     const { svc } = service();
     const created = await svc.personalSignup({ name: 'Alex', email: 'alex@example.com', password: 'long-enough-pw' });

@@ -30,7 +30,11 @@ test('feedback wake ping GET returns 200 (no 405) and POST validation still appl
     try {
         const ping = await call(port, 'GET', '/feedback');
         assert.equal(ping.status, 200);
-        assert.deepEqual(JSON.parse(ping.body), { ok: true, service: 'daily-feedback' });
+        const pingBody = JSON.parse(ping.body);
+        assert.equal(pingBody.ok, true);
+        assert.equal(pingBody.service, 'daily-feedback');
+        assert.equal(pingBody.dbConfigured, false);
+        assert.equal(pingBody.localFileDb, false);
         assert.equal(ping.headers['access-control-allow-origin'], '*');
         assert.match(ping.headers['access-control-allow-methods'], /GET/);
 
@@ -97,6 +101,9 @@ test('feedback is stored in the database when Telegram is not configured', async
         assert.equal(rows.length, 1);
         assert.equal(rows[0].title, 'Board is slow');
         assert.equal(rows[0].rating, 4);
+
+        const pingDb = await call(port, 'GET', '/feedback');
+        assert.equal(JSON.parse(pingDb.body).dbConfigured, true);
 
         const denied = await call(port, 'GET', '/feedback/list');
         assert.equal(denied.status, 401);

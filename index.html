@@ -3081,6 +3081,15 @@
             display: block
         }
 
+        .draw-board-fill {
+            position: absolute;
+            inset: 0
+        }
+
+        .draw-board-fill .excalidraw {
+            height: 100%
+        }
+
         .draw-panel-badge {
             font-size: 11px;
             color: var(--text3);
@@ -4447,6 +4456,11 @@
             .splitwise-body .fselect { font-size: 16px !important; }
 
             .splitwise-body .btn { min-height: 38px; }
+
+            .conversion-body .finput,
+            .conversion-body .fselect { font-size: 16px !important; }
+
+            .conversion-body .btn { min-height: 40px; }
         }
 
         .offline-pill {
@@ -14059,10 +14073,60 @@
 
         /* ── EXCALIDRAW DRAWING PANEL ── */
         function DrawPanel({ onClose, light, addToast }) {
-            const iframeRef = useRef();
-            const excalidrawUrl = 'https://excalidraw.com';
+            /* Excalidraw is rendered in-app from its UMD bundle instead of an
+               embedded excalidraw.com iframe (whose remote page can show a
+               bot-check / blocked frame). The sketch auto-saves on this
+               device and restores on the next open. */
+            const EXCALIDRAW_LIB_URL = 'https://unpkg.com/@excalidraw/excalidraw@0.17.6/dist/excalidraw.production.min.js';
+            const [libState, setLibState] = useState('loading'); /* loading | ready | error */
+            const [libNonce, setLibNonce] = useState(0);
+            const apiRef = useRef(null);
+            const saveTimer = useRef(null);
             const mobile = isMobile();
             const online = useOnline();
+            const excalidrawUrl = 'https://excalidraw.com';
+
+            useEffect(() => {
+                if (window.ExcalidrawLib && window.ExcalidrawLib.Excalidraw) { setLibState('ready'); return; }
+                let cancelled = false;
+                const s = document.createElement('script');
+                s.src = EXCALIDRAW_LIB_URL;
+                s.async = true;
+                s.onload = () => { if (!cancelled) setLibState(window.ExcalidrawLib && window.ExcalidrawLib.Excalidraw ? 'ready' : 'error'); };
+                s.onerror = () => { if (!cancelled) setLibState('error'); };
+                document.head.appendChild(s);
+                return () => { cancelled = true; };
+            }, [libNonce]);
+
+            const savedScene = (() => {
+                try {
+                    const raw = localStorage.getItem('daily_excalidraw_scene_v1');
+                    if (!raw) return null;
+                    const parsed = JSON.parse(raw);
+                    return parsed && Array.isArray(parsed.elements) ? parsed : null;
+                } catch { return null; }
+            })();
+
+            function handleExcalidrawChange(elements, appState, files) {
+                if (saveTimer.current) clearTimeout(saveTimer.current);
+                saveTimer.current = setTimeout(() => {
+                    try {
+                        const lib = window.ExcalidrawLib;
+                        const json = lib && lib.serializeAsJSON
+                            ? lib.serializeAsJSON(elements, appState, files, 'local')
+                            : JSON.stringify({ elements: elements, appState: { theme: appState.theme }, files: files });
+                        localStorage.setItem('daily_excalidraw_scene_v1', json);
+                    } catch { }
+                }, 400);
+            }
+
+            const ExcalidrawComp = libState === 'ready' && window.ExcalidrawLib ? window.ExcalidrawLib.Excalidraw : null;
+            const centerBox = {
+                width: '100%', height: '100%', display: 'flex',
+                flexDirection: 'column', alignItems: 'center',
+                justifyContent: 'center', gap: 14, padding: 24, textAlign: 'center'
+            };
+
             return (
                 <div className="draw-panel-overlay">
                     {!mobile && online && <div className="draw-panel-hdr">
@@ -14084,30 +14148,51 @@
                         </div>
                     </div>}
                     <div className="draw-panel-body">
-                        {online ? (
-                            <iframe ref={iframeRef} src={excalidrawUrl} title="Excalidraw Drawing Board"
-                                allow="clipboard-read; clipboard-write" style={{
-                                    width: '100%', height: '100%',
-                                    border: 'none', display: 'block'
-                                }} />
-                        ) : (
-                            <div style={{
-                                width: '100%', height: '100%', display: 'flex',
-                                flexDirection: 'column', alignItems: 'center',
-                                justifyContent: 'center', gap: 14, padding: 24, textAlign: 'center'
-                            }}>
+                        {!online ? (
+                            <div style={centerBox}>
                                 <div style={{ fontSize: 52, opacity: .5 }}><Icon name="Pencil" size="1em" /></div>
                                 <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>
                                     Drawing needs a connection
                                 </div>
-                                <div style={{
-                                    fontSize: 13, color: 'var(--text3)', maxWidth: 380,
-                                    lineHeight: 1.7
-                                }}>
-                                    Excalidraw runs in an embedded web app, so it can't load while you're offline.
+                                <div style={{ fontSize: 13, color: 'var(--text3)', maxWidth: 380, lineHeight: 1.7 }}>
+                                    The drawing board loads once when you're online, then your sketch is saved on this device.
                                     Your board, notes and timers all keep working <Icon name="Minus" size="1em" /> reconnect to draw.
                                 </div>
                                 <button className="btn primary" onClick={onClose}>Close</button>
+                            </div>
+                        ) : ExcalidrawComp ? (
+                            <div className="draw-board-fill">
+                                <ExcalidrawComp
+                                    theme={light ? 'light' : 'dark'}
+                                    langCode="en"
+                                    initialData={savedScene ? {
+                                        elements: savedScene.elements,
+                                        appState: Object.assign({}, savedScene.appState || {}, { theme: light ? 'light' : 'dark' }),
+                                        files: savedScene.files || {}
+                                    } : { appState: { theme: light ? 'light' : 'dark' } }}
+                                    onChange={handleExcalidrawChange}
+                                    excalidrawAPI={api => { apiRef.current = api; }}
+                                />
+                            </div>
+                        ) : libState === 'error' ? (
+                            <div style={centerBox}>
+                                <div style={{ fontSize: 52, opacity: .5 }}><Icon name="Pencil" size="1em" /></div>
+                                <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>
+                                    The drawing board could not load
+                                </div>
+                                <div style={{ fontSize: 13, color: 'var(--text3)', maxWidth: 380, lineHeight: 1.7 }}>
+                                    Check your connection and try again, or open Excalidraw in a full page.
+                                </div>
+                                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                                    <button className="btn primary" onClick={() => { setLibState('loading'); setLibNonce(n => n + 1); }}>Retry</button>
+                                    <a href={excalidrawUrl} target="_blank" rel="noopener" className="btn" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                        <Icon name="ExternalLink" size={12} /> Open full page
+                                    </a>
+                                </div>
+                            </div>
+                        ) : (
+                            <div style={centerBox}>
+                                <div style={{ fontSize: 13, color: 'var(--text3)' }}>Loading drawing board…</div>
                             </div>
                         )}
                     </div>
@@ -14201,6 +14286,7 @@
             { id: 'hr-poll', key: '@', label: 'Anonymous Polls', icon: 'PieChart', body: 'Create anonymous polls with live results: one vote per device, changeable until you close the poll, no login or name stored. Share polls between devices with a copyable poll code or JSON export and import. Results stay on each device; there is no server and no tracking.' },
             { id: 'personal-vault', key: '#', label: 'Vault', icon: 'Vault', body: 'Store emails, passwords, cards and secret notes behind a master PIN. Everything is encrypted on this device with AES-256-GCM (key derived with PBKDF2) before saving, and the sealed blob is kept under your account so it comes back when you sign in again. The PIN never leaves the device, and the vault re-locks after 90 seconds idle. Includes a password generator, strength and reuse warnings, and an encrypted backup you can restore on another device.' },
             { id: 'personal-split', key: '$', label: 'Splitwise', icon: 'ArrowRightLeft', body: 'Track trip and group expenses: create a group, add people, then record who paid for what and whether it splits between everyone or specific people. Every group gets a short group ID you can share so anyone can open and add to it; signed-in accounts keep their groups listed in the database. Daily nets balances into the fewest “who pays whom” payments shown in one compact strip, and lets you record payments as people settle up.' },
+            { id: 'personal-conversion', key: '%', label: 'Conversion', icon: 'Repeat', body: 'Convert PDFs, images and Office files in one step, right on this device: PDF to PDF (merge several PDFs into one), JPG, PNG, WebP, Word, Excel, Text, CSV, Markdown or HTML, images to PDF/JPG/PNG/WebP or OCR to text formats, Office files (.docx/.xlsx/.pptx/.odt/.ods/.odp) to a simple text-layout PDF, and Extract embedded images from a PDF at original resolution. Set the output dimension (same as original, a sample size like A4 or 1240px wide, or your own width × height), keep Same quality so the original is never re-compressed, shrink to a target size in KB or a quality level from 1 to 9, and rotate by 0, 90, 180 or 270 degrees. Scanned pages are OCRed automatically with free Tesseract. Nothing is uploaded and there is no watermark.' },
             { id: 'shortcuts', key: '?', label: 'Shortcuts', icon: 'Keyboard', body: 'Open the complete shortcut guide or tap a feature there to launch it. Letter shortcuts work from Home or the board, not while typing, editing a dialog, or while a feature is open. Escape closes the current view or dialog; arrow keys navigate this tour.' },
         ];
 
@@ -14210,7 +14296,7 @@
             { label: 'Team', icon: 'Users', ids: ['collaborate', 'team', 'drawing', 'ai', 'calendar', 'sync'] },
             { label: 'Design', icon: 'Image', ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem'] },
             { label: 'HR', icon: 'HeartHandshake', ids: ['hr-survey', 'hr-poll'] },
-            { label: 'Personal', icon: 'UserRound', ids: ['personal-vault', 'personal-split'] },
+            { label: 'Personal', icon: 'UserRound', ids: ['personal-vault', 'personal-split', 'personal-conversion'] },
             /* Keep Tool last: header order ends Tool → Organization → Feedback. */
             { label: 'Tool', icon: 'Wrench', ids: ['scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts'] },
         ];
@@ -15694,6 +15780,23 @@
             const [labelCount, setLabelCount] = useState(1);
             const [autoRender, setAutoRender] = useState(true);
             const [scale, setScale] = useState(1);
+            const [rotation, setRotation] = useState(0);
+            const previewScrollRef = useRef(null);
+            const clampScale = v => Math.min(4, Math.max(0.2, v));
+
+            /* Mouse-wheel zoom over the label preview (non-passive listener so
+               the page/container does not scroll instead of zooming). */
+            useEffect(() => {
+                const el = previewScrollRef.current;
+                if (!el || !imgUrl) return;
+                function onWheel(e) {
+                    e.preventDefault();
+                    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+                    setScale(s => clampScale(Math.round(s * factor * 100) / 100));
+                }
+                el.addEventListener('wheel', onWheel, { passive: false });
+                return () => el.removeEventListener('wheel', onWheel);
+            }, [imgUrl]);
             const [outputFmt, setOutputFmt] = useState('png');
             const [b64Out, setB64Out] = useState('');
             const debounceRef = useRef();
@@ -15922,10 +16025,35 @@
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-                            <input type="range" min="0.2" max="3" step="0.1" value={scale}
+                            <button onClick={() => setScale(s => clampScale(Math.round((s / 1.25) * 100) / 100))}
+                                disabled={!imgUrl}
+                                style={{
+                                    width: 22, height: 22, borderRadius: 4, border: '1px solid var(--border)',
+                                    background: 'var(--bg3)', color: 'var(--text2)', cursor: 'pointer', fontSize: 13, padding: 0
+                                }} aria-label="Zoom out" title="Zoom out"><Icon name="ZoomOut" size="1em" /></button>
+                            <input type="range" min="0.2" max="4" step="0.1" value={scale}
                                 onChange={e => setScale(parseFloat(e.target.value))}
-                                style={{ width: 60, accentColor: 'var(--blue)', cursor: 'pointer' }} />
+                                style={{ width: 60, accentColor: 'var(--blue)', cursor: 'pointer' }} aria-label="Label zoom" />
                             <span style={{ fontSize: 10, color: 'var(--text3)', minWidth: 30 }}>{Math.round(scale * 100)}%</span>
+                            <button onClick={() => setScale(s => clampScale(Math.round((s * 1.25) * 100) / 100))}
+                                disabled={!imgUrl}
+                                style={{
+                                    width: 22, height: 22, borderRadius: 4, border: '1px solid var(--border)',
+                                    background: 'var(--bg3)', color: 'var(--text2)', cursor: 'pointer', fontSize: 13, padding: 0
+                                }} aria-label="Zoom in" title="Zoom in"><Icon name="ZoomIn" size="1em" /></button>
+                            <button onClick={() => setRotation(r => (r + 90) % 360)}
+                                disabled={!imgUrl}
+                                style={{
+                                    width: 22, height: 22, borderRadius: 4, border: '1px solid var(--border)',
+                                    background: rotation ? 'var(--blue-dim)' : 'var(--bg3)', color: rotation ? 'var(--blue)' : 'var(--text2)', cursor: 'pointer', fontSize: 13, padding: 0
+                                }} aria-label="Rotate label" title="Rotate label 90°"><Icon name="RotateCw" size="1em" /></button>
+                            {(rotation !== 0 || scale !== 1) && (
+                                <button onClick={() => { setRotation(0); setScale(1); }}
+                                    style={{
+                                        height: 22, borderRadius: 4, border: '1px solid var(--border)',
+                                        background: 'var(--bg3)', color: 'var(--text2)', cursor: 'pointer', fontSize: 10, padding: '0 7px'
+                                    }} aria-label="Reset label view" title="Reset rotation and zoom">Reset</button>
+                            )}
                         </div>
 
                         <label style={{
@@ -16187,13 +16315,14 @@
                                 <span style={{ fontWeight: 600, color: 'var(--text2)' }}>Preview</span>
                                 {imgUrl && <span style={{ color: 'var(--green)' }}><Icon name="Check" size="1em" /> Rendered</span>}
                                 {loading && <span style={{ color: 'var(--blue)' }}>Rendering…</span>}
+                                {imgUrl && !loading && <span style={{ marginLeft: 'auto', color: 'var(--text3)' }}>Scroll to zoom · use Rotate for 90° steps</span>}
                             </div>
 
-                            <div style={{
+                            <div ref={previewScrollRef} style={{
                                 flex: 1, overflow: 'auto', display: 'flex', alignItems: 'center',
                                 justifyContent: 'center', padding: 20,
                                 background: '#f0f0f0'
-                            }}>
+                            }} title={imgUrl ? 'Scroll to zoom' : undefined}>
                                 {loading && (
                                     <div style={{
                                         display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10,
@@ -16233,7 +16362,7 @@
 
                                 {!loading && !error && imgUrl && (
                                     <div style={{
-                                        transform: `scale(${scale})`, transformOrigin: 'center center',
+                                        transform: `rotate(${rotation}deg) scale(${scale})`, transformOrigin: 'center center',
                                         transition: 'transform .15s', boxShadow: '0 6px 32px rgba(0,0,0,.35)',
                                         display: 'inline-block'
                                     }}>
@@ -22627,7 +22756,7 @@
         }
 
         /* ── Calm home screen ── */
-        const HOME_TOOL_IDS = ['fakedata', 'json', 'api', 'xml', 'yaml', 'regex', 'sql', 'encoding', 'case', 'diff', 'base64', 'ocr', 'diagrams', 'files', 'pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem', 'calendar', 'ai', 'drawing', 'scratch', 'hr-survey', 'hr-poll', 'personal-vault', 'personal-split'];
+        const HOME_TOOL_IDS = ['fakedata', 'json', 'api', 'xml', 'yaml', 'regex', 'sql', 'encoding', 'case', 'diff', 'base64', 'ocr', 'diagrams', 'files', 'pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem', 'calendar', 'ai', 'drawing', 'scratch', 'hr-survey', 'hr-poll', 'personal-vault', 'personal-split', 'personal-conversion'];
         const HOME_CUSTOM_QUOTES = [
             'Small steps, taken daily, quietly change everything.',
             'Calm is not doing less. It is doing the right things, one at a time.',
@@ -24177,6 +24306,7 @@
             const [showHrPoll, setShowHrPoll] = useState(false);
             const [showPersonalVault, setShowPersonalVault] = useState(false);
             const [showPersonalSplit, setShowPersonalSplit] = useState(false);
+            const [showPersonalConversion, setShowPersonalConversion] = useState(false);
             /* Arriving from a Splitwise group-share link (group-share.html set
                this flag after saving the joined group): open Splitwise once. */
             useEffect(() => {
@@ -25429,7 +25559,7 @@
                     if (e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
                     if (quickMove || openCard || addCardCol || showAddCol || showShortcuts || showEditor || showDraw
                         || showAi || showKroki || showBase64 || showPdf || showImage || showFileSharing || showJson || showCalendar
-                        || showOcr || showDiff || showXml || showYaml || showRegex || showSql || showApi || showCase || showEncoding || showFakeData || showDevToolkit || showPoker || showTeamPanelState || showCommandPalette || showColor || showTypography || showLayout || showEffects || showAssets || showDesignSystem || showHrSurvey || showHrPoll || showPersonalVault || showPersonalSplit
+                        || showOcr || showDiff || showXml || showYaml || showRegex || showSql || showApi || showCase || showEncoding || showFakeData || showDevToolkit || showPoker || showTeamPanelState || showCommandPalette || showColor || showTypography || showLayout || showEffects || showAssets || showDesignSystem || showHrSurvey || showHrPoll || showPersonalVault || showPersonalSplit || showPersonalConversion
                         || showSyncModal || (activeRoom && conflicts.length && showConflicts) || openFeatureCategory || mobileFeatureMenuOpen) return;
                     const feature = APP_FEATURES.find(item => item.key === e.key.toLowerCase());
                     if (!feature) return;
@@ -25481,6 +25611,7 @@
                 setShowHrPoll(false);
                 setShowPersonalVault(false);
                 setShowPersonalSplit(false);
+                setShowPersonalConversion(false);
                 setShowOrgPanel(false);
                 setOrgPanelIntent('');
                 setShowSyncModal(false);
@@ -25592,6 +25723,7 @@
                     'hr-poll': () => setShowHrPoll(true),
                     'personal-vault': () => setShowPersonalVault(true),
                     'personal-split': () => setShowPersonalSplit(true),
+                    'personal-conversion': () => setShowPersonalConversion(true),
                     shortcuts: () => setShowShortcuts(true),
                 };
                 if (id === 'organization') closeFeaturePanels();
@@ -26703,7 +26835,7 @@
                 diagrams: showKroki, json: showJson, xml: showXml, yaml: showYaml,
                 regex: showRegex, sql: showSql, api: showApi, encoding: showEncoding, fakedata: showFakeData, devtoolkit: showDevToolkit, poker: showPoker, team: showTeamPanelState,
                 case: showCase, calendar: showCalendar, 'hr-survey': showHrSurvey, 'hr-poll': showHrPoll,
-                'personal-vault': showPersonalVault, 'personal-split': showPersonalSplit, organization: showOrgPanel,
+                'personal-vault': showPersonalVault, 'personal-split': showPersonalSplit, 'personal-conversion': showPersonalConversion, organization: showOrgPanel,
             };
             const featureViewSetters = {
                 scratch: setShowEditor, drawing: setShowDraw, ai: setShowAi, ocr: setShowOcr,
@@ -26713,7 +26845,7 @@
                 diagrams: setShowKroki, json: setShowJson, xml: setShowXml, yaml: setShowYaml,
                 regex: setShowRegex, sql: setShowSql, api: setShowApi, encoding: setShowEncoding, fakedata: setShowFakeData, devtoolkit: setShowDevToolkit, poker: setShowPoker, team: setShowTeamPanelState,
                 case: setShowCase, calendar: setShowCalendar, 'hr-survey': setShowHrSurvey, 'hr-poll': setShowHrPoll,
-                'personal-vault': setShowPersonalVault, 'personal-split': setShowPersonalSplit, organization: setShowOrgPanel,
+                'personal-vault': setShowPersonalVault, 'personal-split': setShowPersonalSplit, 'personal-conversion': setShowPersonalConversion, organization: setShowOrgPanel,
             };
             const activeFeatureView = Object.keys(featureViewFlags).find(id => featureViewFlags[id]) || null;
             const activeView = activeFeatureView || baseView;
@@ -26785,6 +26917,7 @@
                 { icon: 'PieChart', label: 'Anonymous Polls', action: () => runFeature('hr-poll') },
                 { icon: 'Vault', label: 'Vault', action: () => runFeature('personal-vault') },
                 { icon: 'ArrowRightLeft', label: 'Splitwise', action: () => runFeature('personal-split') },
+                { icon: 'Repeat', label: 'Conversion', action: () => runFeature('personal-conversion') },
                 { icon: 'Database', label: 'SQL Formatter', action: () => setShowSql(true) },
                 { icon: 'Send', label: 'API Request Tester', action: () => setShowApi(true) },
                 { icon: 'Dices', label: 'Fake Test Data Generator', action: () => setShowFakeData(true) },
@@ -27204,6 +27337,7 @@
                     {(showHrPoll || mountedViews.has('hr-poll')) && <div className={'feature-view-host' + (activeFeatureView === 'hr-poll' ? '' : ' is-hidden')}><window.DailyHrTools.HrPolls Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('hr-poll', setShowHrPoll)} addToast={addToast} /></div>}
                     {(showPersonalVault || mountedViews.has('personal-vault')) && window.DailyPersonalTools && window.DailyPersonalTools.Vault && <div className={'feature-view-host' + (activeFeatureView === 'personal-vault' ? '' : ' is-hidden')}><window.DailyPersonalTools.Vault Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('personal-vault', setShowPersonalVault)} addToast={addToast} guestSession={guestSession} orgSession={orgSession} personalSession={personalSession} relayBase={orgRelayBase} displayName={displayName} onGuestSignIn={ensureGuest} onOpenAccount={() => openAccountPanel('personal')} onOpenGuestAccount={openGuestAccount} /></div>}
                     {(showPersonalSplit || mountedViews.has('personal-split')) && window.DailyPersonalTools && window.DailyPersonalTools.Splitwise && <div className={'feature-view-host' + (activeFeatureView === 'personal-split' ? '' : ' is-hidden')}><window.DailyPersonalTools.Splitwise Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('personal-split', setShowPersonalSplit)} addToast={addToast} guestSession={guestSession} orgSession={orgSession} personalSession={personalSession} relayBase={orgRelayBase} displayName={displayName} onGuestSignIn={ensureGuest} onOpenAccount={() => openAccountPanel('personal')} /></div>}
+                    {(showPersonalConversion || mountedViews.has('personal-conversion')) && window.DailyPersonalTools && window.DailyPersonalTools.Conversion && <div className={'feature-view-host' + (activeFeatureView === 'personal-conversion' ? '' : ' is-hidden')}><window.DailyPersonalTools.Conversion Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('personal-conversion', setShowPersonalConversion)} addToast={addToast} /></div>}
                     {(showFileSharing || mountedViews.has('files')) && <div className={'feature-view-host' + (activeFeatureView === 'files' ? '' : ' is-hidden')}><window.DailyFileSharing Panel={FloatingPanel} serverUrl={serverUrl} onClose={() => unmountFeatureView('files', setShowFileSharing)} /></div>}
                     </main>
                     {!activeFeatureView && baseView === 'board' && <button className="fab" data-tour="fab" onClick={() => runFeature('card')} title="New card (N)" aria-label="New card (N)">

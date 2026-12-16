@@ -547,6 +547,14 @@ test('optional bootstrap scripts are loaded with their spec (not the array index
     assert.ok(source.includes('OPTIONAL_SCRIPTS.map(function (spec) { return loadScript(spec); })'));
 });
 
+test('label preview supports rotate and mouse-wheel zoom', () => {
+    assert.ok(source.includes('aria-label="Rotate label"'));
+    assert.ok(source.includes("addEventListener('wheel', onWheel, { passive: false })"));
+    assert.ok(source.includes('rotate(${rotation}deg) scale(${scale})'));
+    assert.ok(source.includes('aria-label="Zoom in"'));
+    assert.ok(source.includes('aria-label="Zoom out"'));
+});
+
 test('organization account page renders in the main area instead of a fixed overlay', () => {
     assert.ok(source.includes('organization: showOrgPanel'), 'organization joins the one-feature-at-a-time views');
     assert.ok(source.includes('{showOrgPanel && <div className="feature-view-host"><OrgPanel'));
@@ -591,7 +599,7 @@ function harness(overrides = {}) {
         showPdf: false, showImage: false,
         showJson: false, showCalendar: false, showOcr: false, showDiff: false,
         showXml: false, showYaml: false, showRegex: false, showSql: false, showApi: false,
-        showCase: false, showFileSharing: false, showEncoding: false, showFakeData: false, showDevToolkit: false, showPoker: false, showTeamPanelState: false, showCommandPalette: false, baseView: 'board', showColor: false, showTypography: false, showLayout: false, showEffects: false, showAssets: false, showDesignSystem: false, showHrSurvey: false, showHrPoll: false, showPersonalVault: false, showPersonalSplit: false,
+        showCase: false, showFileSharing: false, showEncoding: false, showFakeData: false, showDevToolkit: false, showPoker: false, showTeamPanelState: false, showCommandPalette: false, baseView: 'board', showColor: false, showTypography: false, showLayout: false, showEffects: false, showAssets: false, showDesignSystem: false, showHrSurvey: false, showHrPoll: false, showPersonalVault: false, showPersonalSplit: false, showPersonalConversion: false,
         openFeatureCategory: null, mobileFeatureMenuOpen: false,
         showSyncModal: false, showConflicts: false,
         commitRef: { current: null },
@@ -1251,7 +1259,7 @@ test('feature launcher categorizes every registered feature in a scrollable drop
     assert.equal(JSON.stringify(context.categories[2].ids), JSON.stringify(['collaborate', 'team', 'drawing', 'ai', 'calendar', 'sync']));
     assert.equal(JSON.stringify(context.categories[3].ids), JSON.stringify(['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem']));
     assert.equal(JSON.stringify(context.categories[4].ids), JSON.stringify(['hr-survey', 'hr-poll']));
-    assert.equal(JSON.stringify(context.categories[5].ids), JSON.stringify(['personal-vault', 'personal-split']));
+    assert.equal(JSON.stringify(context.categories[5].ids), JSON.stringify(['personal-vault', 'personal-split', 'personal-conversion']));
     assert.equal(context.categories[5].icon, 'UserRound');
     assert.equal(JSON.stringify(context.categories[6].ids), JSON.stringify(['scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts']));
     assert.equal(context.categories[6].icon, 'Wrench');

@@ -956,8 +956,12 @@ function createOrgService(options) {
 
     async function createSplitGroup(auth, input) {
         const group = cleanGroupData(input && input.group);
-        const key = (auth && auth.userId) ? 'user:' + auth.userId
-            : (input && input.accountKey ? cleanAccountKey(input.accountKey) : null);
+        /* Link the group to the signed-in account — organization users
+           ('user:<id>') and personal email accounts ('account:<id>') alike —
+           so it shows up when the same account signs in on another device.
+           (Previously personal accounts resolved to a null key here, so
+           their groups were never listed for the account.) */
+        const key = await personalAccountKey(input, auth);
         for (let attempt = 0; attempt < 6; attempt++) {
             const id = generateRoomId();
             try {
@@ -1002,7 +1006,24 @@ function createOrgService(options) {
         if (!exists) fail(404, 'No group found with that ID');
         await q('INSERT INTO split_group_accounts(group_id, account_key) VALUES($1,$2) ON CONFLICT DO NOTHING',
             [roomId, key]);
-        return { ok: true, id: roomId };
+        /* If the joiner passes their name, make sure they appear in the
+           group's member list exactly once: matched case-insensitively when
+           the creator already added them, otherwise appended. */
+        const memberName = String((input && input.memberName) || '').trim().slice(0, 80);
+        let added = false;
+        if (memberName) {
+            const row = (await q('SELECT id, group_data, updated_at FROM split_groups WHERE id = $1', [roomId])).rows[0];
+            const groupData = (row && row.group_data) || {};
+            const members = Array.isArray(groupData.members) ? groupData.members : [];
+            const already = members.some(m => m && String(m.name || '').trim().toLowerCase() === memberName.toLowerCase());
+            if (!already) {
+                groupData.members = members.concat([{ id: 'mbr-' + randomUUID().slice(0, 8), name: memberName, color: null }]);
+                await q('UPDATE split_groups SET group_data = $2, updated_at = now() WHERE id = $1',
+                    [roomId, JSON.stringify(groupData)]);
+                added = true;
+            }
+        }
+        return { ok: true, id: roomId, added: added };
     }
 
     async function listSplitGroups(auth, input) {

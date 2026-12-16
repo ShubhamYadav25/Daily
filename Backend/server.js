@@ -213,6 +213,17 @@ function createSyncServer(options) {
        without DATABASE_URL the org API answers 503 and Individual
        mode (localStorage) is completely unaffected. */
     const orgService = createOrgService({ getPool: () => getSurveyPool() });
+    /* Create the feedback table at startup (not lazily on first POST) so it
+       exists in the database as soon as the backend deploys with a
+       DATABASE_URL, and log loudly when feedback has nowhere durable to go. */
+    const feedbackReadyAtBoot = feedbackDb();
+    if (feedbackReadyAtBoot) {
+        feedbackReadyAtBoot
+            .then(() => console.log('[feedback] feedback_messages table ready in Postgres'))
+            .catch(error => console.error('[feedback] feedback table init failed', error && error.message));
+    } else {
+        console.warn('[feedback] DATABASE_URL is not set — feedback will use the local file DB only (Backend/data/feedback.json), nothing will reach Postgres');
+    }
     const server = http.createServer((request, response) => {
         /* The Vercel-hosted frontend calls this relay cross-origin (feedback
            wake ping + POST, file-sharing config). Send CORS on every response
@@ -289,7 +300,11 @@ function createSyncServer(options) {
                stays clean; nothing is submitted or rate-limited here. */
             if (request.method === 'GET') {
                 response.writeHead(200, { 'Content-Type': 'application/json' });
-                response.end(JSON.stringify({ ok: true, service: 'daily-feedback' }));
+                response.end(JSON.stringify({
+                    ok: true, service: 'daily-feedback',
+                    dbConfigured: !!feedbackDb(),
+                    localFileDb: !!feedbackFileDbPath()
+                }));
                 return;
             }
             if (request.method !== 'POST') {

@@ -36,6 +36,30 @@ test('Splitwise adapts to mobile widths', () => {
     assert.ok(index.includes('.splitwise-body .finput'), 'mobile inputs use 16px to stop iOS zoom');
 });
 
+test('ensureMemberNamed matches existing names without duplicating and adds new joiners', () => {
+    const { helpers } = api();
+    let n = 0;
+    const makeId = () => 'm' + (++n);
+    const group = { name: 'Trip', members: [{ id: 'a', name: 'Alex', color: '#111111' }, { id: 'b', name: 'Sam', color: '#222222' }] };
+
+    const existing = helpers.ensureMemberNamed(group, ' alex ', makeId);
+    assert.equal(existing.added, false);
+    assert.equal(existing.member.id, 'a');
+    assert.equal(existing.group.members.length, 2);
+
+    const joined = helpers.ensureMemberNamed(group, 'Jordan', makeId);
+    assert.equal(joined.added, true);
+    assert.equal(joined.member.name, 'Jordan');
+    assert.equal(joined.member.id, 'm1');
+    assert.equal(joined.group.members.length, 3);
+    assert.equal(group.members.length, 2);
+
+    const anonymous = helpers.ensureMemberNamed(group, '  ', makeId);
+    assert.equal(anonymous.added, false);
+    assert.equal(anonymous.member, null);
+    assert.ok(source.includes("'aria-label': 'Remove ' + m.name + ' from group'"), 'member removal must be exposed in the UI');
+});
+
 function counter(prefix) {
     let n = 0;
     return () => prefix + (++n);
