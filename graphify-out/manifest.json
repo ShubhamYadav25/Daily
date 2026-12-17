@@ -6,15 +6,15 @@
     "semantic_hash": "ae0ce76ac4af45eaa7ecfa58f218ee11"
   },
   "Backend/package.json": {
-    "mtime": 1797005616.9704432,
-    "seen": 1797005662.2041736,
-    "ast_hash": "27ca137d2bcf407e6b1830517263c5ef",
+    "mtime": 1797476979.8156412,
+    "seen": 1797477000.1103802,
+    "ast_hash": "7bb0e8b40615b65244a9f08d359dfa49",
     "semantic_hash": ""
   },
   "Backend/server.js": {
-    "mtime": 1797389813.4391043,
-    "seen": 1797389815.4323783,
-    "ast_hash": "230baa1c0e82029e0a03daf84f45387c",
+    "mtime": 1797476980.5222976,
+    "seen": 1797477000.110388,
+    "ast_hash": "e89113d2e1f7e46fdd14573f452fd195",
     "semantic_hash": ""
   },
   "AGENTS.md": {
@@ -30,9 +30,9 @@
     "semantic_hash": ""
   },
   "index.html": {
-    "mtime": 1797394704.8835893,
-    "seen": 1797394936.0326388,
-    "ast_hash": "9d633fa4c69ef5c57d8e9242a4fd8986",
+    "mtime": 1797441369.212674,
+    "seen": 1797441374.9056013,
+    "ast_hash": "9f3229a3b5d902b0919f3bac9f6dbc2e",
     "semantic_hash": ""
   },
   "daily-icon.png": {
@@ -60,9 +60,9 @@
     "semantic_hash": ""
   },
   "src/core/voice-commands.js": {
-    "mtime": 1796911620.9843328,
-    "seen": 1796996485.1590505,
-    "ast_hash": "9bfabdee4abce7290f15e15be4c6ce3a",
+    "mtime": 1797431722.9685326,
+    "seen": 1797431728.3288245,
+    "ast_hash": "3e4119acfed8cf478e86419220bcb212",
     "semantic_hash": ""
   },
   "src/editors/image-editor.css": {
@@ -258,9 +258,9 @@
     "semantic_hash": ""
   },
   "tests/frontend.test.js": {
-    "mtime": 1797393321.1067724,
-    "seen": 1797393853.112079,
-    "ast_hash": "a1f934c23b7bf5c409fc5bac87a33e14",
+    "mtime": 1797441653.7365272,
+    "seen": 1797441659.714336,
+    "ast_hash": "c0ff69fb582276b75be09e86a569c2d0",
     "semantic_hash": ""
   },
   "tests/hr-tools.test.js": {
@@ -300,9 +300,9 @@
     "semantic_hash": ""
   },
   "tests/voice-commands.test.js": {
-    "mtime": 1796996536.358655,
-    "seen": 1796996556.047903,
-    "ast_hash": "2fa634565d5ad2d5ab4b58cd90263e51",
+    "mtime": 1797432094.6186023,
+    "seen": 1797432099.1016936,
+    "ast_hash": "f581129dc34f973d1da124f8dc6218df",
     "semantic_hash": ""
   },
   "src/tools/file-sharing.html": {
@@ -330,21 +330,21 @@
     "semantic_hash": ""
   },
   "Backend/org.js": {
-    "mtime": 1797389284.8649516,
-    "seen": 1797389293.605668,
-    "ast_hash": "77cb7b41e3e8f5ffe9b5a884075e2e6d",
+    "mtime": 1797441781.0415223,
+    "seen": 1797441786.4667845,
+    "ast_hash": "1dab0078d01efbe8bc2e661b747b42e3",
     "semantic_hash": ""
   },
   "tests/org-auth.test.js": {
-    "mtime": 1797101974.7478623,
-    "seen": 1797102417.3517756,
-    "ast_hash": "e29fc1f56aafc1b3c729644cce993f55",
+    "mtime": 1797441555.0687644,
+    "seen": 1797441561.6258662,
+    "ast_hash": "1b64c08d12fee15c9d6fc13732cffd57",
     "semantic_hash": ""
   },
   "tests/feedback.test.js": {
-    "mtime": 1797389823.360179,
-    "seen": 1797389825.2065983,
-    "ast_hash": "c087fa82d39536a296bca5884491617b",
+    "mtime": 1797477000.0503411,
+    "seen": 1797477000.110504,
+    "ast_hash": "28db66b254337ff7a2f6abe55525bc2c",
     "semantic_hash": ""
   },
   "src/core/pill-select.js": {
@@ -360,9 +360,9 @@
     "semantic_hash": ""
   },
   "src/tools/personal-tools.js": {
-    "mtime": 1797394715.968055,
-    "seen": 1797394936.0325944,
-    "ast_hash": "b36b338dc074ea64afe3fd4d02d9d06b",
+    "mtime": 1797430192.6992805,
+    "seen": 1797430192.8900921,
+    "ast_hash": "ed5c97543263a30cf07abf007409b492",
     "semantic_hash": ""
   },
   "tests/personal-tools.test.js": {
@@ -378,9 +378,9 @@
     "semantic_hash": ""
   },
   "tests/personal-data.test.js": {
-    "mtime": 1797389261.5184803,
-    "seen": 1797389268.215306,
-    "ast_hash": "1497ac00903529ddbf391cc37f789edc",
+    "mtime": 1797441653.7695277,
+    "seen": 1797441659.7143633,
+    "ast_hash": "d676163e78aa5fd9d121d5ddf37212fa",
     "semantic_hash": ""
   },
   "home-mockup.html": {
@@ -408,9 +408,15 @@
     "semantic_hash": ""
   },
   "tests/personal-conversion.test.js": {
-    "mtime": 1797394754.4210699,
-    "seen": 1797394936.0326197,
-    "ast_hash": "1ed687c7e1d2f79939706c86cc0ef743",
+    "mtime": 1797430419.0989766,
+    "seen": 1797430427.7225163,
+    "ast_hash": "c2c4b1893ab21d01f050a16d5db20b8e",
+    "semantic_hash": ""
+  },
+  "QA-TODO.md": {
+    "mtime": 1797476120.0129645,
+    "seen": 1797476134.0460517,
+    "ast_hash": "555fdb8b4087799401ac328351699538",
     "semantic_hash": ""
   },
   "Backend/package-lock.json": {

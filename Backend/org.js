@@ -51,11 +51,14 @@ EXCEPTION WHEN undefined_table THEN NULL; END $$`,
   org_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   board_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  version BIGINT NOT NULL DEFAULT 1,
   created_by UUID NOT NULL REFERENCES users(id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 )`,
     `CREATE INDEX IF NOT EXISTS boards_org_idx ON boards(org_id)`,
+    /* Databases created before optimistic concurrency: add the version. */
+    `ALTER TABLE boards ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 1`,
     `CREATE TABLE IF NOT EXISTS board_members (
   board_id UUID NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -67,11 +70,16 @@ EXCEPTION WHEN undefined_table THEN NULL; END $$`,
     /* Invite links: raw token shown once, only its hash stored. Org links
        are admin-only; board links are created by the board manager (admin
        or the board's owner). Joining always grants organization
-       membership first — board access is layered on top of it. */
+       membership first — board access is layered on top of it. Member
+       invites carry the role the inviter chose and replace silently
+       attaching an existing account to another organization. */
     `CREATE TABLE IF NOT EXISTS share_tokens (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   token_hash TEXT NOT NULL UNIQUE,
-  kind TEXT NOT NULL CHECK (kind IN ('org', 'board')),
+  kind TEXT NOT NULL CHECK (kind IN ('org', 'board', 'member')),
+  role TEXT,
+  max_uses INTEGER,
+  uses INTEGER NOT NULL DEFAULT 0,
   org_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   board_id UUID REFERENCES boards(id) ON DELETE CASCADE,
   created_by UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -80,6 +88,14 @@ EXCEPTION WHEN undefined_table THEN NULL; END $$`,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 )`,
     `CREATE INDEX IF NOT EXISTS share_tokens_org_idx ON share_tokens(org_id)`,
+    /* Older databases: widen the kind check and add the new columns. */
+    `ALTER TABLE share_tokens ADD COLUMN IF NOT EXISTS role TEXT`,
+    `ALTER TABLE share_tokens ADD COLUMN IF NOT EXISTS max_uses INTEGER`,
+    `ALTER TABLE share_tokens ADD COLUMN IF NOT EXISTS uses INTEGER NOT NULL DEFAULT 0`,
+    `DO $$ BEGIN
+  ALTER TABLE share_tokens DROP CONSTRAINT IF EXISTS share_tokens_kind_check;
+  ALTER TABLE share_tokens ADD CONSTRAINT share_tokens_kind_check CHECK (kind IN ('org', 'board', 'member'));
+EXCEPTION WHEN undefined_table THEN NULL; END $$`,
     /* Personal data (Vault + Splitwise) follows the same capability idea:
        a signed-in user is addressed by "user:<uuid>" derived from the
        session, while a guest device holds a random "guest:<id>" key. The
@@ -219,6 +235,41 @@ function generateTempPassword() {
 
 function tokenHash(token) {
     return createHash('sha256').update(String(token)).digest('hex');
+}
+
+/* ── Auth rate limiting ─────────────────────────────────────────
+   In-memory windows shared by every request this process handles.
+   Enough for one server instance; a multi-instance deployment should
+   move the counters to Postgres/Redis. */
+const AUTH_RATE = new Map();
+const RATE_WINDOW_MS = 10 * 60 * 1000;
+function rateLimitHit(key, max) {
+    const now = Date.now();
+    const entry = AUTH_RATE.get(key);
+    if (!entry || entry.resetAt <= now) {
+        AUTH_RATE.set(key, { count: 1, resetAt: now + RATE_WINDOW_MS });
+        if (AUTH_RATE.size > 5000) {
+            for (const [k, v] of AUTH_RATE) if (v.resetAt <= now) AUTH_RATE.delete(k);
+        }
+        return;
+    }
+    entry.count += 1;
+    if (entry.count > max) fail(429, 'Too many attempts - please wait a few minutes and try again');
+}
+function rateLimitClear(key) { AUTH_RATE.delete(key); }
+function clientIp(request) {
+    const forwarded = String(request.headers['x-forwarded-for'] || '');
+    const parts = forwarded.split(',').map(v => v.trim()).filter(Boolean);
+    const candidate = parts.length ? parts[parts.length - 1] : '';
+    if (candidate && candidate.length <= 64 && /^[0-9a-fA-F:.]+$/.test(candidate)) return candidate;
+    return (request.socket && request.socket.remoteAddress) || 'unknown';
+}
+function rateLimitAuth(request, action, email, ipMax) {
+    rateLimitHit(action + ':ip:' + clientIp(request), ipMax || 30);
+    if (email) rateLimitHit(action + ':email:' + String(email).trim().toLowerCase(), 10);
+}
+function rateLimitAuthClear(action, email) {
+    if (email) rateLimitClear(action + ':email:' + String(email).trim().toLowerCase());
 }
 
 function publicUser(row, role) {
@@ -458,9 +509,17 @@ function createOrgService(options) {
         const target = (await q('SELECT role FROM org_memberships WHERE org_id = $1 AND user_id = $2',
             [auth.orgId, targetUserId])).rows[0];
         if (!target) fail(404, 'Member not found');
+        /* users (and their password hash) are global across organizations:
+           an admin of one org must never be able to reset the credentials of
+           somebody who also belongs to another org. */
+        const total = (await q('SELECT count(*)::int AS total FROM org_memberships WHERE user_id = $1',
+            [targetUserId])).rows[0].total;
+        if (total > 1) fail(400, 'This account also belongs to another organization; ask them to reset it themselves');
         const hash = await hashPassword(password);
         await q('UPDATE users SET password_hash = $1, must_change_password = true, updated_at = now() WHERE id = $2',
             [hash, targetUserId]);
+        /* the reset is a credential change: kill every existing session */
+        await q('DELETE FROM sessions WHERE user_id = $1', [targetUserId]);
         return { ok: true };
     }
 
@@ -479,9 +538,19 @@ function createOrgService(options) {
                     const membership = (await db.query(
                         'SELECT role FROM org_memberships WHERE org_id = $1 AND user_id = $2', [auth.orgId, existing.id])).rows[0];
                     if (membership) fail(409, 'That person is already a member of this organization');
-                    await db.query('INSERT INTO org_memberships(user_id, org_id, role) VALUES($1,$2,$3)',
-                        [existing.id, auth.orgId, role]);
-                    return { member: publicUser(existing, role), tempPassword: null, existing: true };
+                    /* Never attach an existing account silently: hand back a
+                       single-use invite the person accepts with their own
+                       password (the join page already does this). */
+                    const token = randomBytes(24).toString('base64url');
+                    const invite = (await db.query(
+                        'INSERT INTO share_tokens(token_hash, kind, role, max_uses, org_id, board_id, created_by, expires_at) '
+                        + 'VALUES($1,\'member\',$2,1,$3,NULL,$4, now() + interval \'7 days\') RETURNING id, expires_at',
+                        [tokenHash(token), role, auth.orgId, auth.userId])).rows[0];
+                    return {
+                        member: { ...publicUser(existing, role), pending: true },
+                        tempPassword: null, existing: true,
+                        inviteToken: token, inviteExpiresAt: invite.expires_at
+                    };
                 }
                 const password = providedPassword || generateTempPassword();
                 const user = await insertUser(db, name, email, password, !providedPassword);
@@ -510,6 +579,9 @@ function createOrgService(options) {
         requireManage(auth);
         const clean = cleanRole(role, true);
         await withTx(async db => {
+            /* serialize role changes per organization so two concurrent
+               demotions cannot both see "2 admins" and leave zero */
+            await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [auth.orgId]);
             const target = (await db.query(
                 'SELECT role FROM org_memberships WHERE org_id = $1 AND user_id = $2', [auth.orgId, targetUserId])).rows[0];
             if (!target) fail(404, 'Member not found');
@@ -527,6 +599,9 @@ function createOrgService(options) {
     async function removeMember(auth, targetUserId) {
         requireManage(auth);
         await withTx(async db => {
+            /* same per-organization lock as setMemberRole: keeps the
+               last-admin check correct under concurrent removals */
+            await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [auth.orgId]);
             const target = (await db.query(
                 'SELECT role FROM org_memberships WHERE org_id = $1 AND user_id = $2', [auth.orgId, targetUserId])).rows[0];
             if (!target) fail(404, 'Member not found');
@@ -542,7 +617,7 @@ function createOrgService(options) {
         return { ok: true };
     }
 
-    async function changePassword(auth, input) {
+    async function changePassword(auth, input, currentToken) {
         const current = String((input && input.currentPassword) || '');
         const next = cleanPassword(input && input.newPassword);
         const found = await q('SELECT password_hash FROM users WHERE id = $1', [auth.userId]);
@@ -551,6 +626,14 @@ function createOrgService(options) {
         const hash = await hashPassword(next);
         await q('UPDATE users SET password_hash = $1, must_change_password = false, updated_at = now() WHERE id = $2',
             [hash, auth.userId]);
+        /* a password change invalidates every other session; the caller's
+           own session is kept so the UI does not log itself out */
+        if (currentToken) {
+            await q('DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2',
+                [auth.userId, tokenHash(currentToken)]);
+        } else {
+            await q('DELETE FROM sessions WHERE user_id = $1', [auth.userId]);
+        }
         return { ok: true };
     }
 
@@ -558,6 +641,30 @@ function createOrgService(options) {
         if (value == null) return { cols: [], cards: {} };
         if (typeof value !== 'object' || Array.isArray(value)) fail(400, 'boardData must be an object');
         if (JSON.stringify(value).length > MAX_BOARD_BYTES) fail(413, 'Board data is too large');
+        /* Shape validation: one client must not be able to store data that
+           crashes every other member's board view (e.g. cols as a string). */
+        if (value.cols != null) {
+            if (!Array.isArray(value.cols)) fail(400, 'boardData.cols must be an array');
+            if (value.cols.length > 200) fail(400, 'Too many columns');
+            for (const col of value.cols) {
+                if (!col || typeof col !== 'object' || Array.isArray(col) || typeof col.id !== 'string' || !col.id) {
+                    fail(400, 'Each column must be an object with an id');
+                }
+            }
+        }
+        if (value.cards != null) {
+            if (typeof value.cards !== 'object' || Array.isArray(value.cards)) fail(400, 'boardData.cards must be an object');
+            const keys = Object.keys(value.cards);
+            if (keys.length > 500) fail(400, 'Too many card groups');
+            for (const key of keys) {
+                const list = value.cards[key];
+                if (!Array.isArray(list)) fail(400, 'Each cards entry must be an array');
+                if (list.length > 5000) fail(400, 'Too many cards');
+                for (const card of list) {
+                    if (!card || typeof card !== 'object' || Array.isArray(card)) fail(400, 'Each card must be an object');
+                }
+            }
+        }
         return value;
     }
 
@@ -576,7 +683,7 @@ function createOrgService(options) {
         });
         return {
             id: board.id, name: board.name, createdBy: auth.userId,
-            memberIds: [auth.userId], createdAt: board.created_at, updatedAt: board.updated_at
+            memberIds: [auth.userId], version: 1, createdAt: board.created_at, updatedAt: board.updated_at
         };
     }
 
@@ -615,7 +722,7 @@ function createOrgService(options) {
 
     async function fetchBoard(db, auth, boardId) {
         const board = (await db.query(
-            'SELECT id, org_id, name, board_data, created_by, created_at, updated_at FROM boards WHERE id = $1', [boardId])).rows[0];
+            'SELECT id, org_id, name, board_data, version, created_by, created_at, updated_at FROM boards WHERE id = $1', [boardId])).rows[0];
         if (!board || board.org_id !== auth.orgId) fail(404, 'Board not found');
         return board;
     }
@@ -645,17 +752,31 @@ function createOrgService(options) {
             + 'WHERE bm.board_id = $1 ORDER BY u.display_name', [boardId, auth.orgId])).rows;
         return {
             id: board.id, name: board.name, boardData: board.board_data,
-            createdBy: board.created_by, createdAt: board.created_at, updatedAt: board.updated_at,
+            createdBy: board.created_by, version: Number(board.version),
+            createdAt: board.created_at, updatedAt: board.updated_at,
             members: members.map(row => publicUser(row, row.role))
         };
     }
 
-    async function saveBoard(auth, boardId, boardData) {
+    async function saveBoard(auth, boardId, boardData, expectedVersion) {
         await requireBoardAccess(auth, boardId);
         const clean = sanitizeBoardData(boardData);
-        const saved = await q('UPDATE boards SET board_data = $1::jsonb, updated_at = now() WHERE id = $2 RETURNING updated_at',
-            [JSON.stringify(clean), boardId]);
-        return { ok: true, updatedAt: saved.rows[0].updated_at };
+        const hasVersion = expectedVersion !== undefined && expectedVersion !== null && expectedVersion !== '';
+        /* Optimistic concurrency: a client that loaded version N can only
+           save while the board is still at N. Without this two members
+           silently overwrite each other's whole board document. */
+        const saved = hasVersion
+            ? await q('UPDATE boards SET board_data = $1::jsonb, version = version + 1, updated_at = now() '
+                + 'WHERE id = $2 AND org_id = $3 AND version = $4 RETURNING version, updated_at',
+                [JSON.stringify(clean), boardId, auth.orgId, Number(expectedVersion)])
+            : await q('UPDATE boards SET board_data = $1::jsonb, version = version + 1, updated_at = now() '
+                + 'WHERE id = $2 AND org_id = $3 RETURNING version, updated_at',
+                [JSON.stringify(clean), boardId, auth.orgId]);
+        if (!saved.rows[0]) {
+            if (hasVersion) fail(409, 'This board was changed by someone else - reload to get their changes');
+            fail(404, 'Board not found');
+        }
+        return { ok: true, version: Number(saved.rows[0].version), updatedAt: saved.rows[0].updated_at };
     }
 
     async function addBoardMember(auth, boardId, userId) {
@@ -694,7 +815,7 @@ function createOrgService(options) {
 
     async function resolveShare(db, token) {
         const found = await db.query(
-            'SELECT st.id AS share_id, st.kind, st.org_id, st.board_id, st.created_by, o.name AS org_name, o.slug AS org_slug, b.name AS board_name '
+            'SELECT st.id AS share_id, st.kind, st.role, st.max_uses, st.uses, st.org_id, st.board_id, st.created_by, o.name AS org_name, o.slug AS org_slug, b.name AS board_name '
             + 'FROM share_tokens st JOIN organizations o ON o.id = st.org_id LEFT JOIN boards b ON b.id = st.board_id '
             + 'WHERE st.token_hash = $1 AND st.revoked_at IS NULL AND st.expires_at > now()',
             [tokenHash(token || '')]);
@@ -717,12 +838,14 @@ function createOrgService(options) {
             requireBoardManager(auth, board);
         }
         const token = randomBytes(24).toString('base64url');
+        const requestedUses = input && input.maxUses != null ? Number(input.maxUses) : 10;
+        const maxUses = Number.isFinite(requestedUses) ? Math.max(1, Math.min(1000, Math.floor(requestedUses))) : 10;
         const inserted = (await db.query(
-            'INSERT INTO share_tokens(token_hash, kind, org_id, board_id, created_by, expires_at) '
-            + 'VALUES($1,$2,$3,$4,$5, now() + interval \'30 days\') RETURNING id, expires_at, created_at',
-            [tokenHash(token), kind, auth.orgId, boardId, auth.userId])).rows[0];
+            'INSERT INTO share_tokens(token_hash, kind, org_id, board_id, created_by, max_uses, expires_at) '
+            + 'VALUES($1,$2,$3,$4,$5,$6, now() + interval \'30 days\') RETURNING id, expires_at, created_at',
+            [tokenHash(token), kind, auth.orgId, boardId, auth.userId, maxUses])).rows[0];
         return {
-            id: inserted.id, token, kind, orgId: auth.orgId, boardId,
+            id: inserted.id, token, kind, orgId: auth.orgId, boardId, maxUses,
             expiresAt: inserted.expires_at, createdAt: inserted.created_at,
             path: '/?orgShare=' + encodeURIComponent(token)
         };
@@ -730,7 +853,8 @@ function createOrgService(options) {
 
     function publicShareLink(row) {
         return {
-            id: row.id, kind: row.kind, boardId: row.board_id || null,
+            id: row.id, kind: row.kind, boardId: row.board_id || null, role: row.role || null,
+            maxUses: row.max_uses, uses: row.uses,
             createdBy: row.created_by, expiresAt: row.expires_at,
             createdAt: row.created_at, revoked: !!row.revoked_at
         };
@@ -742,14 +866,14 @@ function createOrgService(options) {
             const board = await fetchBoard(db, auth, boardId);
             requireBoardManager(auth, board);
             const found = await q(
-                'SELECT id, kind, board_id, created_by, expires_at, revoked_at, created_at FROM share_tokens '
+                'SELECT id, kind, role, max_uses, uses, board_id, created_by, expires_at, revoked_at, created_at FROM share_tokens '
                 + 'WHERE org_id = $1 AND board_id = $2 ORDER BY created_at DESC', [auth.orgId, boardId]);
             return { links: found.rows.map(publicShareLink) };
         }
         requireAdmin(auth);
         const found = await q(
-            'SELECT id, kind, board_id, created_by, expires_at, revoked_at, created_at FROM share_tokens '
-            + 'WHERE org_id = $1 AND kind = \'org\' ORDER BY created_at DESC', [auth.orgId]);
+            'SELECT id, kind, role, max_uses, uses, board_id, created_by, expires_at, revoked_at, created_at FROM share_tokens '
+            + 'WHERE org_id = $1 AND kind IN (\'org\', \'member\') ORDER BY created_at DESC', [auth.orgId]);
         return { links: found.rows.map(publicShareLink) };
     }
 
@@ -758,7 +882,7 @@ function createOrgService(options) {
         const link = (await db.query(
             'SELECT id, kind, org_id, board_id FROM share_tokens WHERE id = $1', [linkId])).rows[0];
         if (!link || link.org_id !== auth.orgId) fail(404, 'Share link not found');
-        if (link.kind === 'org') {
+        if (link.kind === 'org' || link.kind === 'member') {
             requireAdmin(auth);
         } else {
             if (auth.role === 'member') fail(403, 'Only admins and owners can manage share links');
@@ -774,6 +898,7 @@ function createOrgService(options) {
         const row = await resolveShare(db, input && input.token);
         return {
             kind: row.kind,
+            role: row.role || 'member',
             org: { id: row.org_id, name: row.org_name, slug: row.org_slug },
             board: row.board_id ? { id: row.board_id, name: row.board_name } : null
         };
@@ -783,17 +908,30 @@ function createOrgService(options) {
        same transaction), then board membership for board links — nobody
        lands on a board without being an organization member. */
     async function applyShareJoin(db, share, userId) {
+        let added = false;
         const membership = (await db.query(
             'SELECT role FROM org_memberships WHERE org_id = $1 AND user_id = $2', [share.org_id, userId])).rows[0];
         if (!membership) {
-            await db.query('INSERT INTO org_memberships(user_id, org_id, role) VALUES($1,$2,\'member\')',
-                [userId, share.org_id]);
+            await db.query('INSERT INTO org_memberships(user_id, org_id, role) VALUES($1,$2,$3)',
+                [userId, share.org_id, share.role || 'member']);
+            added = true;
         }
         if (share.kind === 'board') {
-            await db.query(
+            const inserted = await db.query(
                 'INSERT INTO board_members(board_id, user_id, added_by) VALUES($1,$2,$3) ON CONFLICT (board_id, user_id) DO NOTHING',
                 [share.board_id, userId, share.created_by]);
+            if (inserted.rowCount > 0) added = true;
         }
+        return added;
+    }
+
+    /* Count a use atomically; an exhausted link rejects the join (the whole
+       transaction including any new account rolls back). */
+    async function consumeShareUse(db, share) {
+        const used = await db.query(
+            'UPDATE share_tokens SET uses = uses + 1 WHERE id = $1 AND (max_uses IS NULL OR uses < max_uses) RETURNING uses',
+            [share.share_id]);
+        if (!used.rows[0]) fail(410, 'This invite link has reached its use limit');
     }
 
     async function joinByShare(input) {
@@ -817,7 +955,7 @@ function createOrgService(options) {
                 } else {
                     user = await insertUser(db, cleanName(rawName, 'Your name'), email, password, false);
                 }
-                await applyShareJoin(db, share, user.id);
+                if (await applyShareJoin(db, share, user.id)) await consumeShareUse(db, share);
                 return { share, user };
             });
         } catch (error) {
@@ -842,7 +980,7 @@ function createOrgService(options) {
         if (!token) fail(400, 'Invite token is required');
         const result = await withTx(async db => {
             const share = await resolveShare(db, token);
-            await applyShareJoin(db, share, auth.userId);
+            if (await applyShareJoin(db, share, auth.userId)) await consumeShareUse(db, share);
             return share;
         });
         const db = await pool();
@@ -1072,6 +1210,8 @@ function handleOrgRequest(request, response, pathname, service) {
     if (origin && isAllowedOrgOrigin(origin)) {
         response.setHeader('Access-Control-Allow-Origin', origin);
         response.setHeader('Vary', 'Origin');
+        /* Cookie sessions are only readable cross-origin with credentials. */
+        response.setHeader('Access-Control-Allow-Credentials', 'true');
     } else if (response.removeHeader) {
         response.removeHeader('Access-Control-Allow-Origin');
     }
@@ -1106,9 +1246,40 @@ function handleOrgRequest(request, response, pathname, service) {
         const header = String(request.headers.authorization || '');
         return header.startsWith('Bearer ') ? header.slice(7).trim() : '';
     };
+    /* The session can arrive as a bearer token (file://, desktop, API
+       clients) or as the httpOnly cookie set on sign-in. The cookie keeps
+       the token out of localStorage, where any XSS could read it. */
+    const cookieToken = () => {
+        for (const part of String(request.headers.cookie || '').split(';')) {
+            const eq = part.indexOf('=');
+            if (eq < 0 || part.slice(0, eq).trim() !== 'daily_org_token') continue;
+            const value = part.slice(eq + 1).trim();
+            try { return decodeURIComponent(value); } catch { return value; }
+        }
+        return '';
+    };
+    const authToken = () => bearerToken() || cookieToken();
+    const setSessionCookie = token => {
+        if (!token || !response.setHeader) return;
+        const secure = /^https:\/\//i.test(origin);
+        const attrs = [
+            'daily_org_token=' + encodeURIComponent(token), 'Path=/', 'HttpOnly',
+            'Max-Age=' + SESSION_DAYS * 24 * 60 * 60, 'SameSite=' + (secure ? 'None' : 'Lax')
+        ];
+        if (secure) attrs.push('Secure');
+        response.setHeader('Set-Cookie', attrs.join('; '));
+    };
+    const clearSessionCookie = () => {
+        if (response.setHeader) response.setHeader('Set-Cookie', 'daily_org_token=; Path=/; HttpOnly; Max-Age=0; SameSite=Lax');
+    };
     async function requireAuth() {
-        const auth = await service.authenticate(bearerToken());
+        const auth = await service.authenticate(authToken());
         if (!auth) fail(401, 'Sign in required');
+        /* A temporary password only unlocks the account settings: every
+           other endpoint waits until the user has set their own password. */
+        if (auth.mustChangePassword && pathname !== '/api/org/me' && pathname !== '/api/org/change-password') {
+            fail(403, 'You must change your temporary password before continuing');
+        }
         return auth;
     }
     return (async () => {
@@ -1119,18 +1290,41 @@ function handleOrgRequest(request, response, pathname, service) {
         }
         try {
             let m;
+            /* Cookie-backed sessions need CSRF protection: a cross-site
+               form can POST with the cookie attached even though CORS hides
+               the response. Bearer requests are not affected. */
+            if (!bearerToken() && cookieToken() && !['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
+                const referer = String(request.headers.referer || '');
+                let source = origin;
+                if (!source && referer) { try { source = new URL(referer).origin; } catch { } }
+                if (source && !isAllowedOrgOrigin(source)) fail(403, 'Cross-origin request blocked');
+            }
             if (pathname === '/api/org/signup' && request.method === 'POST') {
-                return replyJson(201, await service.signup(await readBody())), true;
+                const body = await readBody();
+                rateLimitAuth(request, 'signup', body && body.email, 10);
+                const result = await service.signup(body);
+                rateLimitAuthClear('signup', body && body.email);
+                setSessionCookie(result.token);
+                return replyJson(201, result), true;
             }
             if (pathname === '/api/org/login' && request.method === 'POST') {
-                return replyJson(200, await service.login(await readBody())), true;
+                const body = await readBody();
+                rateLimitAuth(request, 'login', body && body.email, 30);
+                const result = await service.login(body);
+                rateLimitAuthClear('login', body && body.email);
+                setSessionCookie(result.token);
+                return replyJson(200, result), true;
             }
             if (pathname === '/api/org/lookup' && request.method === 'POST') {
-                return replyJson(200, await service.lookupOrgByEmail(await readBody())), true;
+                const body = await readBody();
+                rateLimitAuth(request, 'lookup', body && body.email, 60);
+                return replyJson(200, await service.lookupOrgByEmail(body)), true;
             }
             if (pathname === '/api/org/logout' && request.method === 'POST') {
                 await readBody().catch(() => ({}));
-                return replyJson(200, await service.logout(bearerToken())), true;
+                const result = await service.logout(authToken());
+                clearSessionCookie();
+                return replyJson(200, result), true;
             }
             if (pathname === '/api/org/me' && request.method === 'GET') {
                 const auth = await requireAuth();
@@ -1141,17 +1335,23 @@ function handleOrgRequest(request, response, pathname, service) {
             }
             if (pathname === '/api/org/change-password' && request.method === 'POST') {
                 const auth = await requireAuth();
-                return replyJson(200, await service.changePassword(auth, await readBody())), true;
+                return replyJson(200, await service.changePassword(auth, await readBody(), authToken())), true;
             }
             if (pathname === '/api/org/share-info' && request.method === 'POST') {
                 return replyJson(200, await service.shareInfo(await readBody())), true;
             }
             if (pathname === '/api/org/join' && request.method === 'POST') {
-                return replyJson(201, await service.joinByShare(await readBody())), true;
+                const body = await readBody();
+                rateLimitAuth(request, 'join', body && body.email, 30);
+                const result = await service.joinByShare(body);
+                setSessionCookie(result.token);
+                return replyJson(201, result), true;
             }
             if (pathname === '/api/org/join-auth' && request.method === 'POST') {
                 const auth = await requireAuth();
-                return replyJson(200, await service.joinByShareAuthed(auth, await readBody())), true;
+                const result = await service.joinByShareAuthed(auth, await readBody());
+                setSessionCookie(result.token);
+                return replyJson(200, result), true;
             }
             if (pathname === '/api/org/share-link' && request.method === 'POST') {
                 const auth = await requireAuth();
@@ -1210,7 +1410,7 @@ function handleOrgRequest(request, response, pathname, service) {
             if ((m = pathname.match(/^\/api\/org\/boards\/([^/]+)$/)) && request.method === 'PUT') {
                 const auth = await requireAuth();
                 const body = await readBody();
-                return replyJson(200, await service.saveBoard(auth, decodeURIComponent(m[1]), body.boardData)), true;
+                return replyJson(200, await service.saveBoard(auth, decodeURIComponent(m[1]), body.boardData, body.boardVersion)), true;
             }
             if ((m = pathname.match(/^\/api\/org\/boards\/([^/]+)$/)) && request.method === 'DELETE') {
                 return replyJson(200, await service.deleteBoard(await requireAuth(), decodeURIComponent(m[1]))), true;
@@ -1221,10 +1421,16 @@ function handleOrgRequest(request, response, pathname, service) {
                identifies the Vault/Splitwise owner. Splitwise room IDs are
                themselves the access key. */
             if (pathname === '/api/personal/signup' && request.method === 'POST') {
-                return replyJson(201, await service.personalSignup(await readBody())), true;
+                const body = await readBody();
+                rateLimitAuth(request, 'personal-signup', body && body.email, 10);
+                return replyJson(201, await service.personalSignup(body)), true;
             }
             if (pathname === '/api/personal/login' && request.method === 'POST') {
-                return replyJson(200, await service.personalLogin(await readBody())), true;
+                const body = await readBody();
+                rateLimitAuth(request, 'personal-login', body && body.email, 30);
+                const result = await service.personalLogin(body);
+                rateLimitAuthClear('personal-login', body && body.email);
+                return replyJson(200, result), true;
             }
             if (pathname === '/api/personal/logout' && request.method === 'POST') {
                 await readBody().catch(() => ({}));

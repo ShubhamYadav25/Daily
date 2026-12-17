@@ -307,6 +307,84 @@ test('spoken filler prefixes are ignored', () => {
     assert.equal(parse('uh open JSON formatter').feature, 'json');
 });
 
+test('wake word and politeness are stripped before parsing', () => {
+    const v = api();
+    assert.equal(v.stripWakeAndPoliteness('Hey Daily, could you open units?'), 'open units?');
+    assert.equal(parse('hey daily open json formatter').feature, 'json');
+    assert.equal(parse('Hey Daily, can you open scratch pad please').feature, 'scratch');
+    assert.equal(parse('ok daily move Buy milk to done').cardId, 'c');
+    assert.equal(parse('daily create card Buy milk').title, 'Buy milk');
+    /* a card whose first word is "daily" is not eaten by the wake strip */
+    const C = { TODO: [{ id: 'z', task: 'Daily standup notes' }] };
+    assert.equal(api().parseVoiceCommand('open card daily standup', { cols: COLS, cards: C, features: FEATURES }).cardId, 'z');
+});
+
+test('personal tools open by name and spoken variant', () => {
+    assert.equal(parse('open vault').feature, 'personal-vault');
+    assert.equal(parse('open password manager').feature, 'personal-vault');
+    assert.equal(parse('open splitwise').feature, 'personal-split');
+    assert.equal(parse('open expenses').feature, 'personal-split');
+    assert.equal(parse('open unit converter').feature, 'personal-units');
+    assert.equal(parse('open currency converter').feature, 'personal-units');
+    assert.equal(parse('open file converter').feature, 'personal-conversion');
+    /* the old base64 "converter" alias still wins for the bare word */
+    assert.equal(parse('open converter').feature, 'base64');
+});
+
+test('follow-up replies after "which one?": pick, confirm, cancel, help', () => {
+    const pk = parse('the second one');
+    assert.equal(pk.type, 'pick');
+    assert.equal(pk.index, 1);
+    assert.equal(parse('first').type, 'pick');
+    assert.equal(parse('yes').type, 'confirm');
+    assert.equal(parse('do it').type, 'confirm');
+    assert.equal(parse('never mind').type, 'cancel');
+    assert.equal(parse('what can i say').type, 'help');
+});
+
+test('delete, rename and priority intents resolve the card', () => {
+    const d = parse('delete card Buy milk');
+    assert.equal(d.type, 'delete-card');
+    assert.equal(d.cardId, 'c');
+    const dt = parse('delete this card', { openCard: { id: 'd', task: 'Write report' }, openCardCol: 'INPROG' });
+    assert.equal(dt.cardId, 'd');
+    assert.equal(dt.colId, 'INPROG');
+    const r = parse('rename card Buy milk to Groceries');
+    assert.equal(r.type, 'rename-card');
+    assert.equal(r.cardId, 'c');
+    assert.equal(r.newTitle, 'Groceries');
+    const p = parse('set priority of Buy milk to P1');
+    assert.equal(p.type, 'set-priority');
+    assert.equal(p.cardId, 'c');
+    assert.equal(p.priority, 'P1');
+    const p2 = parse('mark Write report as urgent');
+    assert.equal(p2.type, 'set-priority');
+    assert.equal(p2.cardId, 'd');
+    assert.equal(p2.priority, 'P0');
+});
+
+test('move to next / previous column', () => {
+    const r = parse('move Buy milk to next column');
+    assert.equal(r.type, 'move-card');
+    assert.equal(r.fromCol, 'TODO');
+    assert.equal(r.toCol, 'INPROG');
+    assert.equal(parse('move Buy milk to previous column').type, 'not-found');
+    assert.equal(parse('move Write report to previous column').toCol, 'TODO');
+    const open = parse('move this card to the next column', { openCard: { id: 'd', task: 'Write report' }, openCardCol: 'INPROG' });
+    assert.equal(open.toCol, 'DISCUSS');
+});
+
+test('unknown commands keep "did you mean" suggestions', () => {
+    const v = api();
+    const sugg = v.suggestFeatures(FEATURES, 'json formatr');
+    assert.ok(sugg.length >= 1, 'some candidate');
+    assert.equal(sugg[0].featureId, 'json');
+    const r = parse('blah blah zzz');
+    assert.equal(r.type, 'unknown');
+    assert.deepEqual(JSON.parse(JSON.stringify(r.suggestions)), []);
+    assert.match(r.message, /JSON formatter/);
+});
+
 test('helpers: findColumn alias + fuzzy card matching', () => {
     const v = api();
     assert.equal(v.findColumn(COLS, 'doing').id, 'INPROG');

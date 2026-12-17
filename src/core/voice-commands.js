@@ -271,6 +271,10 @@
        fuzzy matcher below also works from the live label/id, so a
        mis-heard or partial name still lands on the right tool. */
     var FEATURE_ALIASES = {
+        'personal-vault': ['vault', 'password vault', 'password manager', 'passwords', 'secrets', 'store password'],
+        'personal-split': ['splitwise', 'expense tracker', 'group expenses', 'split bills', 'split expenses', 'expenses'],
+        'personal-conversion': ['conversion', 'convert files', 'file conversion', 'file converter', 'document converter', 'convert documents'],
+        'personal-units': ['units', 'unit converter', 'unit conversion', 'currency converter', 'time zone converter', 'measurements', 'convert units'],
         json: ['json formatter', 'json prettifier', 'json beautifier', 'format json', 'json validator', 'json'],
         xml: ['xml formatter', 'format xml', 'xml'],
         yaml: ['yaml converter', 'yaml to json', 'json to yaml', 'yaml json converter', 'yaml', 'yaml json'],
@@ -344,11 +348,9 @@
         return alias.charAt(0).toUpperCase() + alias.slice(1);
     }
 
-    /* Returns {featureId, score} for a confident match,
-       {featureId:null, ambiguous:true, matches:[...]} when several
-       tools fit equally (e.g. bare "formatter" -> JSON/XML/SQL), or
-       null when nothing recognisable was said. */
-    function findFeature(features, phrase) {
+    /* Score every known feature against a spoken phrase (shared by
+       findFeature and the "did you mean" suggestions). */
+    function rankFeatureCandidates(features, phrase) {
         var q = normalize(phrase);
         if (!q) return null;
         var byId = {};
@@ -397,6 +399,17 @@
         });
 
         candidates.sort(function (a, b) { return b.score - a.score; });
+        return { q: q, qContent: qContent, qDistinctive: qDistinctive, candidates: candidates };
+    }
+
+    /* Returns {featureId, score} for a confident match,
+       {featureId:null, ambiguous:true, matches:[...]} when several
+       tools fit equally (e.g. bare "formatter" -> JSON/XML/SQL), or
+       null when nothing recognisable was said. */
+    function findFeature(features, phrase) {
+        var ranked = rankFeatureCandidates(features, phrase);
+        if (!ranked) return null;
+        var qDistinctive = ranked.qDistinctive, qContent = ranked.qContent, candidates = ranked.candidates;
         var top = candidates[0];
         if (!top) return null;
 
@@ -430,6 +443,16 @@
             return { featureId: null, score: top.score, ambiguous: true, matches: [top].concat(tied).slice(0, 5) };
         }
         return { featureId: top.featureId, score: top.score };
+    }
+
+    /* Best-effort "did you mean" list for an unrecognised phrase:
+       plausible tools even when below the confident-match threshold. */
+    function suggestFeatures(features, phrase, limit) {
+        var ranked = rankFeatureCandidates(features, phrase);
+        if (!ranked || !ranked.candidates.length) return [];
+        return ranked.candidates.filter(function (c) {
+            return c.score >= 40 && (c.distinctiveHit || c.contains || c.exact || c.cov >= 0.5);
+        }).slice(0, limit || 3);
     }
 
     /* ── Sentence parsing ──────────────────────────────────── */
@@ -487,15 +510,39 @@
 
     var OPEN_VERB = /^(?:open|show|view|launch|start|bring up|go to|switch to)\s+(.+)$/;
 
+    /* Siri/Google-style wake phrase + politeness, stripped before parsing:
+       "Hey Daily, can you open units please" -> "open units". */
+    var WAKE_PREFIX = /^(?:(?:hey|hi|hello|ok|okay)\s+daily|daily(?=\s+(?:open|show|move|create|add|make|new|search|find|go|close|stop|delete|remove|rename|mark|set|launch|start|switch|put|send|help)\b))\s*[,!.]?\s*/i;
+
+    function stripWakeAndPoliteness(text) {
+        var t = String(text == null ? '' : text).trim(), prev;
+        do {
+            prev = t;
+            t = t.replace(WAKE_PREFIX, '')
+                .replace(/^(?:please|kindly)[\s,]+/i, '')
+                .replace(/^(?:can|could|would)\s+you\s+/i, '')
+                .replace(/^i\s+(?:want|need|would\s+like)\s+to\s+/i, '')
+                .replace(/^(?:let'?s|lets)\s+/i, '');
+        } while (t !== prev);
+        return t.replace(/[\s,]+(?:please|for me)\.?$/i, '').trim();
+    }
+
+    function priorityFromPhrase(phrase) {
+        var p = normalize(phrase);
+        if (/^(p0|high|urgent|critical|highest|top)$/.test(p)) return 'P0';
+        if (/^(p1|medium|normal|mid|middle)$/.test(p)) return 'P1';
+        if (/^(p2|low|minor|lowest)$/.test(p)) return 'P2';
+        if (/^(none|no priority|clear|default)$/.test(p)) return 'None';
+        return null;
+    }
+
     function parseVoiceCommand(transcript, ctx) {
         ctx = ctx || {};
         var cols = ctx.cols || [];
         var flat = flattenCards(cols, ctx.cards || {});
         var openCard = ctx.openCard || null;
 
-        var original = String(transcript || '').trim()
-            .replace(/^please[\s,]+/i, '')
-            .replace(/[\s,]+please\.?$/i, '')
+        var original = stripWakeAndPoliteness(transcript)
             .replace(/^(\s*(um|uh|erm|uhm|hmm|okay|ok)[\s,]+)+/i, '') /* spoken filler: "okay move …", "um create card …" */
             .replace(/\s+/g, ' ');
         var n = normalize(original);
@@ -504,6 +551,16 @@
         /* stop / close ------------------------------------------------ */
         if (/^(stop|stop listening|voice off|turn off voice|mute)$/.test(n)) return { type: 'stop' };
         if (/^(close|close (this|that|it|the panel|panel|tool|window|this panel|this tool))$/.test(n)) return { type: 'close' };
+
+        /* follow-up replies after a "which one?" question --------------- */
+        var pickM = n.match(/^(?:the\s+|number\s+|option\s+|choice\s+)?(first|second|third|fourth|fifth|one|two|three|four|five)(?:\s+one)?$/);
+        if (pickM) {
+            var ord = { first: 0, one: 0, second: 1, two: 1, third: 2, three: 2, fourth: 3, four: 3, fifth: 4, five: 4 };
+            return { type: 'pick', index: ord[pickM[1]] };
+        }
+        if (/^(yes|yeah|yep|sure|ok|okay|do it|open it|go ahead|that one|the first one)$/.test(n)) return { type: 'confirm' };
+        if (/^(no|nope|cancel|never mind|nevermind|forget it|not that one)$/.test(n)) return { type: 'cancel' };
+        if (/^(help|voice help|what can i say|what can you do|commands|list commands)$/.test(n)) return { type: 'help' };
 
         /* navigation --------------------------------------------------- */
         if (/^(go|open|show|switch)( to)? (the )?(board|kanban)$/.test(n) || n === 'board') {
@@ -522,6 +579,31 @@
         var markM = !moveM && n.match(/^(?:mark|complete|finish)\s+(.+?)(?:\s+as)?\s+(done|completed|complete|finished)$/);
         if (moveM || markM) {
             var destPhrase = (moveM ? moveM[2] : markM[2]).replace(/^(?:the\s+)/, '');
+            var cardQuery = stripCardWords(moveM ? moveM[1] : markM[1]).replace(/\s+card$/, '').trim();
+            var isThis = THIS_CARD.indexOf(normalize(cardQuery)) !== -1 || !cardQuery;
+            /* "move X to the next column" -> neighbour of the card's current column */
+            var neighborM = destPhrase.match(/^(next|previous|prev|back|last)\s+column$/);
+            if (neighborM) {
+                var visCols = cols.filter(function (c) { return !c.hidden; });
+                var nCard = null, nCol = null;
+                if (isThis) {
+                    if (!openCard) return { type: 'clarify', action: 'move-card', message: 'Which card? Open a card first, or say “move <card name> to the next column”.' };
+                    var nLoc = flat.filter(function (h) { return h.card.id === openCard.id; })[0];
+                    nCard = { cardId: openCard.id, title: openCard.task };
+                    nCol = nLoc ? nLoc.colId : (ctx.openCardCol || '');
+                } else {
+                    var nHits = findCards(flat, cardQuery);
+                    if (nHits.length && nHits[0].score >= 55) { nCard = { cardId: nHits[0].cardId, title: nHits[0].title }; nCol = nHits[0].colId; }
+                }
+                if (!nCard) return cardResult('move-card', findCards(flat, cardQuery), cardQuery);
+                var idxN = visCols.findIndex(function (c) { return c.id === nCol; });
+                var dir = neighborM[1] === 'next' ? 1 : -1;
+                var toNeighbor = idxN === -1 ? null : visCols[idxN + dir];
+                if (!toNeighbor) {
+                    return { type: 'not-found', action: 'move-card', query: cardQuery, message: 'There is no ' + (dir > 0 ? 'next' : 'previous') + ' column after “' + (visCols[idxN] ? visCols[idxN].label : nCard.title) + '”.' };
+                }
+                return { type: 'move-card', cardId: nCard.cardId, fromCol: nCol, toCol: toNeighbor.id, toLabel: toNeighbor.label, title: nCard.title };
+            }
             var destCol = findColumn(cols, destPhrase);
             if (!destCol) {
                 return {
@@ -529,9 +611,8 @@
                     message: 'No column matching “' + destPhrase + '”. Your columns: ' + cols.filter(function (c) { return !c.hidden; }).map(function (c) { return c.label; }).join(', ') + '.'
                 };
             }
-            var cardQuery = stripCardWords(moveM ? moveM[1] : markM[1]).replace(/\s+card$/, '').trim();
             var extra = { toCol: destCol.id, toLabel: destCol.label };
-            if (THIS_CARD.indexOf(normalize(cardQuery)) !== -1 || !cardQuery) {
+            if (isThis) {
                 if (!openCard) {
                     return Object.assign({
                         type: 'clarify', action: 'move-card', toCol: destCol.id, toLabel: destCol.label,
@@ -550,6 +631,43 @@
             var res = cardResult('move-card', findCards(flat, cardQuery), cardQuery, extra);
             if (res.type === 'move-card') { res.fromCol = res.colId; }
             return res;
+        }
+
+        /* delete / rename / priority a card ------------------------------- */
+        var delM = n.match(/^(?:delete|remove|trash)\s+(?:the\s+)?(?:(?:card|task)\s+)?(.+)$/);
+        if (delM && normalize(delM[1]) !== 'column') {
+            var dq = stripCardWords(delM[1]).replace(/\s+(?:card|task)$/, '').trim();
+            if (THIS_CARD.indexOf(normalize(dq)) !== -1 || !dq) {
+                if (!openCard) return { type: 'clarify', action: 'delete-card', message: 'Which card? Say “delete card <card name>”, or open a card first and say “delete this card”.' };
+                var dLoc = flat.filter(function (h) { return h.card.id === openCard.id; })[0];
+                return { type: 'delete-card', cardId: openCard.id, colId: dLoc ? dLoc.colId : (ctx.openCardCol || ''), title: openCard.task };
+            }
+            return cardResult('delete-card', findCards(flat, dq), dq);
+        }
+        var renM = original.match(/^rename\s+(?:the\s+)?(?:(?:card|task)\s+)?(.+?)\s+to\s+(.+)$/i);
+        if (renM) {
+            var rq = stripCardWords(renM[1]).trim(), newTitle = cleanTitle(renM[2]);
+            if (!newTitle) return { type: 'unknown', transcript: original, message: 'Say “rename card <name> to <new title>”.' };
+            if (THIS_CARD.indexOf(normalize(rq)) !== -1 || !rq) {
+                if (!openCard) return { type: 'clarify', action: 'rename-card', newTitle: newTitle, message: 'Which card? Say “rename card <name> to ' + newTitle + '”, or open it first.' };
+                var rLoc = flat.filter(function (h) { return h.card.id === openCard.id; })[0];
+                return { type: 'rename-card', cardId: openCard.id, colId: rLoc ? rLoc.colId : (ctx.openCardCol || ''), title: openCard.task, newTitle: newTitle };
+            }
+            return cardResult('rename-card', findCards(flat, rq), rq, { newTitle: newTitle });
+        }
+        var priM = n.match(/^(?:set|change)\s+(?:the\s+)?priority\s+(?:of\s+)?(.+?)\s+to\s+(.+)$/) ||
+            n.match(/^(?:mark|set)\s+(.+?)\s+(?:as\s+)?(?:priority\s+)?(p0|p1|p2|high|medium|low|urgent|critical)(?:\s+priority)?$/);
+        if (priM) {
+            var prVal = priorityFromPhrase(priM[2]);
+            if (prVal) {
+                var pq = stripCardWords(priM[1]).replace(/\s+(?:card|task)$/, '').trim();
+                if (THIS_CARD.indexOf(normalize(pq)) !== -1 || !pq) {
+                    if (!openCard) return { type: 'clarify', action: 'set-priority', priority: prVal, message: 'Which card? Say “set priority of <card> to ' + prVal + '”, or open a card first.' };
+                    var pLoc = flat.filter(function (h) { return h.card.id === openCard.id; })[0];
+                    return { type: 'set-priority', cardId: openCard.id, colId: pLoc ? pLoc.colId : (ctx.openCardCol || ''), title: openCard.task, priority: prVal };
+                }
+                return cardResult('set-priority', findCards(flat, pq), pq, { priority: prVal });
+            }
         }
 
         /* create a column ------------------------------------------------- */
@@ -622,9 +740,15 @@
             if (found.type !== 'not-found') return found;
         }
 
+        /* nothing matched: offer the closest tool names as a "did you mean" */
+        var finalSuggestions = suggestFeatures(ctx.features, featurePhrase).filter(function (s) { return s.score >= 45; });
+        var suggestionMsg = finalSuggestions.length
+            ? ' Did you mean “' + finalSuggestions[0].label + '”? Say “open ' + finalSuggestions[0].label + '” or “yes”.'
+            : ' Try “move <card> to Done”, “create card <title>”, “open card <name>” or “open JSON formatter”.';
         return {
             type: 'unknown', transcript: original,
-            message: 'Did not understand “' + original + '”. Try “move <card> to Done”, “create card <title>”, “open card <name>” or “open JSON formatter”.'
+            suggestions: finalSuggestions.map(function (s) { return { featureId: s.featureId, label: s.label, score: s.score }; }),
+            message: 'Did not understand “' + original + '”.' + suggestionMsg
         };
     }
 
@@ -648,6 +772,10 @@
         findCards: findCards,
         scoreCardTitle: scoreCardTitle,
         findFeature: findFeature,
+        rankFeatureCandidates: rankFeatureCandidates,
+        suggestFeatures: suggestFeatures,
+        stripWakeAndPoliteness: stripWakeAndPoliteness,
+        priorityFromPhrase: priorityFromPhrase,
         parseVoiceCommand: parseVoiceCommand,
         isSupported: isSupported,
         speechConstructor: speechConstructor,

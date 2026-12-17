@@ -9,6 +9,38 @@ const { Pool } = require('pg');
 const { createFileSharing, iceConfiguration } = require('./file-sharing');
 const { createOrgService, handleOrgRequest } = require('./org');
 
+/* Load Backend/.env when the server is launched directly (npm start /
+   node server.js). Node does not read .env on its own, so without this
+   DATABASE_URL and TELEGRAM_* were silently missing on local runs and
+   feedback never reached Postgres or Telegram. Values already present
+   in the real environment (e.g. Render dashboard) always win. */
+function loadEnvFile(file) {
+    const target = file || path.join(__dirname, '.env');
+    let raw;
+    try {
+        raw = fs.readFileSync(target, 'utf8');
+    } catch (error) {
+        if (error.code === 'ENOENT') return {};
+        throw error;
+    }
+    const loaded = {};
+    for (const line of raw.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const match = trimmed.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
+        if (!match) continue;
+        const key = match[1];
+        let value = match[2].trim();
+        if (value.length >= 2 && ((value.startsWith('"') && value.endsWith('"'))
+            || (value.startsWith("'") && value.endsWith("'")))) {
+            value = value.slice(1, -1);
+        }
+        if (process.env[key] === undefined) process.env[key] = value;
+        loaded[key] = process.env[key];
+    }
+    return loaded;
+}
+
 /* Anonymous surveys & polls (HR section) — Postgres storage.
    One surveys row per survey/poll (template kept once as JSONB), one
    responses row per respondent: UNIQUE(survey_id, respondent_hash) makes
@@ -117,7 +149,7 @@ function createSyncServer(options) {
     let surveyPoolReady = null;
     function getSurveyPool() {
         if (surveyPool) return surveyPool;
-        const url = process.env.DATABASE_URL || '';
+        const url = String(process.env.DATABASE_URL || '').trim();
         if (!url) return null;
         const needsSsl = /sslmode=require|prisma\.io/i.test(url);
         surveyPool = new Pool({
@@ -300,10 +332,13 @@ function createSyncServer(options) {
                stays clean; nothing is submitted or rate-limited here. */
             if (request.method === 'GET') {
                 response.writeHead(200, { 'Content-Type': 'application/json' });
+                const telegramConfigured = !!(String(process.env.TELEGRAM_BOT_TOKEN || '').trim()
+                    && String(process.env.TELEGRAM_CHAT_ID || '').trim());
                 response.end(JSON.stringify({
                     ok: true, service: 'daily-feedback',
                     dbConfigured: !!feedbackDb(),
-                    localFileDb: !!feedbackFileDbPath()
+                    localFileDb: !!feedbackFileDbPath(),
+                    telegramConfigured
                 }));
                 return;
             }
@@ -386,12 +421,12 @@ function createSyncServer(options) {
                     }
                 }
                 let sent = false;
-                const token = process.env.TELEGRAM_BOT_TOKEN || '';
-                const chatId = process.env.TELEGRAM_CHAT_ID || '';
+                const token = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
+                const chatId = String(process.env.TELEGRAM_CHAT_ID || '').trim();
                 console.log('[feedback-debug] telegram configured token=' + !!token + ' chatId=' + !!chatId + ' stored=' + stored);
                 if (token && chatId) {
                     const stars = rating ? '★'.repeat(rating) + '☆'.repeat(5 - rating) + ' (' + rating + '/5)' : '—';
-                    const text = [
+                    let text = [
                         '📬 New Daily feedback',
                         '',
                         'Title: ' + title,
@@ -404,22 +439,32 @@ function createSyncServer(options) {
                         'View: ' + (view || 'unknown'),
                         new Date().toLocaleString('en-GB', { timeZone: 'UTC' }) + ' UTC'
                     ].join('\n');
+                    /* Telegram caps a message at 4096 characters; a max-length
+                       feedback body otherwise makes sendMessage reject it. */
+                    if (text.length > 4096) text = text.slice(0, 4092) + '…';
+                    const tgCtrl = new AbortController();
+                    const tgTimer = setTimeout(() => tgCtrl.abort(), 15000);
                     try {
                         const tg = await fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true })
+                            body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+                            signal: tgCtrl.signal
                         });
                         const data = await tg.json().catch(() => ({}));
                         if (!tg.ok || !data.ok) console.error('[feedback-debug] Telegram send failed', tg.status, data.description || '(no description)');
                         else { sent = true; console.log('[feedback-debug] telegram delivered'); }
                     } catch (error) {
                         console.error('[feedback-debug] Telegram send error', error && error.message);
+                    } finally {
+                        clearTimeout(tgTimer);
                     }
+                } else {
+                    console.warn('[feedback-debug] Telegram not configured — set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Backend/.env');
                 }
                 console.log('[feedback-debug] outcome stored=' + stored + ' sent=' + sent + ' -> ' + ((stored || sent) ? 200 : 503));
-                if (stored || sent) return reply(200, { ok: true });
-                return reply(503, { error: 'Feedback is not configured yet' });
+                if (stored || sent) return reply(200, { ok: true, stored, sent });
+                return reply(503, { error: 'Feedback is not configured yet', stored, sent });
             });
             return;
         }
@@ -1007,6 +1052,7 @@ function createSyncServer(options) {
 }
 
 if (require.main === module) {
+    loadEnvFile();
     const { server } = createSyncServer();
     const port = process.env.PORT || 8080;
     server.listen(port, () => {
@@ -1014,4 +1060,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { createSyncServer };
+module.exports = { createSyncServer, loadEnvFile };

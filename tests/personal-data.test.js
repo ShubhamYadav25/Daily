@@ -20,7 +20,7 @@ class PersonalFakePool {
     async query(sql, params = []) {
         const s = sql.replace(/\s+/g, ' ').trim();
         const T = this.tables;
-        if (/^(CREATE TABLE|CREATE INDEX|BEGIN|COMMIT|DO\b)/.test(s)) {
+        if (/^(CREATE TABLE|CREATE INDEX|ALTER TABLE|BEGIN|COMMIT|DO\b)/.test(s)) {
             if (s === 'BEGIN') this.snapshot = structuredClone(T);
             if (s === 'COMMIT') this.snapshot = null;
             return { rows: [], rowCount: 0 };

@@ -2405,8 +2405,31 @@
         { key: 'txt', label: 'Text' },
         { key: 'csv', label: 'CSV' },
         { key: 'md', label: 'Markdown' },
-        { key: 'html', label: 'HTML' }
+        { key: 'html', label: 'HTML' },
+        { key: 'pptx', label: 'PowerPoint' },
+        { key: 'json', label: 'JSON' },
+        { key: 'xml', label: 'XML' },
+        { key: 'epub', label: 'EPUB' },
+        { key: 'svg', label: 'SVG' },
+        { key: 'yaml', label: 'YAML' },
+        { key: 'toml', label: 'TOML' },
+        { key: 'zip', label: 'ZIP' },
+        { key: 'avif', label: 'AVIF' },
+        { key: 'bmp', label: 'BMP' },
+        { key: 'ico', label: 'ICO' },
+        { key: 'gif', label: 'GIF' },
+        { key: 'trace', label: 'SVG traced' },
+        { key: 'wav', label: 'WAV' },
+        { key: 'mp3', label: 'MP3' },
+        { key: 'ogg', label: 'OGG' },
+        { key: 'm4a', label: 'M4A' },
+        { key: 'mp4', label: 'MP4' },
+        { key: 'webm', label: 'WebM' },
+        { key: 'ttf', label: 'TTF' },
+        { key: 'woff', label: 'WOFF' }
     ];
+    /* Document/data targets built from grouped text lines (pagesLines). */
+    var CONVERSION_TEXT_TARGETS = ['docx', 'xlsx', 'txt', 'csv', 'md', 'html', 'pptx', 'json', 'xml', 'epub'];
     var CONVERSION_OFFICE_EXTS = /\.(docx|xlsx|pptx|odt|ods|odp|txt|md|html|htm|csv)$/;
     var CONVERSION_PAPER_MM = { A4: [210, 297], A5: [148, 210], A6: [105, 148], LETTER: [215.9, 279.4], LEGAL: [215.9, 355.6] };
     var CONVERSION_WIDTH_PRESETS = { W800: 800, W1240: 1240, W2480: 2480 };
@@ -2416,17 +2439,52 @@
     function conversionKindOf(name, type) {
         var ext = ('.' + String(name || '').split('.').pop()).toLowerCase();
         if (ext === '.pdf' || type === 'application/pdf') return 'pdf';
-        if (/\.(jpe?g|png|webp|bmp|gif|tiff?)$/.test(ext) || String(type || '').indexOf('image/') === 0) return 'image';
+        if (/\.(jpe?g|png|webp|bmp|gif|tiff?|avif|svg|heic|heif)$/.test(ext) || String(type || '').indexOf('image/') === 0) return 'image';
+        if (/\.(mp3|wav|ogg|oga|opus|flac|m4a|aac)$/.test(ext) || String(type || '').indexOf('audio/') === 0) return 'audio';
+        if (/\.(mp4|webm|mov|mkv|avi|m4v|3gp)$/.test(ext) || String(type || '').indexOf('video/') === 0) return 'video';
+        if (ext === '.epub') return 'epub';
+        if (/\.(ttf|otf|woff|woff2)$/.test(ext) || String(type || '').indexOf('font/') === 0) return 'font';
         if (CONVERSION_OFFICE_EXTS.test(ext) || /\.(docx|xlsx|pptx|odt|ods|odp)$/.test(ext)) return 'office';
         if (/\.(doc|xls|ppt|rtf)$/.test(ext)) return 'office';
+        if (ext === '.zip') return 'archive';
+        if (/\.(json|ya?ml|toml|xml)$/.test(ext)) return 'data';
         return 'other';
     }
     function conversionTargetsFor(kind) {
-        if (kind === 'pdf') return CONVERSION_FORMATS.map(function (f) { return f.key; }).concat(['extract']);
-        /* images: picture formats plus OCR text outputs (Tesseract runs on-device) */
-        if (kind === 'image') return ['pdf', 'jpg', 'png', 'webp', 'txt', 'docx', 'xlsx', 'csv', 'md', 'html'];
-        if (kind === 'office') return ['pdf'];
+        if (kind === 'pdf') return ['pdf', 'jpg', 'png', 'webp', 'avif', 'docx', 'xlsx', 'txt', 'csv', 'md', 'html', 'pptx', 'json', 'xml', 'epub', 'svg', 'trace', 'extract'];
+        /* images: picture formats, SVG wrapper/traced, plus OCR outputs (Tesseract runs on-device) */
+        if (kind === 'image') return ['pdf', 'jpg', 'png', 'webp', 'avif', 'bmp', 'ico', 'gif', 'svg', 'trace', 'txt', 'docx', 'xlsx', 'csv', 'md', 'html', 'pptx', 'json', 'xml', 'epub'];
+        if (kind === 'audio') return ['wav', 'mp3', 'ogg', 'm4a'];
+        if (kind === 'video') return ['mp4', 'webm', 'gif', 'mp3', 'wav', 'jpg', 'png'];
+        if (kind === 'epub') return ['pdf', 'docx', 'txt', 'md', 'html', 'pptx', 'json', 'xml', 'epub'];
+        if (kind === 'font') return ['ttf', 'woff'];
+        /* office files parse to pagesLines, so every text/document builder applies; pdf keeps its text-layout path */
+        if (kind === 'office') return ['pdf', 'docx', 'xlsx', 'txt', 'csv', 'md', 'html', 'pptx', 'json', 'xml', 'epub'];
+        if (kind === 'archive') return ['extract'];
+        if (kind === 'data') return ['json', 'yaml', 'toml', 'xml', 'csv', 'xlsx', 'txt'];
+        /* any other file can still be packaged unchanged into a ZIP on this device */
+        if (kind === 'other') return ['zip'];
         return [];
+    }
+    /* "1-3,5" -> sorted unique 1-based page numbers within total; blank -> all pages.
+       Throws on malformed / out-of-range input so the user sees the mistake. */
+    function parseConversionPageRange(range, total) {
+        total = Math.max(0, Number(total) || 0);
+        var all = [];
+        for (var i = 1; i <= total; i++) all.push(i);
+        var s = String(range == null ? '' : range).trim();
+        if (!s) return all;
+        var picked = {}, parts = s.split(','), pi;
+        for (pi = 0; pi < parts.length; pi++) {
+            var token = parts[pi].trim();
+            if (!token) continue;
+            var m = token.match(/^(\d+)(?:\s*-\s*(\d+))?$/);
+            if (!m) throw new Error('Page range "' + token + '" is not valid — use pages like 1-3,5.');
+            var a = Number(m[1]), b = m[2] ? Number(m[2]) : a;
+            if (a < 1 || b < a || b > total) throw new Error('Page range "' + token + '" is outside this file (1–' + total + ').');
+            for (var p = a; p <= b; p++) picked[p] = true;
+        }
+        return all.filter(function (n) { return picked[n]; });
     }
     function conversionToPt(value, unit) {
         var v = Number(value) || 0;
@@ -2687,6 +2745,879 @@
             return out.join('\n');
         }).join('\n');
     }
+    /* ── Proper CSV parsing (quoted commas/quotes/newlines) + row writing ── */
+    function parseCsvText(text) {
+        var rows = [], row = [], field = '', quoted = false, s = String(text == null ? '' : text), i = 0;
+        function endField() { row.push(field); field = ''; }
+        function endRow() { endField(); rows.push(row); row = []; }
+        while (i < s.length) {
+            var ch = s[i];
+            if (quoted) {
+                if (ch === '"') { if (s[i + 1] === '"') { field += '"'; i += 2; } else { quoted = false; i++; } }
+                else { field += ch; i++; }
+            } else if (ch === '"' && field === '') { quoted = true; i++; }
+            else if (ch === ',') { endField(); i++; }
+            else if (ch === '\r') { i++; }
+            else if (ch === '\n') { endRow(); i++; }
+            else { field += ch; i++; }
+        }
+        if (quoted) throw new Error('CSV has an unclosed quoted field.');
+        if (field !== '' || row.length) endRow();
+        return rows.filter(function (r) { return !(r.length === 1 && r[0] === ''); });
+    }
+    function csvFromRows(rows) {
+        function cell(v) {
+            var s2 = v == null ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v));
+            return /[",\n]/.test(s2) ? '"' + s2.replace(/"/g, '""') + '"' : s2;
+        }
+        return (rows || []).map(function (r) { return (r || []).map(cell).join(','); }).join('\n');
+    }
+    /* Generic data -> flat rows for CSV/XLSX: array of objects (header = union of keys),
+       array of arrays, single object (key/value rows), or scalar ([value]). */
+    function dataToRows(value) {
+        if (Array.isArray(value)) {
+            if (!value.length) return [];
+            if (value.every(function (v) { return v && typeof v === 'object' && !Array.isArray(v); })) {
+                var keys = [];
+                value.forEach(function (o) { Object.keys(o).forEach(function (k) { if (keys.indexOf(k) === -1) keys.push(k); }); });
+                return [keys].concat(value.map(function (o) { return keys.map(function (k) { return o[k] == null ? '' : o[k]; }); }));
+            }
+            return value.map(function (v) { return Array.isArray(v) ? v : [v]; });
+        }
+        if (value && typeof value === 'object') {
+            return Object.keys(value).map(function (k) { return [k, value[k] && typeof value[k] === 'object' ? JSON.stringify(value[k]) : value[k]]; });
+        }
+        return [[value == null ? '' : value]];
+    }
+    function conversionLineOf(line) {
+        if (line && typeof line === 'object') {
+            var t = line.text == null ? '' : String(line.text);
+            return { text: t, cells: line.cells && line.cells.length ? line.cells.map(function (c) { return String(c == null ? '' : c); }) : [t] };
+        }
+        var s3 = String(line == null ? '' : line);
+        return { text: s3, cells: [s3] };
+    }
+    function jsonFromPages(pagesLines, stem) {
+        return JSON.stringify({
+            title: String(stem || ''),
+            pages: (pagesLines || []).map(function (lines, pi) {
+                return { page: pi + 1, lines: (lines || []).map(conversionLineOf) };
+            })
+        }, null, 2);
+    }
+    function xmlFromPages(pagesLines, stem) {
+        var out = '<?xml version="1.0" encoding="UTF-8"?>\n<document title="' + xmlEscape(stem || '') + '">';
+        (pagesLines || []).forEach(function (lines, pi) {
+            out += '<page number="' + (pi + 1) + '">';
+            (lines || []).forEach(function (line) {
+                var l = conversionLineOf(line);
+                out += '<line><text>' + xmlEscape(l.text) + '</text>' + l.cells.map(function (c) { return '<cell>' + xmlEscape(c) + '</cell>'; }).join('') + '</line>';
+            });
+            out += '</page>';
+        });
+        return out + '</document>\n';
+    }
+    function svgWrapperXml(dataUri, w, h) {
+        w = Math.max(1, Math.round(Number(w) || 1)); h = Math.max(1, Math.round(Number(h) || 1));
+        return '<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '"><image width="' + w + '" height="' + h + '" preserveAspectRatio="xMidYMid meet" xlink:href="' + xmlEscape(dataUri) + '" href="' + xmlEscape(dataUri) + '"/></svg>';
+    }
+    /* ── Minimal PPTX builder (one slide per page, text boxes; no images) ── */
+    function pptxSlideXml(lines, pageNum) {
+        var paras = (lines || []).map(function (line) {
+            return '<a:p><a:r><a:t>' + xmlEscape(conversionLineOf(line).text) + '</a:t></a:r></a:p>';
+        }).join('') || '<a:p><a:r><a:t></a:t></a:r></a:p>';
+        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+            '<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>' +
+            '<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="457200" y="274638"/><a:ext cx="8229600" cy="685800"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>' +
+            '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" b="1" sz="2400"/><a:t>Page ' + (Number(pageNum) || 1) + '</a:t></a:r></a:p></p:txBody></p:sp>' +
+            '<p:sp><p:nvSpPr><p:cNvPr id="3" name="Body"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="457200" y="1097280"/><a:ext cx="8229600" cy="5029200"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>' +
+            '<p:txBody><a:bodyPr wrap="square"><a:normAutofit/></a:bodyPr><a:lstStyle/>' + paras + '</p:txBody></p:sp>' +
+            '</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>';
+    }
+    var CONVERSION_PPTX_STATIC = {
+        theme: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Daily"><a:themeElements><a:clrScheme name="Daily"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="44546A"/></a:dk2><a:lt2><a:srgbClr val="E7E6E6"/></a:lt2><a:accent1><a:srgbClr val="4472C4"/></a:accent1><a:accent2><a:srgbClr val="ED7D31"/></a:accent2><a:accent3><a:srgbClr val="A5A5A5"/></a:accent3><a:accent4><a:srgbClr val="FFC000"/></a:accent4><a:accent5><a:srgbClr val="5B9BD5"/></a:accent5><a:accent6><a:srgbClr val="70AD47"/></a:accent6><a:hlink><a:srgbClr val="0563C1"/></a:hlink><a:folHlink><a:srgbClr val="954F72"/></a:folHlink></a:clrScheme><a:fontScheme name="Daily"><a:majorFont><a:latin typeface="Calibri"/></a:majorFont><a:minorFont><a:latin typeface="Calibri"/></a:minorFont></a:fontScheme><a:fmtScheme name="Daily"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>',
+        slideMaster: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle><a:lvl1pPr><a:defRPr sz="3200"/></a:lvl1pPr></p:titleStyle><p:bodyStyle><a:lvl1pPr><a:defRPr sz="1800"/></a:lvl1pPr></p:bodyStyle><p:otherStyle><a:lvl1pPr><a:defRPr sz="1800"/></a:lvl1pPr></p:otherStyle></p:txStyles></p:sldMaster>',
+        slideMasterRels: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/></Relationships>',
+        slideLayout: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" type="blank" preserve="1"><p:cSld name="Blank"><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>',
+        slideLayoutRels: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/></Relationships>',
+        slideRels: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/></Relationships>'
+    };
+    function pptxPresentationXml(count) {
+        var slides = '', rels = '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>';
+        for (var i = 1; i <= count; i++) {
+            slides += '<p:sldId id="' + (255 + i) + '" r:id="rId' + (i + 1) + '"/>';
+            rels += '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide' + i + '.xml"/>';
+        }
+        return {
+            presentation: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>' + slides + '</p:sldIdLst><p:sldSz cx="9144000" cy="6858000" type="screen4x3"/></p:presentation>',
+            rels: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + rels + '</Relationships>'
+        };
+    }
+    function pptxContentTypesXml(count) {
+        var out = '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+            '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>' +
+            '<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>' +
+            '<Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>' +
+            '<Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>';
+        for (var i = 1; i <= count; i++) out += '<Override PartName="/ppt/slides/slide' + i + '.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>';
+        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' + out + '</Types>';
+    }
+    /* EPUB package as [path, content] pairs; mimetype first (stored, per EPUB spec). */
+    function epubFiles(pagesLines, stem) {
+        stem = String(stem || 'document');
+        var chapters = '', spine = '', navItems = '';
+        (pagesLines || []).forEach(function (lines, pi) {
+            chapters += '<item id="ch' + (pi + 1) + '" href="chapter' + (pi + 1) + '.xhtml" media-type="application/xhtml+xml"/>';
+            spine += '<itemref idref="ch' + (pi + 1) + '"/>';
+            navItems += '<li><a href="chapter' + (pi + 1) + '.xhtml">Page ' + (pi + 1) + '</a></li>';
+        });
+        var opf = '<?xml version="1.0" encoding="UTF-8"?>\n<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="bookid" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="bookid">daily-conversion</dc:identifier><dc:title>' + xmlEscape(stem) + '</dc:title><dc:language>en</dc:language><meta property="dcterms:modified">2024-01-01T00:00:00Z</meta></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>' + chapters + '</manifest><spine><itemref idref="nav"/>' + spine + '</spine></package>';
+        var files = [
+            ['mimetype', 'application/epub+zip'],
+            ['META-INF/container.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>']
+        ];
+        (pagesLines || []).forEach(function (lines, pi) {
+            var body = htmlFromPages([lines || []]).replace('<h2>Page 1</h2>', '<h2>Page ' + (pi + 1) + '</h2>');
+            files.push(['OEBPS/chapter' + (pi + 1) + '.xhtml', '<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Page ' + (pi + 1) + '</title></head><body>\n' + body + '\n</body></html>']);
+        });
+        files.push(['OEBPS/nav.xhtml', '<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>' + xmlEscape(stem) + '</title></head><body><nav epub:type="toc"><ol>' + navItems + '</ol></nav></body></html>']);
+        files.push(['OEBPS/content.opf', opf]);
+        return files;
+    }
+    /* ── Data-file conversion (JSON/YAML/TOML/XML/CSV subset, pure JS) ── */
+    function dataSplitTopLevel(s, sep) {
+        var out = [], depth = 0, quote = '', cur = '', i;
+        for (i = 0; i < s.length; i++) {
+            var ch = s[i];
+            if (quote) { cur += ch; if (ch === quote) quote = ''; continue; }
+            if (ch === '"' || ch === "'") { quote = ch; cur += ch; continue; }
+            if (ch === '[' || ch === '{') depth++;
+            if (ch === ']' || ch === '}') depth--;
+            if (ch === sep && depth === 0) { out.push(cur); cur = ''; continue; }
+            cur += ch;
+        }
+        out.push(cur);
+        return out;
+    }
+    function dataScalar(token) {
+        var t = String(token == null ? '' : token).trim();
+        if (t === '' ) return '';
+        if (t[0] === '"' && t[t.length - 1] === '"') { try { return JSON.parse(t); } catch (e) { return t.slice(1, -1); } }
+        if (t[0] === "'" && t[t.length - 1] === "'") return t.slice(1, -1).replace(/''/g, "'");
+        if (/^(true|false)$/i.test(t)) return t.toLowerCase() === 'true';
+        if (/^(null|~)$/i.test(t)) return null;
+        if (/^-?\d{1,3}(,\d{3})*(\.\d+)?([eE][+-]?\d+)?$/.test(t) || /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(t)) return Number(t.replace(/,/g, ''));
+        if (t[0] === '[' && t[t.length - 1] === ']') {
+            var inner = t.slice(1, -1).trim();
+            return inner ? dataSplitTopLevel(inner, ',').map(dataScalar) : [];
+        }
+        if (t[0] === '{' && t[t.length - 1] === '}') {
+            var body = t.slice(1, -1).trim(), obj = {};
+            if (body) dataSplitTopLevel(body, ',').forEach(function (pair) {
+                var eq = pair.indexOf('='), co = pair.indexOf(':'), cut = (eq !== -1 && (co === -1 || eq < co)) ? eq : co;
+                if (cut === -1) { obj[String(dataScalar(pair))] = null; return; }
+                obj[String(dataScalar(pair.slice(0, cut)))] = dataScalar(pair.slice(cut + 1));
+            });
+            return obj;
+        }
+        return t;
+    }
+    function parseSimpleYaml(text) {
+        var raw = String(text == null ? '' : text).split(/\r?\n/), entries = [], li;
+        for (li = 0; li < raw.length; li++) {
+            var line = raw[li].replace(/\t/g, '  '), trimmed = line.trim();
+            if (!trimmed || trimmed === '---' || trimmed === '...' || trimmed[0] === '#') continue;
+            var hash = line.indexOf(' #');
+            if (hash !== -1 && line[0] !== '"' && line[0] !== "'") line = line.slice(0, hash).replace(/\s+$/, '');
+            entries.push({ indent: line.length - line.replace(/^ +/, '').length, content: line.trim() });
+        }
+        if (!entries.length) return null;
+        var idx = 0;
+        function isItem(e) { return e.content === '-' || e.content.indexOf('- ') === 0; }
+        function parseBlock(indent) {
+            if (idx >= entries.length) return null;
+            if (isItem(entries[idx])) {
+                var arr = [];
+                while (idx < entries.length && entries[idx].indent === indent && isItem(entries[idx])) {
+                    var rest = entries[idx].content.slice(1).trim();
+                    if (!rest) {
+                        idx++;
+                        arr.push(idx < entries.length && entries[idx].indent > indent ? parseBlock(entries[idx].indent) : null);
+                    } else if (/^((?:"[^"]+")|(?:'[^']+')|[^:\s][^:]*?)\s*:(?:\s+.*)?$/.test(rest)) {
+                        entries[idx] = { indent: indent + 2, content: rest };
+                        arr.push(parseBlock(indent + 2));
+                    } else { arr.push(dataScalar(rest)); idx++; }
+                }
+                return arr;
+            }
+            var obj = {};
+            while (idx < entries.length && entries[idx].indent === indent && !isItem(entries[idx])) {
+                var m = entries[idx].content.match(/^((?:"[^"]+")|(?:'[^']+')|[^:\s][^:]*?)\s*:(?:\s+(.*))?$/);
+                if (!m) throw new Error('YAML line is not understood: ' + entries[idx].content);
+                var key = String(dataScalar(m[1])), rest2 = m[2];
+                idx++;
+                if (rest2 != null && String(rest2).trim() !== '') obj[key] = dataScalar(rest2);
+                else if (idx < entries.length && entries[idx].indent > indent) obj[key] = parseBlock(entries[idx].indent);
+                else if (idx < entries.length && entries[idx].indent === indent && isItem(entries[idx])) obj[key] = parseBlock(indent);
+                else obj[key] = null;
+            }
+            return obj;
+        }
+        var value = parseBlock(entries[0].indent);
+        if (idx < entries.length) throw new Error('YAML indentation is not consistent near: ' + entries[idx].content);
+        return value;
+    }
+    function yamlScalar(v) {
+        if (v == null) return 'null';
+        if (typeof v === 'boolean' || typeof v === 'number') return String(v);
+        var s4 = String(v);
+        if (s4 === '' || /^\s|\s$/.test(s4) || /[\n#:]/.test(s4) || /^(true|false|null|~)$/i.test(s4) || /^-?\d/.test(s4) || /^[-?:,\[\]{}&*!|>'"%@`]/.test(s4)) return JSON.stringify(s4);
+        return s4;
+    }
+    function yamlFromValue(value) {
+        function emit(v, ind) {
+            var pad = '', i2;
+            for (i2 = 0; i2 < ind; i2++) pad += '  ';
+            if (Array.isArray(v)) {
+                if (!v.length) return [pad + '[]'];
+                var lines = [];
+                v.forEach(function (item) {
+                    if (item && typeof item === 'object') {
+                        var sub = emit(item, ind + 1);
+                        sub[0] = pad + '- ' + sub[0].slice(pad.length + 2);
+                        lines = lines.concat(sub);
+                    } else lines.push(pad + '- ' + yamlScalar(item));
+                });
+                return lines;
+            }
+            if (v && typeof v === 'object') {
+                var keys = Object.keys(v);
+                if (!keys.length) return [pad + '{}'];
+                var out = [];
+                keys.forEach(function (k) {
+                    var val = v[k];
+                    if (val && typeof val === 'object') {
+                        if (Array.isArray(val) && !val.length) out.push(pad + yamlScalar(k) + ': []');
+                        else if (!Array.isArray(val) && !Object.keys(val).length) out.push(pad + yamlScalar(k) + ': {}');
+                        else { out.push(pad + yamlScalar(k) + ':'); out = out.concat(emit(val, ind + 1)); }
+                    } else out.push(pad + yamlScalar(k) + ': ' + yamlScalar(val));
+                });
+                return out;
+            }
+            return [pad + yamlScalar(v)];
+        }
+        return emit(value, 0).join('\n') + '\n';
+    }
+    function tomlStripComment(line) {
+        var quote = '', i;
+        for (i = 0; i < line.length; i++) {
+            var ch = line[i];
+            if (quote) { if (ch === quote) quote = ''; continue; }
+            if (ch === '"' || ch === "'") quote = ch;
+            else if (ch === '#') return line.slice(0, i).replace(/\s+$/, '');
+        }
+        return line;
+    }
+    function parseSimpleToml(text) {
+        var root = {}, current = root, lines = String(text == null ? '' : text).split(/\r?\n/), logical = [], li;
+        for (li = 0; li < lines.length; li++) {
+            var cur = tomlStripComment(lines[li]);
+            while (cur.indexOf('[') !== -1 && (cur.match(/\[/g) || []).length > (cur.match(/\]/g) || []).length && li + 1 < lines.length) {
+                li++; cur += ' ' + tomlStripComment(lines[li]).trim();
+            }
+            if (cur.trim()) logical.push(cur.trim());
+        }
+        function dotted(parts, createArrayTail) {
+            var node = root;
+            for (var i = 0; i < parts.length; i++) {
+                var key = String(dataScalar(parts[i])), last = i === parts.length - 1;
+                if (last && createArrayTail) {
+                    if (!Array.isArray(node[key])) node[key] = [];
+                    var item = {}; node[key].push(item); return item;
+                }
+                if (Array.isArray(node[key])) node = node[key][node[key].length - 1];
+                else {
+                    if (!node[key] || typeof node[key] !== 'object') node[key] = {};
+                    node = node[key];
+                }
+            }
+            return node;
+        }
+        logical.forEach(function (line) {
+            var arrM = line.match(/^\[\[(.+)\]\]$/), secM = !arrM && line.match(/^\[(.+)\]$/);
+            if (arrM) { current = dotted(arrM[1].split('.'), true); return; }
+            if (secM) { current = dotted(secM[1].split('.'), false); return; }
+            var eq = line.indexOf('=');
+            if (eq === -1) throw new Error('TOML line is not understood: ' + line);
+            var keys = line.slice(0, eq).split('.'), target = current, ki;
+            for (ki = 0; ki < keys.length - 1; ki++) {
+                var kk = String(dataScalar(keys[ki]));
+                if (!target[kk] || typeof target[kk] !== 'object') target[kk] = {};
+                target = target[kk];
+            }
+            var rawVal = line.slice(eq + 1).trim();
+            target[String(dataScalar(keys[keys.length - 1]))] = dataScalar(rawVal.replace(/(\d)_(?=\d)/g, '$1'));
+        });
+        return root;
+    }
+    function tomlScalar(v) {
+        if (v == null) return '""';
+        if (typeof v === 'string') return JSON.stringify(v);
+        if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+        if (Array.isArray(v)) return '[' + v.map(function (x) { return tomlScalar(x && typeof x === 'object' ? JSON.stringify(x) : x); }).join(', ') + ']';
+        return JSON.stringify(v);
+    }
+    function tomlKey(k) { return /^[A-Za-z0-9_-]+$/.test(k) ? k : JSON.stringify(k); }
+    function tomlFromValue(value) {
+        var rootObj = (value && typeof value === 'object' && !Array.isArray(value)) ? value : { value: value };
+        var out = [];
+        function emitTable(obj, path) {
+            var scalars = Object.keys(obj).filter(function (k) {
+                var v = obj[k];
+                return !(v && typeof v === 'object' && (!Array.isArray(v) || (v.length && v.every(function (x) { return x && typeof x === 'object'; }))));
+            });
+            scalars.forEach(function (k) { out.push(tomlKey(k) + ' = ' + tomlScalar(obj[k])); });
+            if (path) out.push('');
+            Object.keys(obj).forEach(function (k) {
+                var v = obj[k];
+                if (v && typeof v === 'object' && !Array.isArray(v)) {
+                    var p = path ? path + '.' + tomlKey(k) : tomlKey(k);
+                    out.push('[' + p + ']'); emitTable(v, p);
+                }
+            });
+            Object.keys(obj).forEach(function (k) {
+                var v = obj[k];
+                if (Array.isArray(v) && v.length && v.every(function (x) { return x && typeof x === 'object' && !Array.isArray(x); })) {
+                    var p = path ? path + '.' + tomlKey(k) : tomlKey(k);
+                    v.forEach(function (item) { out.push('[[' + p + ']]'); emitTable(item, p); });
+                }
+            });
+        }
+        emitTable(rootObj, '');
+        return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+    }
+    function parseXmlToValue(xml) {
+        var s5 = String(xml == null ? '' : xml).replace(/<\?[\s\S]*?\?>/g, '').replace(/<!--[\s\S]*?-->/g, '').replace(/<!DOCTYPE[^>]*>/gi, '');
+        var rootNode = { tag: '', attrs: {}, children: [], text: '' }, stack = [rootNode], re = /<(\/?)([A-Za-z_][\w:.-]*)((?:\s+[A-Za-z_][\w:.-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'))?)*)\s*(\/?)>|([^<]+)/g, m;
+        while ((m = re.exec(s5))) {
+            if (m[5] != null) { stack[stack.length - 1].text += m[5]; continue; }
+            if (m[1]) { if (stack.length > 1) stack.pop(); continue; }
+            var node = { tag: m[2], attrs: {}, children: [], text: '' }, are = /([A-Za-z_][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'))?/g, am;
+            var attrStr = m[3] || '';
+            while ((am = are.exec(attrStr))) node.attrs[am[1]] = xmlDecodeEntities(am[2] != null ? am[2] : (am[3] || ''));
+            stack[stack.length - 1].children.push(node);
+            if (!m[4]) stack.push(node);
+        }
+        function nodeValue(n) {
+            var text = xmlDecodeEntities(n.text).trim();
+            if (!n.children.length && !Object.keys(n.attrs).length) return text ? dataScalar(text) : '';
+            var obj = {};
+            Object.keys(n.attrs).forEach(function (k) { obj['@' + k] = dataScalar(n.attrs[k]); });
+            n.children.forEach(function (c) {
+                if (obj[c.tag] === undefined) obj[c.tag] = nodeValue(c);
+                else { if (!Array.isArray(obj[c.tag])) obj[c.tag] = [obj[c.tag]]; obj[c.tag].push(nodeValue(c)); }
+            });
+            if (text) obj['#text'] = dataScalar(text);
+            return obj;
+        }
+        if (rootNode.children.length === 1) {
+            var r = rootNode.children[0];
+            /* <document> is our emitter's synthetic wrapper for multi-key objects: unwrap it so JSON->XML->JSON round-trips */
+            if (r.tag === 'document' && !Object.keys(r.attrs).length) return nodeValue(r);
+            var outRoot = {}; outRoot[r.tag] = nodeValue(r); return outRoot;
+        }
+        return { document: rootNode.children.map(nodeValue) };
+    }
+    function xmlFromValue(value) {
+        function elem(tag, v) {
+            if (Array.isArray(v)) return v.map(function (x) { return elem(tag, x); }).join('');
+            if (v && typeof v === 'object') {
+                var attrs = '', inner = '';
+                Object.keys(v).forEach(function (k) {
+                    if (k[0] === '@') attrs += ' ' + k.slice(1) + '="' + xmlEscape(v[k]) + '"';
+                    else if (k === '#text') inner += xmlEscape(v[k]);
+                    else inner += elem(k, v[k]);
+                });
+                return '<' + tag + attrs + '>' + inner + '</' + tag + '>';
+            }
+            return '<' + tag + '>' + xmlEscape(v == null ? '' : v) + '</' + tag + '>';
+        }
+        var body;
+        if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 1) {
+            var only = Object.keys(value)[0]; body = elem(only, value[only]);
+        } else if (value && typeof value === 'object' && !Array.isArray(value)) {
+            body = '<document>' + Object.keys(value).map(function (k) { return elem(k, value[k]); }).join('') + '</document>';
+        } else body = elem('document', value);
+        return '<?xml version="1.0" encoding="UTF-8"?>\n' + body + '\n';
+    }
+    function convertDataValue(text, from) {
+        if (from === 'json') return JSON.parse(String(text == null ? '' : text));
+        if (from === 'yaml' || from === 'yml') return parseSimpleYaml(text);
+        if (from === 'toml') return parseSimpleToml(text);
+        if (from === 'xml') return parseXmlToValue(text);
+        if (from === 'csv') return parseCsvText(text);
+        throw new Error('Unsupported data format: ' + from);
+    }
+    function convertDataText(text, from, target) {
+        var value = convertDataValue(text, from);
+        if (target === 'json') return JSON.stringify(value, null, 2) + '\n';
+        if (target === 'yaml' || target === 'yml') return yamlFromValue(value);
+        if (target === 'toml') return tomlFromValue(value);
+        if (target === 'xml') return xmlFromValue(value);
+        if (target === 'csv') return csvFromRows(dataToRows(value)) + '\n';
+        if (target === 'txt') return (typeof value === 'string' ? value : JSON.stringify(value, null, 2)) + '\n';
+        throw new Error('Unsupported data target: ' + target);
+    }
+    /* ── Progress + cancellation plumbing (optional options from the UI) ── */
+    function conversionProgress(o, frac, label) {
+        if (o && o.onProgress) { try { o.onProgress(Math.max(0, Math.min(1, Number(frac) || 0)), label || ''); } catch (e) { } }
+    }
+    function throwIfCancelled(o) {
+        if (o && o.cancelRef && o.cancelRef.cancelled) throw new Error('Conversion cancelled.');
+    }
+    /* Group files by conversion kind (for mixed batches in the UI). */
+    function groupConversionFiles(files) {
+        var groups = {};
+        (files || []).forEach(function (f) {
+            var k = conversionKindOf(f.name, f.type);
+            if (!groups[k]) groups[k] = [];
+            groups[k].push(f);
+        });
+        return groups;
+    }
+    /* ── TIFF decoding (baseline: uncompressed / PackBits / LZW, 8+16-bit) ── */
+    function isTiffBytes(b) {
+        return !!b && b.length > 4 && ((b[0] === 0x49 && b[1] === 0x49 && b[2] === 42 && b[3] === 0) || (b[0] === 0x4D && b[1] === 0x4D && b[2] === 0 && b[3] === 42));
+    }
+    function isHeicBytes(b) {
+        if (!b || b.length < 12) return false;
+        var brand = String.fromCharCode(b[8], b[9], b[10], b[11]);
+        return /^(heic|heix|hevc|hevx|heim|heis|hevm|hevs|mif1|mif2|msf1|avif|avis)$/.test(brand);
+    }
+    function decodeTiffImageData(bytes) {
+        var b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+        var le = b[0] === 0x49;
+        function u16(o2) { return dv.getUint16(o2, le); }
+        function u32(o2) { return dv.getUint32(o2, le); }
+        var ifdOff = u32(4), n = u16(ifdOff), tags = {}, i;
+        var typeSizes = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4 };
+        for (i = 0; i < n; i++) {
+            var e = ifdOff + 2 + i * 12;
+            tags[u16(e)] = { type: u16(e + 2), count: u32(e + 4), entry: e };
+        }
+        function tagValues(tag) {
+            var t = tags[tag];
+            if (!t) return null;
+            var size = (typeSizes[t.type] || 1) * t.count, off = size <= 4 ? t.entry + 8 : u32(t.entry + 8), out = [], k;
+            for (k = 0; k < t.count; k++) {
+                if (t.type === 3) out.push(u16(off + k * 2));
+                else if (t.type === 4) out.push(u32(off + k * 4));
+                else if (t.type === 1 || t.type === 7) out.push(b[off + k]);
+                else if (t.type === 8) out.push(dv.getInt16(off + k * 2, le));
+                else if (t.type === 9) out.push(dv.getInt32(off + k * 4, le));
+                else out.push(b[off + k]);
+            }
+            return out;
+        }
+        function tagNum(tag, dflt) { var v = tagValues(tag); return v && v.length ? v[0] : dflt; }
+        var w = tagNum(256, 0), h = tagNum(257, 0);
+        if (!w || !h) throw new Error('TIFF is missing its dimensions.');
+        var bitsArr = tagValues(258) || [8], bits = bitsArr[0];
+        if (bits !== 8 && bits !== 16) throw new Error('This TIFF uses ' + bits + '-bit samples — 8/16-bit TIFFs are supported here.');
+        var spp = tagNum(277, 1), compression = tagNum(259, 1), photo = tagNum(262, 2);
+        var planar = tagNum(284, 1), rowsPerStrip = tagNum(278, h) || h;
+        var stripOffs = tagValues(273) || [], stripCounts = tagValues(279) || [];
+        if (!stripOffs.length) throw new Error('TIFF has no image strips.');
+        function packBitsDecode(data, expected) {
+            var out = new Uint8Array(expected), oi = 0, p = 0;
+            while (p < data.length && oi < expected) {
+                var hdr = data[p++];
+                if (hdr > 127) hdr -= 256;
+                if (hdr >= 0) { var len = hdr + 1; out.set(data.subarray(p, p + len), oi); p += len; oi += len; }
+                else if (hdr !== -128) { var len2 = 1 - hdr, val = data[p++]; for (var k2 = 0; k2 < len2 && oi < expected; k2++) out[oi++] = val; }
+            }
+            return out;
+        }
+        function lzwDecode(data, expected) {
+            var out = new Uint8Array(expected), oi = 0, bitPos = 0;
+            function readCode(len) {
+                var code = 0, bitsLeft = len;
+                while (bitsLeft > 0) {
+                    var byteIdx = bitPos >> 3, bitIdx = 7 - (bitPos & 7), take = Math.min(bitsLeft, bitIdx + 1);
+                    var shift = bitIdx - take + 1;
+                    code = (code << take) | ((data[byteIdx] >> shift) & ((1 << take) - 1));
+                    bitPos += take; bitsLeft -= take;
+                }
+                return code;
+            }
+            var dict, codeLen, nextCode, prev = null;
+            function reset() {
+                dict = [];
+                for (var i2 = 0; i2 < 256; i2++) dict.push([i2]);
+                dict.push(null, null); /* clear, EOI */
+                codeLen = 9; nextCode = 258; prev = null;
+            }
+            reset();
+            while (bitPos + codeLen <= data.length * 8 && oi < expected) {
+                var code = readCode(codeLen);
+                if (code === 256) { reset(); continue; }
+                if (code === 257) break;
+                var entry;
+                if (dict[code]) entry = dict[code];
+                else if (prev && code === nextCode) entry = prev.concat(prev[0]);
+                else throw new Error('Corrupt LZW data in TIFF.');
+                out.set(entry, oi); oi += entry.length;
+                if (prev) {
+                    dict[nextCode] = prev.concat(entry[0]); nextCode++;
+                    if (nextCode === (1 << codeLen) - 1 && codeLen < 12) codeLen++; /* TIFF early-change */
+                }
+                prev = entry;
+            }
+            return out;
+        }
+        var bytesPerSample = bits / 8, planeCount = planar === 2 ? spp : 1;
+        var rawChunks = [];
+        for (i = 0; i < stripOffs.length; i++) {
+            var seg = b.subarray(stripOffs[i], stripOffs[i] + (stripCounts[i] || 0)), expected = w * (planar === 2 ? 1 : spp) * Math.min(rowsPerStrip, h) * bytesPerSample;
+            /* last strip of each plane may be shorter (fewer rows) */
+            var rowsThis = Math.min(rowsPerStrip, h - (Math.floor(i / planeCount) * rowsPerStrip)), exp2 = w * (planar === 2 ? 1 : spp) * rowsThis * bytesPerSample;
+            if (compression === 1) rawChunks.push(seg.subarray(0, exp2));
+            else if (compression === 32773) rawChunks.push(packBitsDecode(seg, exp2));
+            else if (compression === 5) rawChunks.push(lzwDecode(seg, exp2));
+            else throw new Error('TIFF compression ' + compression + ' is not supported here (use uncompressed, PackBits or LZW TIFF).');
+            expected = exp2;
+        }
+        /* sample values: interleaved (planar 1) or plane-major (planar 2) */
+        var conv = new Uint8Array(rawChunks.reduce(function (s3, c2) { return s3 + c2.length; }, 0)), co = 0;
+        rawChunks.forEach(function (c2) { conv.set(c2, co); co += c2.length; });
+        var totalSamples = w * h * spp, sampleVals = new Array(totalSamples);
+        function sampleAt(idx) {
+            if (bits === 8) return conv[idx];
+            return le ? (conv[idx * 2] | (conv[idx * 2 + 1] << 8)) : ((conv[idx * 2] << 8) | conv[idx * 2 + 1]);
+        }
+        /* predictor 2 (horizontal differencing), per row, per plane when planar */
+        if (tagNum(317, 1) === 2) {
+            var planeSamples = planar === 2 ? w * h : totalSamples, p;
+            for (p = 0; p < planeCount; p++) {
+                var baseS = planar === 2 ? p * w * h : 0, strideS = planar === 2 ? 1 : spp, maxV = bits === 16 ? 65535 : 255;
+                for (var y2 = 0; y2 < h; y2++) for (var x2 = strideS; x2 < w * strideS; x2++) {
+                    var idx2 = baseS + y2 * w * strideS + x2;
+                    var cur = sampleAt(idx2), left = sampleAt(idx2 - strideS);
+                    sampleVals[idx2] = (cur + left) % (maxV + 1);
+                }
+            }
+            for (i = 0; i < totalSamples; i++) if (sampleVals[i] === undefined) sampleVals[i] = sampleAt(i);
+        } else { for (i = 0; i < totalSamples; i++) sampleVals[i] = sampleAt(i); }
+        function samp(x3, y3, c3) {
+            return sampleVals[planar === 2 ? c3 * w * h + y3 * w + x3 : (y3 * w + x3) * spp + c3];
+        }
+        function to8(v3) { return bits === 16 ? Math.round(v3 / 257) : v3; }
+        var cmap = tagValues(320), data = new Uint8ClampedArray(w * h * 4), px = 0;
+        for (var y3 = 0; y3 < h; y3++) for (var x3 = 0; x3 < w; x3++) {
+            var r, g, bl, a = 255;
+            if (photo === 3 && cmap) {
+                var ci = samp(x3, y3, 0), n2 = 1 << bits;
+                r = to8(cmap[ci] >>> 0) >> 0; g = to8(cmap[n2 + ci]); bl = to8(cmap[2 * n2 + ci]);
+                r = cmap[ci] >> 8; g = cmap[n2 + ci] >> 8; bl = cmap[2 * n2 + ci] >> 8;
+            } else if (spp === 1) {
+                var gv = to8(samp(x3, y3, 0)); if (photo === 0) gv = 255 - gv;
+                r = g = bl = gv;
+            } else if (spp === 2) {
+                var gv2 = to8(samp(x3, y3, 0)); if (photo === 0) gv2 = 255 - gv2;
+                r = g = bl = gv2; a = to8(samp(x3, y3, 1));
+            } else {
+                r = to8(samp(x3, y3, 0)); g = to8(samp(x3, y3, 1)); bl = to8(samp(x3, y3, 2));
+                if (spp >= 4) a = to8(samp(x3, y3, 3));
+            }
+            data[px++] = r; data[px++] = g; data[px++] = bl; data[px++] = a;
+        }
+        return { width: w, height: h, data: data };
+    }
+    /* ── BMP / ICO encoders (pure) ── */
+    function bmpFromImageData(width, height, rgba, withAlpha) {
+        var bpp = withAlpha ? 32 : 24, rowBytes = Math.ceil(width * (bpp / 8) / 4) * 4, imgSize = rowBytes * height;
+        var size = 54 + imgSize, out = new Uint8Array(size), dv = new DataView(out.buffer);
+        out[0] = 0x42; out[1] = 0x4D;
+        dv.setUint32(2, size, true); dv.setUint32(10, 54, true); dv.setUint32(14, 40, true);
+        dv.setInt32(18, width, true); dv.setInt32(22, height, true); dv.setUint16(26, 1, true); dv.setUint16(28, bpp, true);
+        dv.setUint32(34, imgSize, true); dv.setInt32(38, 2835, true); dv.setInt32(42, 2835, true);
+        var bytesPerPx = bpp / 8;
+        for (var y4 = 0; y4 < height; y4++) {
+            var srcRow = (height - 1 - y4) * width * 4, dstRow = 54 + y4 * rowBytes;
+            for (var x4 = 0; x4 < width; x4++) {
+                var si = srcRow + x4 * 4, di = dstRow + x4 * bytesPerPx;
+                out[di] = rgba[si + 2]; out[di + 1] = rgba[si + 1]; out[di + 2] = rgba[si];
+                if (withAlpha) out[di + 3] = rgba[si + 3];
+            }
+        }
+        return out;
+    }
+    function icoFromPngs(entries) {
+        var count = entries.length, header = 6 + count * 16, total = header, offsets = [], i;
+        entries.forEach(function (e) { offsets.push(total); total += e.png.length; });
+        var out = new Uint8Array(total), dv = new DataView(out.buffer);
+        dv.setUint16(2, 1, true); dv.setUint16(4, count, true);
+        entries.forEach(function (e, idx) {
+            var o3 = 6 + idx * 16;
+            out[o3] = e.width >= 256 ? 0 : e.width; out[o3 + 1] = e.height >= 256 ? 0 : e.height;
+            dv.setUint16(o3 + 4, 1, true); dv.setUint16(o3 + 6, 32, true);
+            dv.setUint32(o3 + 8, e.png.length, true); dv.setUint32(o3 + 12, offsets[idx], true);
+            out.set(e.png, offsets[idx]);
+        });
+        return out;
+    }
+    /* ── WAV encoding (PCM16) from an AudioBuffer-like object ── */
+    function audioBufferToWavBytes(buffer) {
+        var channels = Math.min(2, buffer.numberOfChannels || 1), len = buffer.length, sr = buffer.sampleRate;
+        var chanData = [];
+        for (var c4 = 0; c4 < channels; c4++) chanData.push(buffer.getChannelData(c4));
+        var dataSize = len * channels * 2, out = new Uint8Array(44 + dataSize), dv = new DataView(out.buffer);
+        function wStr(o4, s4) { for (var i3 = 0; i3 < s4.length; i3++) out[o4 + i3] = s4.charCodeAt(i3); }
+        wStr(0, 'RIFF'); dv.setUint32(4, 36 + dataSize, true); wStr(8, 'WAVE');
+        wStr(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, channels, true);
+        dv.setUint32(24, sr, true); dv.setUint32(28, sr * channels * 2, true); dv.setUint16(32, channels * 2, true); dv.setUint16(34, 16, true);
+        wStr(36, 'data'); dv.setUint32(40, dataSize, true);
+        var p4 = 44;
+        for (var i4 = 0; i4 < len; i4++) for (var c5 = 0; c5 < channels; c5++) {
+            var v = Math.max(-1, Math.min(1, chanData[c5][i4] || 0));
+            dv.setInt16(p4, Math.round(v < 0 ? v * 0x8000 : v * 0x7FFF), true); p4 += 2;
+        }
+        return out;
+    }
+    /* ── Unicode safety for pdf-lib StandardFonts (WinAnsi, Latin-1-ish) ── */
+    function isWinAnsiSafeText(s) {
+        var str = String(s == null ? '' : s);
+        for (var i5 = 0; i5 < str.length; i5++) {
+            var code = str.charCodeAt(i5);
+            if (code > 255 || (code >= 127 && code <= 159)) return false;
+        }
+        return true;
+    }
+    function pagesLinesNeedUnicode(pagesLines) {
+        var found = false;
+        (pagesLines || []).forEach(function (ls) { (ls || []).forEach(function (l) { if (!isWinAnsiSafeText(typeof l === 'string' ? l : (l && l.text) || '')) found = true; }); });
+        return found;
+    }
+    /* ── Crop percentages -> pixel rect (clamped) ── */
+    function resolveConversionCropRect(w, h, left, top, right, bottom) {
+        function pct(v) { var n2 = Number(v) || 0; return Math.max(0, Math.min(90, n2)); }
+        var x5 = Math.round(w * pct(left) / 100), y5 = Math.round(h * pct(top) / 100);
+        var rw = Math.round(w * pct(right) / 100), rh = Math.round(h * pct(bottom) / 100);
+        if (x5 > w - 1) x5 = w - 1;
+        if (y5 > h - 1) y5 = h - 1;
+        var cw = Math.max(1, w - x5 - rw), ch = Math.max(1, h - y5 - rh);
+        return { x: x5, y: y5, width: cw, height: ch };
+    }
+    /* ── OCR languages ── */
+    var CONVERSION_OCR_LANGS = [
+        { code: 'eng', label: 'English' }, { code: 'hin', label: 'Hindi' },
+        { code: 'eng+hin', label: 'English + Hindi' }, { code: 'spa', label: 'Spanish' },
+        { code: 'fra', label: 'French' }, { code: 'deu', label: 'German' }, { code: 'ara', label: 'Arabic' }
+    ];
+    function ocrLangsFor(code) {
+        var known = CONVERSION_OCR_LANGS.map(function (l) { return l.code; });
+        var c2 = known.indexOf(code) !== -1 ? code : 'eng';
+        return c2.split('+').filter(Boolean);
+    }
+    /* ── EPUB spine parsing (pure) ── */
+    function epubSpinePaths(containerXml, opfXml) {
+        var cm = String(containerXml || '').match(/full-path="([^"]+)"/);
+        var rootPath = cm ? cm[1] : 'OEBPS/content.opf';
+        var opfDir = rootPath.indexOf('/') !== -1 ? rootPath.slice(0, rootPath.lastIndexOf('/') + 1) : '';
+        var manifest = {}, itemRe = /<item\b[^>]*>/g, im;
+        var opf = String(opfXml || '');
+        while ((im = itemRe.exec(opf))) {
+            var idM = im[0].match(/\bid="([^"]+)"/), hrefM = im[0].match(/\bhref="([^"]+)"/);
+            if (idM && hrefM) manifest[idM[1]] = hrefM[1];
+        }
+        var paths = [], refRe = /<itemref\b[^>]*\bidref="([^"]+)"/g, rm2;
+        while ((rm2 = refRe.exec(opf))) { if (manifest[rm2[1]]) paths.push((opfDir + manifest[rm2[1]]).replace(/\.\//g, '')); }
+        if (!paths.length) Object.keys(manifest).forEach(function (k) { paths.push(opfDir + manifest[k]); });
+        return { rootPath: rootPath, paths: paths };
+    }
+    /* ── Unit / currency / timezone conversion (pure) ── */
+    var CONVERSION_UNIT_CATEGORIES = {
+        Length: { mm: { name: 'Millimetres', factor: 0.001 }, cm: { name: 'Centimetres', factor: 0.01 }, m: { name: 'Metres', factor: 1 }, km: { name: 'Kilometres', factor: 1000 }, in: { name: 'Inches', factor: 0.0254 }, ft: { name: 'Feet', factor: 0.3048 }, yd: { name: 'Yards', factor: 0.9144 }, mi: { name: 'Miles', factor: 1609.344 } },
+        Weight: { mg: { name: 'Milligrams', factor: 0.000001 }, g: { name: 'Grams', factor: 0.001 }, kg: { name: 'Kilograms', factor: 1 }, t: { name: 'Tonnes', factor: 1000 }, oz: { name: 'Ounces', factor: 0.028349523125 }, lb: { name: 'Pounds', factor: 0.45359237 } },
+        Temperature: { C: { name: 'Celsius (°C)' }, F: { name: 'Fahrenheit (°F)' }, K: { name: 'Kelvin (K)' } },
+        Area: { mm2: { name: 'Sq millimetres', factor: 0.000001 }, cm2: { name: 'Sq centimetres', factor: 0.0001 }, m2: { name: 'Sq metres', factor: 1 }, ha: { name: 'Hectares', factor: 10000 }, km2: { name: 'Sq kilometres', factor: 1000000 }, in2: { name: 'Sq inches', factor: 0.00064516 }, ft2: { name: 'Sq feet', factor: 0.09290304 }, ac: { name: 'Acres', factor: 4046.8564224 }, mi2: { name: 'Sq miles', factor: 2589988.110336 } },
+        Volume: { ml: { name: 'Millilitres', factor: 0.001 }, l: { name: 'Litres', factor: 1 }, tsp: { name: 'Teaspoons', factor: 0.00492892159375 }, tbsp: { name: 'Tablespoons', factor: 0.01478676478125 }, floz: { name: 'Fluid ounces', factor: 0.0295735295625 }, cup: { name: 'Cups (US)', factor: 0.2365882365 }, gal: { name: 'Gallons (US)', factor: 3.785411784 }, m3: { name: 'Cubic metres', factor: 1000 } },
+        Speed: { 'm/s': { name: 'Metres/sec', factor: 1 }, 'km/h': { name: 'Km/hour', factor: 1 / 3.6 }, mph: { name: 'Miles/hour', factor: 0.44704 }, 'ft/s': { name: 'Feet/sec', factor: 0.3048 }, kn: { name: 'Knots', factor: 0.514444444 } },
+        Time: { ms: { name: 'Milliseconds', factor: 0.001 }, s: { name: 'Seconds', factor: 1 }, min: { name: 'Minutes', factor: 60 }, h: { name: 'Hours', factor: 3600 }, d: { name: 'Days', factor: 86400 }, wk: { name: 'Weeks', factor: 604800 }, yr: { name: 'Years', factor: 31557600 } },
+        Data: { bit: { name: 'Bits', factor: 0.125 }, B: { name: 'Bytes', factor: 1 }, KB: { name: 'Kilobytes', factor: 1000 }, MB: { name: 'Megabytes', factor: 1000000 }, GB: { name: 'Gigabytes', factor: 1e9 }, TB: { name: 'Terabytes', factor: 1e12 }, KiB: { name: 'Kibibytes', factor: 1024 }, MiB: { name: 'Mebibytes', factor: 1048576 }, GiB: { name: 'Gibibytes', factor: 1073741824 }, TiB: { name: 'Tebibytes', factor: 1099511627776 } },
+        Pressure: { Pa: { name: 'Pascals', factor: 1 }, hPa: { name: 'Hectopascals', factor: 100 }, kPa: { name: 'Kilopascals', factor: 1000 }, bar: { name: 'Bar', factor: 100000 }, psi: { name: 'PSI', factor: 6894.757293168 }, mmHg: { name: 'mmHg', factor: 133.322387415 } },
+        Energy: { J: { name: 'Joules', factor: 1 }, kJ: { name: 'Kilojoules', factor: 1000 }, cal: { name: 'Calories', factor: 4.184 }, kcal: { name: 'Kilocalories', factor: 4184 }, kWh: { name: 'Kilowatt-hours', factor: 3600000 }, BTU: { name: 'BTU', factor: 1055.05585262 } },
+        Angle: { deg: { name: 'Degrees', factor: Math.PI / 180 }, rad: { name: 'Radians', factor: 1 }, grad: { name: 'Gradians', factor: Math.PI / 200 }, turn: { name: 'Turns', factor: Math.PI * 2 } }
+    };
+    var CONVERSION_CURRENCY_CODES = ['USD', 'EUR', 'GBP', 'INR', 'JPY', 'AUD', 'CAD', 'CHF', 'CNY', 'AED', 'SAR', 'PKR', 'BDT', 'LKR', 'NPR', 'SGD', 'HKD', 'NZD', 'ZAR', 'BRL', 'KRW', 'TRY', 'RUB', 'SEK', 'NOK', 'DKK', 'PLN', 'THB', 'MYR', 'IDR'];
+    /* Approximate units-per-USD, bundled for offline use; UI refreshes live rates when online. */
+    var CONVERSION_FALLBACK_RATES = { USD: 1, EUR: 0.92, GBP: 0.79, INR: 83.3, JPY: 156, AUD: 1.52, CAD: 1.36, CHF: 0.88, CNY: 7.24, AED: 3.67, SAR: 3.75, PKR: 278, BDT: 110, LKR: 297, NPR: 133, SGD: 1.34, HKD: 7.82, NZD: 1.64, ZAR: 18.2, BRL: 5.1, KRW: 1360, TRY: 32.5, RUB: 89, SEK: 10.4, NOK: 10.6, DKK: 6.87, PLN: 3.95, THB: 36.5, MYR: 4.7, IDR: 16200 };
+    function convertUnitValue(category, from, to, value, rates) {
+        var v = Number(value);
+        if (!isFinite(v)) return NaN;
+        if (category === 'Temperature') {
+            var c = from === 'C' ? v : from === 'F' ? (v - 32) * 5 / 9 : v - 273.15;
+            return to === 'C' ? c : to === 'F' ? c * 9 / 5 + 32 : c + 273.15;
+        }
+        if (category === 'Currency') {
+            var r = rates && rates[from] && rates[to] ? rates : CONVERSION_FALLBACK_RATES;
+            if (!r[from] || !r[to]) return NaN;
+            return v / r[from] * r[to];
+        }
+        var cat = CONVERSION_UNIT_CATEGORIES[category];
+        if (!cat || !cat[from] || !cat[to]) return NaN;
+        return v * cat[from].factor / cat[to].factor;
+    }
+    function formatConvertedValue(v) {
+        if (v == null || !isFinite(v)) return '—';
+        var a = Math.abs(v);
+        if (a !== 0 && (a >= 1e12 || a < 1e-7)) return v.toExponential(6);
+        return String(parseFloat(v.toPrecision(10)));
+    }
+    var CONVERSION_TIMEZONE_FALLBACK = ['UTC', 'Asia/Kolkata', 'Asia/Dubai', 'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Asia/Tokyo', 'Asia/Singapore', 'Australia/Sydney'];
+    function conversionTimezones() {
+        try {
+            if (Intl.supportedValuesOf) {
+                var z2 = Intl.supportedValuesOf('timeZone');
+                if (z2 && z2.length) {
+                    /* ensure UI defaults are always present even if ICU lists an alias instead (e.g. Asia/Calcutta vs Asia/Kolkata) */
+                    CONVERSION_TIMEZONE_FALLBACK.forEach(function (zf) { if (z2.indexOf(zf) === -1) z2.push(zf); });
+                    return z2;
+                }
+            }
+        } catch (e) { }
+        return CONVERSION_TIMEZONE_FALLBACK.slice();
+    }
+    function formatZonedTime(ms, zone) {
+        return new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(ms));
+    }
+    /* ── Font helpers: SFNT/WOFF (TTF/OTF <-> WOFF; WOFF2 needs brotli transforms) ── */
+    function fontChecksum(bytes) {
+        var sum = 0, len = bytes.length, padded = Math.ceil(len / 4) * 4, i;
+        for (i = 0; i < padded; i += 4) {
+            var word = 0;
+            for (var k3 = 0; k3 < 4; k3++) { var idx3 = i + k3; word = (word << 8) | (idx3 < len ? bytes[idx3] : 0); }
+            sum = (sum + word) >>> 0;
+        }
+        return sum >>> 0;
+    }
+    function parseSfntTableDir(bytes) {
+        var b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+        if (b.length < 12) throw new Error('Font file is too small.');
+        var dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+        var flavor = dv.getUint32(0), num = dv.getUint16(4), tables = [], i;
+        for (i = 0; i < num; i++) {
+            var o6 = 12 + i * 16, tag = String.fromCharCode(b[o6], b[o6 + 1], b[o6 + 2], b[o6 + 3]);
+            tables.push({ tag: tag, checksum: dv.getUint32(o6 + 4), offset: dv.getUint32(o6 + 8), length: dv.getUint32(o6 + 12) });
+        }
+        return { flavor: flavor, tables: tables, bytes: b };
+    }
+    function assembleSfnt(flavor, tableList) {
+        /* tableList: [{tag, data:Uint8Array}] in directory order; recomputes checksums + head adjustment. */
+        var count = tableList.length, headerLen = 12 + count * 16, offset = headerLen, prepared = [], i;
+        tableList.forEach(function (t) {
+            var paddedLen = Math.ceil(t.data.length / 4) * 4;
+            prepared.push({ tag: t.tag, data: t.data, offset: offset, paddedLen: paddedLen });
+            offset += paddedLen;
+        });
+        var out = new Uint8Array(offset), dv = new DataView(out.buffer);
+        dv.setUint32(0, flavor >>> 0);
+        dv.setUint16(4, count);
+        var maxPow = 1, log2 = 0;
+        while (maxPow * 2 <= count) { maxPow *= 2; log2++; }
+        dv.setUint16(6, maxPow * 16); dv.setUint16(8, log2); dv.setUint16(10, count * 16 - maxPow * 16);
+        prepared.forEach(function (t, idx) {
+            var o7 = 12 + idx * 16;
+            for (var k4 = 0; k4 < 4; k4++) out[o7 + k4] = t.tag.charCodeAt(k4) & 0xFF;
+            var copy = t.data.slice();
+            if (t.tag === 'head' && copy.length >= 12) { copy[8] = copy[9] = copy[10] = copy[11] = 0; }
+            dv.setUint32(o7 + 4, fontChecksum(t.tag === 'head' ? copy : t.data));
+            dv.setUint32(o7 + 8, t.offset); dv.setUint32(o7 + 12, t.data.length);
+            out.set(t.data, t.offset);
+        });
+        var adjIdx = -1;
+        prepared.forEach(function (t, idx) { if (t.tag === 'head') adjIdx = idx; });
+        if (adjIdx !== -1) {
+            var headOff = prepared[adjIdx].offset;
+            if (prepared[adjIdx].data.length >= 12) {
+                dv.setUint32(headOff + 8, (0xB1B0AFBA - fontChecksum(out) + 0x100000000) >>> 0);
+            }
+        }
+        return out;
+    }
+    function parseWoffHeader(bytes) {
+        var b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+        if (b.length < 44 || String.fromCharCode(b[0], b[1], b[2], b[3]) !== 'wOFF') throw new Error('Not a WOFF file.');
+        var dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+        return {
+            signature: 'wOFF', flavor: dv.getUint32(4), length: dv.getUint32(8), numTables: dv.getUint16(12),
+            reserved: dv.getUint16(14), totalSfntSize: dv.getUint32(16), majorVersion: dv.getUint16(20), minorVersion: dv.getUint16(22),
+            metaOffset: dv.getUint32(24), metaLength: dv.getUint32(28), metaOrigLength: dv.getUint32(32),
+            privOffset: dv.getUint32(36), privLength: dv.getUint32(40)
+        };
+    }
+    function zlibStreamCompress(data, decompress) {
+        if (typeof CompressionStream === 'undefined' && typeof DecompressionStream === 'undefined') return Promise.reject(new Error('This browser cannot compress/decompress font tables (CompressionStream unavailable).'));
+        var StreamCtor = decompress ? DecompressionStream : CompressionStream;
+        if (typeof StreamCtor === 'undefined') return Promise.reject(new Error('This browser lacks ' + (decompress ? 'Decompression' : 'Compression') + 'Stream for font tables.'));
+        var stream = new Blob([data]).stream().pipeThrough(new StreamCtor('deflate'));
+        return new Response(stream).arrayBuffer().then(function (buf) { return new Uint8Array(buf); });
+    }
+    function rebuildSfntFromWoff(bytes) {
+        var b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), hdr = parseWoffHeader(b);
+        var dv = new DataView(b.buffer, b.byteOffset, b.byteLength), tables = [], p5 = 44, i;
+        var entries = [];
+        for (i = 0; i < hdr.numTables; i++) {
+            var tag = String.fromCharCode(b[p5], b[p5 + 1], b[p5 + 2], b[p5 + 3]);
+            entries.push({ tag: tag, offset: dv.getUint32(p5 + 4), compLen: dv.getUint32(p5 + 8), origLen: dv.getUint32(p5 + 12), origChecksum: dv.getUint32(p5 + 16) });
+            p5 += 20;
+        }
+        var chain = Promise.resolve();
+        entries.forEach(function (e) {
+            chain = chain.then(function () {
+                var comp = b.subarray(e.offset, e.offset + e.compLen);
+                var done = e.compLen === e.origLen ? Promise.resolve(comp.slice()) : zlibStreamCompress(comp, true);
+                return done.then(function (data) {
+                    if (data.length !== e.origLen) throw new Error('WOFF table ' + e.tag + ' decompressed to ' + data.length + ' bytes (expected ' + e.origLen + ').');
+                    tables.push({ tag: e.tag, data: data });
+                });
+            });
+        });
+        return chain.then(function () { return assembleSfnt(hdr.flavor, tables); });
+    }
+    function encodeWoffFromSfnt(sfntBytes) {
+        var parsed = parseSfntTableDir(sfntBytes), b = parsed.bytes, dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+        var headTable = null;
+        parsed.tables.forEach(function (t) { if (t.tag === 'head') headTable = t; });
+        var major = 1, minor = 0;
+        if (headTable && headTable.length >= 8) { var rev = dv.getUint32(headTable.offset); major = rev >>> 16; minor = rev & 0xFFFF; }
+        var compressed = [];
+        var chain = Promise.resolve();
+        parsed.tables.forEach(function (t) {
+            chain = chain.then(function () {
+                var data = b.subarray(t.offset, t.offset + t.length);
+                var attempt = zlibStreamCompress(data, false).catch(function () { return data.slice(); });
+                return attempt.then(function (comp) { compressed.push({ tag: t.tag, comp: comp.length < data.length ? comp : data.slice(), origLen: data.length, checksum: t.checksum }); });
+            });
+        });
+        return chain.then(function () {
+            var dirLen = 44 + compressed.length * 20, offset = dirLen, totalSfnt = 12 + compressed.length * 16;
+            compressed.forEach(function (c2) { c2.offset = offset; offset += c2.comp.length; totalSfnt += Math.ceil(c2.origLen / 4) * 4; });
+            var out = new Uint8Array(offset), odv = new DataView(out.buffer);
+            function wStr2(o8, s6) { for (var i6 = 0; i6 < s6.length; i6++) out[o8 + i6] = s6.charCodeAt(i6); }
+            wStr2(0, 'wOFF'); odv.setUint32(4, parsed.flavor >>> 0); odv.setUint32(8, out.length);
+            odv.setUint16(12, compressed.length); odv.setUint16(14, 0); odv.setUint32(16, totalSfnt);
+            odv.setUint16(20, major); odv.setUint16(22, minor);
+            compressed.forEach(function (c3, idx) {
+                var o9 = 44 + idx * 20;
+                wStr2(o9, c3.tag); odv.setUint32(o9 + 4, c3.offset); odv.setUint32(o9 + 8, c3.comp.length);
+                odv.setUint32(o9 + 12, c3.origLen); odv.setUint32(o9 + 16, c3.checksum);
+                out.set(c3.comp, c3.offset);
+            });
+            return out;
+        });
+    }
     function paginateLines(lines, perPage) {
         perPage = Math.max(1, perPage || 40);
         var pages = [], cur = [];
@@ -2813,6 +3744,272 @@
             if (window.pdfjsLib) window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
         });
     }
+    /* ── Lazy GIF encoder (gif.js), SVG tracer (imagetracer.js) ── */
+    function loadGifLib() {
+        return loadConversionScript('GIF', 'https://cdn.jsdelivr.net/npm/gif.js@0.2.0/dist/gif.js').then(function () {
+            if (!window.__dailyGifWorkerUrl) {
+                if (!window.__dailyGifWorkerPromise) {
+                    window.__dailyGifWorkerPromise = fetch('https://cdn.jsdelivr.net/npm/gif.js@0.2.0/dist/gif.worker.js').then(function (r) {
+                        if (!r.ok) throw new Error('gif worker download failed (' + r.status + ')');
+                        return r.text();
+                    }).then(function (t) {
+                        window.__dailyGifWorkerUrl = URL.createObjectURL(new Blob([t], { type: 'application/javascript' }));
+                        return window.__dailyGifWorkerUrl;
+                    });
+                }
+                return window.__dailyGifWorkerPromise;
+            }
+            return window.__dailyGifWorkerUrl;
+        });
+    }
+    function createGifBlob(frames, width, height, o) {
+        return loadGifLib().then(function (workerUrl) {
+            return new Promise(function (resolve, reject) {
+                var gif, settled = false;
+                try { gif = new window.GIF({ workers: 2, quality: 10, width: width, height: height, workerScript: workerUrl }); }
+                catch (e) { reject(new Error('GIF encoder failed to start.')); return; }
+                var poll = setInterval(function () {
+                    if (o && o.cancelRef && o.cancelRef.cancelled && !settled) {
+                        settled = true; clearInterval(poll);
+                        try { gif.abort(); } catch (e) { }
+                        reject(new Error('Conversion cancelled.'));
+                    }
+                }, 200);
+                frames.forEach(function (f) { gif.addFrame(f.canvas, { copy: true, delay: f.delay || 120 }); });
+                gif.on('finished', function (blob) { if (!settled) { settled = true; clearInterval(poll); resolve(blob); } });
+                gif.render();
+            });
+        }).catch(function (e) { throw new Error('GIF encoder could not be loaded (' + String((e && e.message) || e) + '). Check your connection and retry.'); });
+    }
+    function encodeGifCanvas(canvas, o) {
+        var src = canvas;
+        if (!o.keepAlpha) {
+            var wc = conversionCanvas(canvas.width, canvas.height), wctx = wc.getContext('2d');
+            wctx.fillStyle = '#ffffff'; wctx.fillRect(0, 0, wc.width, wc.height); wctx.drawImage(canvas, 0, 0);
+            src = wc;
+        }
+        return createGifBlob([{ canvas: src, delay: 120 }], src.width, src.height, o).then(function (blob) {
+            return { blob: blob, format: 'gif', detail: 'GIF (first frame)' };
+        });
+    }
+    function traceSvgCanvas(canvas) {
+        return loadConversionScript('ImageTracer', 'https://cdn.jsdelivr.net/npm/imagetracerjs@1.2.6/imagetracer_v1.2.6.js').then(function () {
+            var tracer = window.ImageTracer;
+            if (!tracer || !tracer.imagedataToSVG) throw new Error('SVG tracer did not initialize.');
+            var imgd = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+            var svg = tracer.imagedataToSVG(imgd, { scale: 1 });
+            if (!svg || svg.indexOf('<svg') === -1) throw new Error('SVG tracing produced no output.');
+            return { blob: new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), format: 'svg', detail: 'SVG traced to paths from the raster image (ImageTracer, on this device)' };
+        }).catch(function (e) { throw new Error('SVG tracer could not be loaded (' + String((e && e.message) || e) + '). Check your connection and retry.'); });
+    }
+    /* ── Lazy FFmpeg.wasm (video re-encode + audio decode fallback) ── */
+    var conversionFfmpegPromise = null, conversionFfmpegProgressCb = null;
+    function loadConversionFfmpeg() {
+        if (conversionFfmpegPromise) return conversionFfmpegPromise;
+        conversionFfmpegPromise = loadConversionScript('FFmpegWASM', 'https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.15/dist/umd/ffmpeg.js').then(function () {
+            var F = window.FFmpegWASM;
+            if (!F || !F.FFmpeg) throw new Error('FFmpegWASM global missing.');
+            var ff = new F.FFmpeg();
+            try { ff.on('progress', function (ev) { if (conversionFfmpegProgressCb && ev && isFinite(ev.progress)) conversionFfmpegProgressCb(Math.max(0, Math.min(1, ev.progress))); }); } catch (e) { }
+            /* Chrome blocks cross-origin Worker scripts: fetch the ffmpeg worker chunk once,
+               serve it from a same-origin blob URL, and briefly substitute window.Worker during load() only. */
+            var workerBlobP = window.__dailyFfmpegWorkerBlobPromise || (window.__dailyFfmpegWorkerBlobPromise = fetch('https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.15/dist/umd/814.ffmpeg.js').then(function (r) {
+                if (!r.ok) throw new Error('ffmpeg worker download failed (' + r.status + ')');
+                return r.text();
+            }).then(function (t) { return URL.createObjectURL(new Blob([t], { type: 'application/javascript' })); }));
+            return workerBlobP.then(function (blobUrl) {
+                var OrigWorker = window.Worker, patched = false, loadP;
+                try {
+                    window.Worker = function (url, opts) {
+                        if (String(url).indexOf('814.ffmpeg.js') !== -1) return new OrigWorker(blobUrl);
+                        return new OrigWorker(url, opts);
+                    };
+                    window.Worker.prototype = OrigWorker.prototype;
+                    patched = true;
+                } catch (e) { }
+                try {
+                    loadP = ff.load({
+                        coreURL: 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.js',
+                        wasmURL: 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.wasm'
+                    });
+                } finally {
+                    if (patched) { try { window.Worker = OrigWorker; } catch (e) { } }
+                }
+                return loadP.then(function () { return ff; });
+            });
+        }).catch(function (e) {
+            conversionFfmpegPromise = null;
+            throw new Error('FFmpeg could not be loaded (' + String((e && e.message) || e) + '). It downloads ~31 MB once — check your connection and retry, or choose another format.');
+        });
+        return conversionFfmpegPromise;
+    }
+    function ffmpegConvert(file, inName, outName, args, o) {
+        return loadConversionFfmpeg().then(function (ff) {
+            conversionFfmpegProgressCb = function (frac) { conversionProgress(o, 0.1 + 0.8 * frac, 'FFmpeg converting (first run downloads ~31 MB)…'); };
+            var bufP = typeof file.arrayBuffer === 'function' ? file.arrayBuffer() : Promise.resolve(file);
+            return bufP.then(function (buf) { return ff.writeFile(inName, new Uint8Array(buf)); })
+                .then(function () { throwIfCancelled(o); return ff.exec(args); })
+                .then(function () { return ff.readFile(outName); })
+                .then(function (data) {
+                    conversionFfmpegProgressCb = null;
+                    var out = data instanceof Uint8Array ? data : new Uint8Array(data);
+                    try { ff.deleteFile(inName); } catch (e) { }
+                    try { ff.deleteFile(outName); } catch (e) { }
+                    return out;
+                })
+                .catch(function (e) { conversionFfmpegProgressCb = null; throw e; });
+        });
+    }
+    /* ── Audio: WebAudio decode, lamejs MP3, MediaRecorder OGG/M4A ── */
+    function audioContextCtor() { return window.AudioContext || window.webkitAudioContext; }
+    function decodeAudioFile(file, o) {
+        var AC = audioContextCtor();
+        function decodeBytes(bytes, ctx) { return ctx.decodeAudioData(bytes.slice(0)); }
+        function viaFfmpeg() {
+            var ext = ('.' + String(file.name || '').split('.').pop()).toLowerCase();
+            return ffmpegConvert(file, 'au_src' + ext, 'au_decoded.wav', ['-i', 'au_src' + ext, '-vn', '-ac', '2', '-ar', '44100', 'au_decoded.wav'], o).then(function (wavBytes) {
+                var ctx2 = new AC();
+                return decodeBytes(wavBytes.buffer || wavBytes, ctx2).then(function (buffer) { return { buffer: buffer, ctx: ctx2 }; });
+            });
+        }
+        if (!AC) return viaFfmpeg();
+        var ctx = new AC();
+        var bufP = typeof file.arrayBuffer === 'function' ? file.arrayBuffer() : Promise.resolve(file);
+        return bufP.then(function (buf) { return decodeBytes(buf, ctx); })
+            .then(function (buffer) { return { buffer: buffer, ctx: ctx }; })
+            .catch(function () { try { ctx.close(); } catch (e) { } return viaFfmpeg(); });
+    }
+    function encodeMp3AudioBuffer(buffer) {
+        return loadConversionScript('lamejs', 'https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js').then(function () {
+            var Mp3Encoder = (window.lamejs && window.lamejs.Mp3Encoder) || window.Mp3Encoder;
+            if (!Mp3Encoder) throw new Error('MP3 encoder did not initialize.');
+            var channels = Math.min(2, buffer.numberOfChannels || 1);
+            var enc = new Mp3Encoder(channels, buffer.sampleRate, 128);
+            function toInt16(f32) { var out = new Int16Array(f32.length); for (var i = 0; i < f32.length; i++) { var v = Math.max(-1, Math.min(1, f32[i] || 0)); out[i] = Math.round(v < 0 ? v * 0x8000 : v * 0x7FFF); } return out; }
+            var left = toInt16(buffer.getChannelData(0)), right = channels > 1 ? toInt16(buffer.getChannelData(1)) : left, parts = [], CH = 1152;
+            for (var p6 = 0; p6 < left.length; p6 += CH) {
+                var chunk = enc.encodeBuffer(left.subarray(p6, p6 + CH), right.subarray(p6, p6 + CH));
+                if (chunk && chunk.length) parts.push(new Uint8Array(chunk));
+            }
+            var tail = enc.flush();
+            if (tail && tail.length) parts.push(new Uint8Array(tail));
+            return new Blob(parts, { type: 'audio/mpeg' });
+        }).catch(function (e) { throw new Error('MP3 encoder could not be loaded (' + String((e && e.message) || e) + '). Check your connection and retry.'); });
+    }
+    function pickRecorderMime(candidates) {
+        if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) return '';
+        for (var i = 0; i < candidates.length; i++) if (MediaRecorder.isTypeSupported(candidates[i])) return candidates[i];
+        return '';
+    }
+    function recordAudioBuffer(buffer, target, o) {
+        return new Promise(function (resolve, reject) {
+            var AC = audioContextCtor();
+            if (!AC || typeof MediaRecorder === 'undefined') { reject(new Error('This browser cannot record audio (MediaRecorder unavailable).')); return; }
+            var ctx = new AC();
+            var mime = pickRecorderMime(target === 'm4a' ? ['audio/mp4', 'audio/aac', 'audio/x-m4a'] : ['audio/ogg;codecs=opus', 'audio/ogg', 'audio/webm;codecs=opus', 'audio/webm']);
+            var dest, rec, src;
+            try {
+                dest = ctx.createMediaStreamDestination();
+                src = ctx.createBufferSource(); src.buffer = buffer; src.connect(dest);
+                rec = new MediaRecorder(dest.stream, mime ? { mimeType: mime } : undefined);
+            } catch (e) { reject(new Error('Audio recording could not start in this browser.')); return; }
+            var chunks = [], cancelled = false, done = false;
+            var poll = setInterval(function () {
+                if (o && o.cancelRef && o.cancelRef.cancelled && !cancelled) { cancelled = true; try { src.stop(); } catch (e) { } if (rec.state !== 'inactive') rec.stop(); }
+            }, 200);
+            function finish(err) {
+                if (done) return; done = true; clearInterval(poll);
+                try { ctx.close(); } catch (e) { }
+                if (err) reject(err);
+                else resolve({ blob: new Blob(chunks, { type: rec.mimeType || mime || 'audio/ogg' }), mime: rec.mimeType || mime || '' });
+            }
+            rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+            rec.onstop = function () { cancelled ? finish(new Error('Conversion cancelled.')) : finish(null); };
+            src.onended = function () { setTimeout(function () { if (rec.state !== 'inactive') rec.stop(); }, 150); };
+            var startP = ctx.resume ? ctx.resume().catch(function () { }) : Promise.resolve();
+            startP.then(function () { rec.start(200); src.start(); });
+        });
+    }
+    /* ── Video element helpers ── */
+    function loadVideoElement(file) {
+        return new Promise(function (resolve, reject) {
+            var video = document.createElement('video');
+            video.muted = true; video.playsInline = true; video.preload = 'auto';
+            var url = URL.createObjectURL(file), timer = setTimeout(function () { reject(new Error('Video took too long to open — its codec may not be supported in this browser.')); }, 25000);
+            video.onloadedmetadata = function () {
+                clearTimeout(timer);
+                if (!isFinite(video.duration)) {
+                    /* MediaRecorder WebM often reports Infinity duration; seeking far triggers durationchange with the real value (Chrome/FF). */
+                    var doneDur = false;
+                    var durTimer = setTimeout(function () { if (!doneDur) { doneDur = true; resolve({ video: video, url: url }); } }, 3000);
+                    video.ondurationchange = function () {
+                        if (isFinite(video.duration) && !doneDur) {
+                            doneDur = true; clearTimeout(durTimer);
+                            try { video.currentTime = 0; } catch (e) { }
+                            resolve({ video: video, url: url });
+                        }
+                    };
+                    try { video.currentTime = 1e7; } catch (e) { }
+                    return;
+                }
+                resolve({ video: video, url: url });
+            };
+            video.onerror = function () { clearTimeout(timer); reject(new Error('This browser cannot play this video codec (try MP4/WebM with common codecs).')); };
+            video.src = url;
+        });
+    }
+    function seekVideoTo(video, time) {
+        return new Promise(function (resolve) {
+            if (Math.abs(video.currentTime - time) < 0.02 && video.readyState >= 2) { resolve(); return; }
+            var done = false, timer = setTimeout(function () { if (!done) { done = true; resolve(); } }, 4000);
+            video.addEventListener('seeked', function onSeek() { if (!done) { done = true; clearTimeout(timer); video.removeEventListener('seeked', onSeek); resolve(); } });
+            try { video.currentTime = time; } catch (e) { clearTimeout(timer); resolve(); }
+        });
+    }
+    function recordVideoElement(loaded, video, target, o) {
+        return new Promise(function (resolve, reject) {
+            if (!video.captureStream || typeof MediaRecorder === 'undefined') { reject(new Error('This browser cannot capture video for re-encoding (captureStream unavailable).')); return; }
+            var mime = pickRecorderMime(target === 'mp4' ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4'] : ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']);
+            var stream;
+            try { stream = video.captureStream(); } catch (e) { reject(new Error('Video capture could not start in this browser.')); return; }
+            var rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+            var chunks = [], cancelled = false, done = false, duration = isFinite(video.duration) ? Math.max(0.1, video.duration || 0) : 0;
+            var poll = setInterval(function () {
+                conversionProgress(o, Math.max(0, Math.min(1, (video.currentTime || 0) / duration)), 'Re-encoding video in real time…');
+                if (o && o.cancelRef && o.cancelRef.cancelled && !cancelled) { cancelled = true; try { video.pause(); } catch (e) { } if (rec.state !== 'inactive') rec.stop(); }
+            }, 250);
+            function finish(err) {
+                if (done) return; done = true; clearInterval(poll);
+                try { video.pause(); } catch (e) { }
+                if (err) reject(err);
+                else resolve({ blob: new Blob(chunks, { type: rec.mimeType || mime || 'video/webm' }), mime: rec.mimeType || mime || '' });
+            }
+            rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+            rec.onstop = function () { cancelled ? finish(new Error('Conversion cancelled.')) : finish(null); };
+            video.onended = function () { if (rec.state !== 'inactive') rec.stop(); };
+            seekVideoTo(video, 0).then(function () {
+                return video.play();
+            }).then(function () {
+                rec.start(250);
+                setTimeout(function () { if (!done && rec.state !== 'inactive') rec.stop(); }, duration > 0 ? duration * 1000 + 6000 : 3600000);
+            }).catch(function (e) { finish(new Error('Video playback for re-encoding failed in this browser.')); });
+        });
+    }
+    function recordVideoFileToBlob(file, target, o) {
+        return loadVideoElement(file).then(function (loaded) {
+            var video = loaded.video;
+            return recordVideoElement(loaded, video, target, o).then(function (rec) {
+                try { video.pause(); } catch (e) { }
+                URL.revokeObjectURL(loaded.url);
+                var ext = rec.mime.indexOf('mp4') !== -1 ? 'mp4' : rec.mime.indexOf('webm') !== -1 ? 'webm' : target;
+                return { blob: rec.blob, ext: ext, mime: rec.mime };
+            }).catch(function (e) {
+                try { video.pause(); } catch (err) { }
+                URL.revokeObjectURL(loaded.url);
+                throw e;
+            });
+        });
+    }
     function conversionCanvas(w, hgt) {
         var c = document.createElement('canvas');
         c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(hgt));
@@ -2823,24 +4020,54 @@
             canvas.toBlob(function (b) { b ? resolve(b) : reject(new Error('Could not encode the image.')); }, type, quality);
         });
     }
-    function rotateConversionCanvas(src, deg) {
+    function rotateConversionCanvas(src, deg, preserveAlpha) {
         deg = ((Number(deg) || 0) % 360 + 360) % 360;
         if (!deg) return src;
+        if (deg % 90 !== 0) {
+            var rad = deg * Math.PI / 180, cos = Math.abs(Math.cos(rad)), sin = Math.abs(Math.sin(rad));
+            var outA = conversionCanvas(Math.ceil(src.width * cos + src.height * sin), Math.ceil(src.width * sin + src.height * cos));
+            var ctxA = outA.getContext('2d');
+            if (!preserveAlpha) { ctxA.fillStyle = '#ffffff'; ctxA.fillRect(0, 0, outA.width, outA.height); }
+            ctxA.translate(outA.width / 2, outA.height / 2); ctxA.rotate(rad);
+            ctxA.drawImage(src, -src.width / 2, -src.height / 2);
+            return outA;
+        }
         var out = conversionCanvas(deg === 180 ? src.width : src.height, deg === 180 ? src.height : src.width);
         var ctx = out.getContext('2d');
-        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, out.width, out.height);
+        if (!preserveAlpha) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, out.width, out.height); }
         if (deg === 90) { ctx.translate(src.height, 0); ctx.rotate(Math.PI / 2); }
         else if (deg === 180) { ctx.translate(src.width, src.height); ctx.rotate(Math.PI); }
         else { ctx.translate(0, src.width); ctx.rotate(-Math.PI / 2); }
         ctx.drawImage(src, 0, 0);
         return out;
     }
-    function fitConversionCanvas(src, tw, th, fit) {
+    /* Flip -> rotate (any angle) -> crop-percent, in that order. */
+    function applyImageOpsCanvas(src, o) {
+        var c = src;
+        if (o && (o.flipH || o.flipV)) {
+            var fc = conversionCanvas(c.width, c.height), fctx = fc.getContext('2d');
+            fctx.translate(o.flipH ? c.width : 0, o.flipV ? c.height : 0);
+            fctx.scale(o.flipH ? -1 : 1, o.flipV ? -1 : 1);
+            fctx.drawImage(c, 0, 0);
+            c = fc;
+        }
+        c = rotateConversionCanvas(c, o ? o.rotateDeg : 0, !!(o && o.keepAlpha));
+        if (o && (Number(o.cropLeft) || Number(o.cropTop) || Number(o.cropRight) || Number(o.cropBottom))) {
+            var rect = resolveConversionCropRect(c.width, c.height, o.cropLeft, o.cropTop, o.cropRight, o.cropBottom);
+            if (rect.width < c.width || rect.height < c.height) {
+                var cc = conversionCanvas(rect.width, rect.height);
+                cc.getContext('2d').drawImage(c, rect.x, rect.y, rect.width, rect.height, 0, 0, rect.width, rect.height);
+                c = cc;
+            }
+        }
+        return c;
+    }
+    function fitConversionCanvas(src, tw, th, fit, preserveAlpha) {
         tw = Math.max(1, Math.round(tw)); th = Math.max(1, Math.round(th));
         if (src.width === tw && src.height === th && fit === 'stretch') return src;
         var out = conversionCanvas(tw, th);
         var ctx = out.getContext('2d');
-        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, tw, th);
+        if (!preserveAlpha) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, tw, th); }
         var sc = conversionFitScale(src.width, src.height, tw, th, fit || 'fit');
         var nw = Math.max(1, Math.round(src.width * sc[0])), nh = Math.max(1, Math.round(src.height * sc[1]));
         if (fit === 'fill') {
@@ -2866,7 +4093,7 @@
                 if (lo > hi) return Promise.resolve(best);
                 var mid = Math.round((lo + hi) / 2);
                 return canvasToBlobPromise(cv, mime, mid / 100).then(function (b) {
-                    if (b.type && mime === 'image/webp' && b.type !== 'image/webp') { best = { blob: b, quality: mid, fallbackPng: true }; lo = mid + 1; return step(); }
+                    if (b.type && mime !== 'image/jpeg' && b.type !== mime) { best = { blob: b, quality: mid, fallbackPng: true }; lo = mid + 1; return step(); }
                     if (!targetBytes || b.size <= targetBytes) { best = { blob: b, quality: mid }; lo = mid + 1; }
                     else hi = mid - 1;
                     return step();
@@ -2886,21 +4113,72 @@
     }
     /* sameQ: estimated original JPEG quality (1-100) for 'same' mode, or null */
     function encodeConvertedCanvas(canvas, fmt, o, budgetBytes, sameQ) {
-        if (fmt === 'jpg' || fmt === 'webp') {
-            var mime = fmt === 'jpg' ? 'image/jpeg' : 'image/webp';
-            var label = fmt === 'jpg' ? 'JPEG' : 'WebP';
+        if (fmt === 'bmp') {
+            var bmpWork = canvas;
+            if (o.compressMode === 'quality' && o.qualityLevel >= 6) bmpWork = scaleConversionCanvas(canvas, Math.pow(0.85, o.qualityLevel - 5));
+            function encBmp(cv) {
+                var id2 = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height);
+                var bytes = bmpFromImageData(cv.width, cv.height, id2.data, !!o.keepAlpha);
+                return { blob: new Blob([bytes], { type: 'image/bmp' }), format: 'bmp', detail: (o.keepAlpha ? 'BMP 32-bit with alpha' : 'BMP 24-bit') };
+            }
+            var bmpFirst = encBmp(bmpWork);
+            if (o.compressMode !== 'target' || !budgetBytes || bmpFirst.blob.size <= budgetBytes) return Promise.resolve(bmpFirst);
+            var bmpScale = 0.85, bmpCur = bmpFirst;
+            while (bmpScale >= 0.3 && bmpCur.blob.size > budgetBytes) { bmpCur = encBmp(scaleConversionCanvas(bmpWork, bmpScale)); bmpScale *= 0.8; }
+            bmpCur.detail += ' (scaled to reach target size)';
+            return Promise.resolve(bmpCur);
+        }
+        if (fmt === 'ico') {
+            function icoAttempt(factor) {
+                var base = factor < 1 ? scaleConversionCanvas(canvas, factor) : canvas;
+                var maxDim = Math.max(base.width, base.height), entries = [], work2 = [];
+                [256, 128, 64, 48, 32, 16].forEach(function (sz) {
+                    if (sz <= maxDim) entries.push(sz);
+                });
+                if (!entries.length || entries[0] !== maxDim) entries.unshift(Math.min(256, maxDim));
+                var chain2 = Promise.resolve();
+                entries.forEach(function (sz) {
+                    chain2 = chain2.then(function () {
+                        var f2 = sz / maxDim, ec = f2 < 1 ? scaleConversionCanvas(base, f2) : base;
+                        return canvasToBlobPromise(ec, 'image/png').then(function (pb) {
+                            return pb.arrayBuffer().then(function (ab) { work2.push({ width: ec.width, height: ec.height, png: new Uint8Array(ab) }); });
+                        });
+                    });
+                });
+                return chain2.then(function () {
+                    var bytes = icoFromPngs(work2);
+                    return { blob: new Blob([bytes], { type: 'image/x-icon' }), format: 'ico', detail: 'ICO (' + work2.length + ' size' + (work2.length > 1 ? 's' : '') + ', PNG-compressed)' };
+                });
+            }
+            if (o.compressMode !== 'target' || !budgetBytes) return icoAttempt(1);
+            return icoAttempt(1).then(function (r) {
+                if (r.blob.size <= budgetBytes) return r;
+                return icoAttempt(0.5).then(function (r2) { r2.detail += ' (scaled to reach target size)'; return r2; });
+            });
+        }
+        if (fmt === 'gif') {
+            var gifWork = canvas;
+            if (o.compressMode === 'quality' && o.qualityLevel >= 6) gifWork = scaleConversionCanvas(canvas, Math.pow(0.85, o.qualityLevel - 5));
+            return encodeGifCanvas(gifWork, o).then(function (r) {
+                if (o.compressMode !== 'target' || !budgetBytes || r.blob.size <= budgetBytes) return r;
+                return encodeGifCanvas(scaleConversionCanvas(gifWork, 0.7), o).then(function (r2) { r2.detail += ' (scaled to reach target size)'; return r2; });
+            });
+        }
+        if (fmt === 'jpg' || fmt === 'webp' || fmt === 'avif') {
+            var mime = fmt === 'jpg' ? 'image/jpeg' : fmt === 'avif' ? 'image/avif' : 'image/webp';
+            var label = fmt === 'jpg' ? 'JPEG' : fmt === 'avif' ? 'AVIF' : 'WebP';
             if (o.compressMode === 'target' && budgetBytes) {
                 return encodeUnderTarget(canvas, budgetBytes, mime, 88).then(function (r) {
-                    var fb = r.blob.type && mime === 'image/webp' && r.blob.type !== 'image/webp';
-                    return { blob: r.blob, format: fb ? 'png' : fmt, detail: (fb ? 'WebP unsupported in this browser — saved PNG. ' : '') + label + ' quality ' + r.quality + (r.scale < 1 ? ', scaled ' + Math.round(r.scale * 100) + '%' : '') };
+                    var fb = r.blob.type && mime !== 'image/jpeg' && r.blob.type !== mime;
+                    return { blob: r.blob, format: fb ? 'png' : fmt, detail: (fb ? label + ' unsupported in this browser — saved PNG. ' : '') + label + ' quality ' + r.quality + (r.scale < 1 ? ', scaled ' + Math.round(r.scale * 100) + '%' : '') };
                 });
             }
             var jq = o.compressMode === 'same' ? (sameQ || 95)
                 : o.compressMode === 'quality' ? (CONVERSION_QUALITY_JPEG[o.qualityLevel] || 72) : 88;
             return canvasToBlobPromise(canvas, mime, jq / 100).then(function (b) {
-                var fb2 = mime === 'image/webp' && b.type && b.type !== 'image/webp';
+                var fb2 = mime !== 'image/jpeg' && b.type && b.type !== mime;
                 var pre = o.compressMode === 'same' ? 'Same quality — ' : '';
-                return { blob: b, format: fb2 ? 'png' : fmt, detail: pre + (fb2 ? 'WebP unsupported in this browser — saved lossless PNG' : label + ' quality ' + jq + (o.compressMode === 'same' && sameQ ? ' (from original)' : '')) };
+                return { blob: b, format: fb2 ? 'png' : fmt, detail: pre + (fb2 ? label + ' unsupported in this browser — saved lossless PNG' : label + ' quality ' + jq + (o.compressMode === 'same' && sameQ ? ' (from original)' : '')) };
             });
         }
         /* png: lossless; target/quality only shrink by downscaling */
@@ -2926,20 +4204,48 @@
             c.getContext('2d').drawImage(bm, 0, 0);
             return c;
         }
-        if (typeof createImageBitmap === 'function') {
-            return createImageBitmap(file, { imageOrientation: 'from-image' }).then(fromBitmap).catch(function () {
-                return createImageBitmap(file).then(fromBitmap);
+        function fromImageEl(blob) {
+            return new Promise(function (resolve, reject) {
+                var url = URL.createObjectURL(blob), img = new Image();
+                img.onload = function () {
+                    var c = conversionCanvas(img.naturalWidth, img.naturalHeight);
+                    c.getContext('2d').drawImage(img, 0, 0);
+                    URL.revokeObjectURL(url); resolve(c);
+                };
+                img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('Could not read image: ' + (file.name || 'image') + ' (codec may not be supported in this browser).')); };
+                img.src = url;
             });
         }
-        return new Promise(function (resolve, reject) {
-            var url = URL.createObjectURL(file), img = new Image();
-            img.onload = function () {
-                var c = conversionCanvas(img.naturalWidth, img.naturalHeight);
-                c.getContext('2d').drawImage(img, 0, 0);
-                URL.revokeObjectURL(url); resolve(c);
-            };
-            img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('Could not read image: ' + file.name)); };
-            img.src = url;
+        function nativeLoad(blob) {
+            if (typeof createImageBitmap === 'function') {
+                return createImageBitmap(blob, { imageOrientation: 'from-image' }).then(fromBitmap).catch(function () {
+                    return createImageBitmap(blob).then(fromBitmap).catch(function () { return fromImageEl(blob); });
+                });
+            }
+            return fromImageEl(blob);
+        }
+        var bytesP = (file && typeof file.arrayBuffer === 'function') ? file.arrayBuffer().then(function (ab) { return new Uint8Array(ab); }).catch(function () { return null; }) : Promise.resolve(null);
+        return bytesP.then(function (bytes) {
+            if (bytes && isTiffBytes(bytes)) {
+                var imgd = decodeTiffImageData(bytes);
+                var tc = conversionCanvas(imgd.width, imgd.height);
+                tc.getContext('2d').putImageData(new ImageData(imgd.data, imgd.width, imgd.height), 0, 0);
+                return tc;
+            }
+            if (bytes && isHeicBytes(bytes)) {
+                return loadConversionScript('heic2any', 'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js').then(function (mod) {
+                    var fn = typeof mod === 'function' ? mod : window.heic2any;
+                    if (typeof fn !== 'function') throw new Error('HEIC decoder did not initialize.');
+                    return fn({ blob: file, conversion: 'image/jpeg', quality: 0.92 }).then(function (out) {
+                        var fb = Array.isArray(out) ? out[0] : out;
+                        return nativeLoad(fb);
+                    });
+                }).catch(function (e) {
+                    if (e && /HEIC decoder|Could not read|Unsupported|heic/i.test(String(e.message || e))) throw (e instanceof Error && /HEIC|heic/.test(e.message) ? e : new Error('HEIC conversion failed: ' + String((e && e.message) || e)));
+                    throw new Error('HEIC decoder could not be loaded (' + String((e && e.message) || e) + '). Check your connection and retry.');
+                });
+            }
+            return nativeLoad(file);
         });
     }
     function renderPdfPageCanvas(page, dpi) {
@@ -2956,13 +4262,20 @@
     }
     /* OCR one canvas with Tesseract (already used by Daily's OCR tools).
        state.worker is created lazily and reused across pages. */
-    async function ocrCanvasText(canvas, state) {
+    async function ocrCanvasText(canvas, state, langCode) {
         await loadConversionScript('Tesseract', 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
-        if (!state.worker) state.worker = await window.Tesseract.createWorker('eng');
-        var result = await state.worker.recognize(canvas);
+        var langs = ocrLangsFor(langCode), key = langs.join('+');
+        if (!state.workers) state.workers = {};
+        if (!state.workers[key]) state.workers[key] = await window.Tesseract.createWorker(langs.length === 1 ? langs[0] : langs);
+        var result = await state.workers[key].recognize(canvas);
         return (result && result.data && result.data.text) || '';
     }
     async function stopOcr(state) {
+        if (state && state.workers) {
+            var keys = Object.keys(state.workers);
+            for (var i = 0; i < keys.length; i++) { try { await state.workers[keys[i]].terminate(); } catch (e) { } }
+            state.workers = {};
+        }
         if (state && state.worker) { try { await state.worker.terminate(); } catch (e) { } state.worker = null; }
     }
     /* Lossless PDF page transform (keeps text/vector/images): rotate, then
@@ -2970,9 +4283,11 @@
     function applyLosslessPageTransform(page, o) {
         var mbW = page.getWidth(), mbH = page.getHeight();
         var origRot = ((page.getRotation().angle || 0) % 360 + 360) % 360;
-        if (o.rotateDeg) page.setRotation(PDFLib.degrees((origRot + Number(o.rotateDeg)) % 360));
+        var rotStep = Number(o.rotateDeg) || 0;
+        if (rotStep % 90 !== 0) rotStep = Math.round(rotStep / 90) * 90; /* PDF /Rotate is multiples of 90; arbitrary angles need a raster mode */
+        if (rotStep) page.setRotation(PDFLib.degrees((origRot + rotStep) % 360));
         if (o.dimMode === 'same') return;
-        var newRot = (origRot + Number(o.rotateDeg || 0)) % 360;
+        var newRot = (origRot + rotStep) % 360;
         var swapped = newRot === 90 || newRot === 270;
         var dispW = swapped ? mbH : mbW, dispH = swapped ? mbW : mbH;
         var dstDisp = resolveConversionPagePt(o, dispW, dispH);
@@ -3014,6 +4329,37 @@
             var zb1 = await zip1.generateAsync({ type: 'blob', compression: 'STORE' });
             return { outputs: [{ blob: zb1, name: stem + '_converted.docx' }], warnings: warnings, detail: 'Editable text (original layout simplified)' };
         }
+        if (o.target === 'json') {
+            return { outputs: [{ blob: new Blob([jsonFromPages(pagesLines, stem)], { type: 'application/json;charset=utf-8' }), name: stem + '_converted.json' }], warnings: warnings, detail: 'Structured JSON: pages, lines and cells' };
+        }
+        if (o.target === 'xml') {
+            return { outputs: [{ blob: new Blob([xmlFromPages(pagesLines, stem)], { type: 'application/xml;charset=utf-8' }), name: stem + '_converted.xml' }], warnings: warnings, detail: 'Structured XML: pages, lines and cells' };
+        }
+        if (o.target === 'pptx') {
+            var pres = pptxPresentationXml(pagesLines.length), zipP = new window.JSZip();
+            zipP.file('[Content_Types].xml', pptxContentTypesXml(pagesLines.length));
+            zipP.file('_rels/.rels', CONVERSION_DOCX_PACKAGE.rels.replace('word/document.xml', 'ppt/presentation.xml'));
+            zipP.file('ppt/presentation.xml', pres.presentation);
+            zipP.file('ppt/_rels/presentation.xml.rels', pres.rels);
+            zipP.file('ppt/theme/theme1.xml', CONVERSION_PPTX_STATIC.theme);
+            zipP.file('ppt/slideMasters/slideMaster1.xml', CONVERSION_PPTX_STATIC.slideMaster);
+            zipP.file('ppt/slideMasters/_rels/slideMaster1.xml.rels', CONVERSION_PPTX_STATIC.slideMasterRels);
+            zipP.file('ppt/slideLayouts/slideLayout1.xml', CONVERSION_PPTX_STATIC.slideLayout);
+            zipP.file('ppt/slideLayouts/_rels/slideLayout1.xml.rels', CONVERSION_PPTX_STATIC.slideLayoutRels);
+            pagesLines.forEach(function (ls, pi) {
+                zipP.file('ppt/slides/slide' + (pi + 1) + '.xml', pptxSlideXml(ls, pi + 1));
+                zipP.file('ppt/slides/_rels/slide' + (pi + 1) + '.xml.rels', CONVERSION_PPTX_STATIC.slideRels);
+            });
+            var zbP = await zipP.generateAsync({ type: 'blob', compression: 'STORE' });
+            return { outputs: [{ blob: zbP, name: stem + '_converted.pptx' }], warnings: warnings, detail: 'One slide per page (text only, original layout simplified)' };
+        }
+        if (o.target === 'epub') {
+            var zipE = new window.JSZip();
+            epubFiles(pagesLines, stem).forEach(function (pair) { zipE.file(pair[0], pair[1]); });
+            var zbE = await zipE.generateAsync({ type: 'blob', compression: 'STORE' });
+            return { outputs: [{ blob: zbE, name: stem + '_converted.epub' }], warnings: warnings, detail: 'EPUB ebook: one chapter per page (text only)' };
+        }
+        if (o.target !== 'xlsx') throw new Error('Unsupported text conversion target: ' + o.target);
         var names = pagesLines.map(function (_, i) { return 'Page ' + (i + 1); });
         var zip2 = new window.JSZip();
         zip2.file('[Content_Types].xml', xlsxContentTypesXml(pagesLines.length));
@@ -3046,8 +4392,57 @@
         if (cur) out.push(cur);
         return out;
     }
+    /* Unicode (non-WinAnsi) text -> canvas-rendered PDF pages (browser fonts cover
+       Devanagari/CJK/Arabic etc; text becomes page images, unlike the selectable-text path). */
+    async function linesToCanvasPdf(pagesLines, o, pagePt) {
+        var doc = await PDFLib.PDFDocument.create();
+        var size = 11, margin = 48, lineHeight = 15, scale = 2;
+        var maxWpt = pagePt[0] - margin * 2;
+        var perPage = Math.max(5, Math.floor((pagePt[1] - margin * 2) / lineHeight));
+        var measure = conversionCanvas(10, 10).getContext('2d');
+        measure.font = (size * scale) + 'px sans-serif';
+        function wrapCanvas(text) {
+            var words = String(text || '').split(/\s+/).filter(Boolean), out = [], cur = '';
+            if (!words.length) return [''];
+            words.forEach(function (word) {
+                var trial = cur ? cur + ' ' + word : word;
+                if (cur && measure.measureText(trial).width > maxWpt * scale) { out.push(cur); cur = word; } else cur = trial;
+                while (cur && measure.measureText(cur).width > maxWpt * scale && cur.length > 1) {
+                    var cut = cur.length - 1;
+                    while (cut > 1 && measure.measureText(cur.slice(0, cut)).width > maxWpt * scale) cut--;
+                    out.push(cur.slice(0, cut)); cur = cur.slice(cut);
+                }
+            });
+            if (cur) out.push(cur);
+            return out;
+        }
+        var pages = [];
+        (pagesLines || []).forEach(function (ls) {
+            var flat = [];
+            (ls || []).forEach(function (l) {
+                var txt = typeof l === 'string' ? l : (l.cells && l.cells.length > 1 ? l.cells.join('  ') : (l.text || ''));
+                wrapCanvas(txt).forEach(function (w2) { flat.push(w2); });
+            });
+            paginateLines(flat, perPage).forEach(function (p2) { pages.push(p2); });
+        });
+        if (!pages.length) pages = [['']];
+        for (var pi = 0; pi < pages.length; pi++) {
+            var cv = conversionCanvas(Math.round(pagePt[0] * scale), Math.round(pagePt[1] * scale)), ctx = cv.getContext('2d');
+            ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, cv.width, cv.height);
+            ctx.fillStyle = '#000000'; ctx.font = (size * scale) + 'px sans-serif'; ctx.textBaseline = 'top';
+            var y2 = margin * scale;
+            pages[pi].forEach(function (line) { if (line) ctx.fillText(line, margin * scale, y2); y2 += lineHeight * scale; });
+            var jb = await canvasToBlobPromise(cv, 'image/jpeg', 0.92);
+            var emb = await doc.embedJpg(await jb.arrayBuffer());
+            var pg = doc.addPage(pagePt);
+            if (o.rotateDeg) pg.setRotation(PDFLib.degrees(Number(o.rotateDeg) % 360));
+            pg.drawImage(emb, { x: 0, y: 0, width: pagePt[0], height: pagePt[1] });
+        }
+        return await doc.save();
+    }
     async function linesToPdf(pagesLines, o) {
         var pagePt = o.dimMode === 'same' ? [595.28, 841.89] : resolveConversionPagePt(o, 595.28, 841.89);
+        if (pagesLinesNeedUnicode(pagesLines)) return linesToCanvasPdf(pagesLines, o, pagePt);
         var doc = await PDFLib.PDFDocument.create();
         var font = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
         var size = 11, margin = 48, lineHeight = 15;
@@ -3085,7 +4480,7 @@
         if (/\.(doc|xls|ppt|rtf)$/.test(ext)) throw new Error('This old format (' + ext + ') cannot be read here — save it as .docx, .xlsx or .pptx first, then convert.');
         if (/\.(txt|md|csv)$/.test(ext)) {
             var text = await file.text();
-            if (ext === '.csv') return [text.split(/\r?\n/).filter(function (l) { return l.trim(); }).map(function (l) { return { text: l.trim(), cells: l.split(',').map(function (c) { return c.trim(); }) }; })];
+            if (ext === '.csv') return [parseCsvText(text).map(function (cells) { return { text: cells.join('  '), cells: cells }; })];
             return [linesFromPlainText(text)];
         }
         if (/\.(html|htm)$/.test(ext)) {
@@ -3163,41 +4558,284 @@
         var kinds = {};
         files.forEach(function (f) { kinds[conversionKindOf(f.name, f.type)] = true; });
         var kindKeys = Object.keys(kinds);
-        if (kindKeys.length !== 1 || kindKeys[0] === 'other') {
-            if (kindKeys[0] === 'other') throw new Error('Conversion works with PDF, image and Office files on this device. This file type is not supported here.');
-            throw new Error('Please choose files of one type at a time: all PDFs, all images, or all Office files.');
+        if (kindKeys.length !== 1) {
+            throw new Error('Please choose files of one type at a time (the panel groups mixed files for you automatically).');
         }
         var kind = kindKeys[0];
         if (conversionTargetsFor(kind).indexOf(o.target) === -1) throw new Error('This file type cannot convert to ' + o.target.toUpperCase() + ' here.');
+        throwIfCancelled(o);
         await loadConversionDeps();
+        conversionProgress(o, 0.05, 'Loading converter…');
         var warnings = [];
-        var TEXT_TARGETS = ['docx', 'xlsx', 'txt', 'csv', 'md', 'html'];
-        if (TEXT_TARGETS.indexOf(o.target) !== -1 && (o.dimMode !== 'same' || o.rotateDeg || (o.compressMode !== 'none' && o.compressMode !== 'same'))) {
-            warnings.push('Dimension, size and rotation do not apply to Word, Excel, Text, CSV, Markdown or HTML output — they apply to PDF and image output.');
+        var TEXT_TARGETS = CONVERSION_TEXT_TARGETS;
+        if (TEXT_TARGETS.indexOf(o.target) !== -1 && (o.dimMode !== 'same' || o.rotateDeg || o.flipH || o.flipV || Number(o.cropLeft) || Number(o.cropTop) || Number(o.cropRight) || Number(o.cropBottom) || (o.compressMode !== 'none' && o.compressMode !== 'same'))) {
+            warnings.push('Dimension, size and rotation do not apply to Word, Excel, Text, CSV, Markdown, HTML, PowerPoint, JSON, XML or EPUB output — they apply to PDF and image output.');
         }
         var targetBytes = o.compressMode === 'target' && o.targetKb ? o.targetKb * 1024 : null;
 
-        if (kind === 'office') {
-            var officeOuts = [];
-            for (var oi3 = 0; oi3 < files.length; oi3++) {
-                var olines = await officeFileToPagesLines(files[oi3]);
-                var obytes = await linesToPdf(olines, o);
-                officeOuts.push({ blob: new Blob([obytes], { type: 'application/pdf' }), name: conversionStem(files[oi3].name) + '_converted.pdf' });
+        if (kind === 'archive') {
+            var archOuts = [];
+            for (var ai = 0; ai < files.length; ai++) {
+                var archZip = await window.JSZip.loadAsync(files[ai]);
+                var entries = Object.keys(archZip.files).filter(function (p) { return !archZip.files[p].dir; });
+                for (var ae = 0; ae < entries.length; ae++) {
+                    var entryName = entries[ae].split('/').pop() || ('file' + (ae + 1));
+                    archOuts.push({ blob: await archZip.files[entries[ae]].async('blob'), name: entryName });
+                }
             }
-            if (o.compressMode === 'target' || o.compressMode === 'quality') warnings.push('Size options do not apply to Office conversion — the result is a simple text-layout PDF.');
-            warnings.push('Office conversion keeps the text (simple layout) — original formatting and pictures are not preserved. For a faithful copy, use LibreOffice or Word\'s own PDF export.');
-            return { outputs: officeOuts, warnings: warnings, detail: 'Simple text-layout PDF generated on this device' };
+            if (!archOuts.length) throw new Error('This ZIP contains no files to extract.');
+            return { outputs: archOuts, warnings: warnings, detail: 'Extracted ' + archOuts.length + ' file(s) from ZIP (folder paths flattened) — on this device' };
+        }
+
+        if (kind === 'other') {
+            /* target is 'zip' (validated above): package the originals unchanged */
+            var packZip = new window.JSZip(), usedNames = {};
+            for (var pi9 = 0; pi9 < files.length; pi9++) {
+                var packName = files[pi9].name, suffix = 2;
+                while (usedNames[packName]) packName = conversionStem(files[pi9].name) + '_' + (suffix++) + '.' + String(files[pi9].name).split('.').pop();
+                usedNames[packName] = true;
+                packZip.file(packName, files[pi9]);
+            }
+            var packBlob = await packZip.generateAsync({ type: 'blob', compression: 'STORE' });
+            var packStem = files.length === 1 ? conversionStem(files[0].name) : 'files';
+            return { outputs: [{ blob: packBlob, name: packStem + '_converted.zip' }], warnings: warnings, detail: 'Original file(s) packaged into ZIP unchanged — on this device' };
+        }
+
+        if (kind === 'data') {
+            if (files.length > 1) throw new Error('Data conversion (JSON/YAML/TOML/XML) works on one file at a time.');
+            var dataText = await files[0].text();
+            var dataExt = ('.' + String(files[0].name || '').split('.').pop()).toLowerCase().slice(1);
+            var dataStem = conversionStem(files[0].name);
+            if (o.target === 'xlsx') {
+                var dataValue = convertDataValue(dataText, dataExt);
+                var dataRows = dataToRows(dataValue);
+                var dataZip = new window.JSZip();
+                dataZip.file('[Content_Types].xml', xlsxContentTypesXml(1));
+                dataZip.file('_rels/.rels', CONVERSION_DOCX_PACKAGE.rels.replace('word/document.xml', 'xl/workbook.xml'));
+                dataZip.file('xl/workbook.xml', xlsxWorkbookXml(['Sheet1']));
+                dataZip.file('xl/_rels/workbook.xml.rels', xlsxWorkbookRelsXml(1));
+                dataZip.file('xl/worksheets/sheet1.xml', xlsxSheetXml(dataRows.map(function (r) { return r.map(function (c) { return c && typeof c === 'object' ? JSON.stringify(c) : c; }); })));
+                var dataXlsxBlob = await dataZip.generateAsync({ type: 'blob', compression: 'STORE' });
+                return { outputs: [{ blob: dataXlsxBlob, name: dataStem + '_converted.xlsx' }], warnings: warnings, detail: 'Excel sheet from ' + dataExt.toUpperCase() + ' data (rows built on this device)' };
+            }
+            var dataOutText = convertDataText(dataText, dataExt, o.target);
+            var dataMime = o.target === 'json' ? 'application/json;charset=utf-8' : o.target === 'xml' ? 'application/xml;charset=utf-8' : 'text/plain;charset=utf-8';
+            warnings.push('YAML/TOML here use a simple subset (maps, lists, scalars, arrays, tables) — deeply nested or exotic files may simplify.');
+            return { outputs: [{ blob: new Blob([dataOutText], { type: dataMime }), name: dataStem + '_converted.' + o.target }], warnings: warnings, detail: dataExt.toUpperCase() + ' converted to ' + o.target.toUpperCase() + ' (simple subset, on this device)' };
+        }
+
+        if (kind === 'audio') {
+            var audioOuts = [], audioDetail = '';
+            for (var aui = 0; aui < files.length; aui++) {
+                throwIfCancelled(o);
+                conversionProgress(o, 0.1 + 0.7 * (aui / Math.max(1, files.length)), 'Decoding audio…');
+                var dec = await decodeAudioFile(files[aui], o);
+                try {
+                    var aStem = conversionStem(files[aui].name);
+                    if (o.target === 'wav') {
+                        var wavBytes = audioBufferToWavBytes(dec.buffer);
+                        audioOuts.push({ blob: new Blob([wavBytes], { type: 'audio/wav' }), name: aStem + '_converted.wav' });
+                        audioDetail = 'WAV PCM ' + dec.buffer.sampleRate + ' Hz (on this device)';
+                    } else if (o.target === 'mp3') {
+                        conversionProgress(o, 0.3 + 0.5 * (aui / Math.max(1, files.length)), 'Encoding MP3…');
+                        var mp3Blob = await encodeMp3AudioBuffer(dec.buffer);
+                        audioOuts.push({ blob: mp3Blob, name: aStem + '_converted.mp3' });
+                        audioDetail = 'MP3 128 kbps (on this device)';
+                    } else {
+                        conversionProgress(o, 0.2 + 0.6 * (aui / Math.max(1, files.length)), 'Recording audio in real time…');
+                        var arec = await recordAudioBuffer(dec.buffer, o.target, o);
+                        var aExt = arec.mime.indexOf('mp4') !== -1 ? 'm4a' : arec.mime.indexOf('ogg') !== -1 ? 'ogg' : arec.mime.indexOf('webm') !== -1 ? 'webm' : o.target;
+                        if (aExt !== o.target) warnings.push('This browser cannot encode ' + o.target.toUpperCase() + ' directly — saved as ' + aExt.toUpperCase() + ' instead (real-time recording, on this device).');
+                        audioOuts.push({ blob: arec.blob, name: aStem + '_converted.' + aExt });
+                        audioDetail = (aExt === 'm4a' ? 'M4A (AAC)' : aExt === 'ogg' ? 'OGG audio' : 'Audio') + ' recorded on this device';
+                    }
+                } finally { try { dec.ctx.close(); } catch (e) { } }
+            }
+            conversionProgress(o, 0.95, 'Done');
+            return { outputs: audioOuts, warnings: warnings, detail: audioDetail || 'Audio converted on this device' };
+        }
+
+        if (kind === 'video') {
+            var videoOuts = [], videoDetail = '';
+            for (var vdi = 0; vdi < files.length; vdi++) {
+                throwIfCancelled(o);
+                var vFile = files[vdi], vStem = conversionStem(vFile.name);
+                var vExt = ('.' + String(vFile.name || '').split('.').pop()).toLowerCase();
+                conversionProgress(o, 0.08 + 0.15 * (vdi / Math.max(1, files.length)), 'Opening video…');
+                if (o.target === 'mp4') {
+                    var doneMp4 = false;
+                    try {
+                        var mp4Bytes = await ffmpegConvert(vFile, 'vid_in' + vExt, 'vid_out.mp4', ['-i', 'vid_in' + vExt, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', 'vid_out.mp4'], o);
+                        videoOuts.push({ blob: new Blob([mp4Bytes], { type: 'video/mp4' }), name: vStem + '_converted.mp4' });
+                        videoDetail = 'MP4 (H.264/AAC via FFmpeg.wasm, on this device)';
+                        doneMp4 = true;
+                    } catch (eMp4) {
+                        warnings.push('FFmpeg MP4 conversion was unavailable (' + String((eMp4 && eMp4.message) || eMp4) + ') — falling back to real-time browser recording.');
+                    }
+                    if (!doneMp4) {
+                        var mr4 = await recordVideoFileToBlob(vFile, 'mp4', o);
+                        if (mr4.ext !== 'mp4') warnings.push('This browser cannot record MP4 — saved as ' + mr4.ext.toUpperCase() + ' instead.');
+                        videoOuts.push({ blob: mr4.blob, name: vStem + '_converted.' + mr4.ext });
+                        videoDetail = 'Video re-encoded in real time on this device';
+                    }
+                } else if (o.target === 'webm') {
+                    var doneWebm = false;
+                    try {
+                        var mrw = await recordVideoFileToBlob(vFile, 'webm', o);
+                        if (mrw.ext !== 'webm') warnings.push('This browser recorded ' + mrw.ext.toUpperCase() + ' instead of WebM.');
+                        videoOuts.push({ blob: mrw.blob, name: vStem + '_converted.' + mrw.ext });
+                        videoDetail = 'WebM re-encoded in real time on this device';
+                        doneWebm = true;
+                    } catch (eWebm) {
+                        warnings.push('Browser recording unavailable (' + String((eWebm && eWebm.message) || eWebm) + ') — trying FFmpeg.');
+                    }
+                    if (!doneWebm) {
+                        var webmBytes = await ffmpegConvert(vFile, 'vid_in' + vExt, 'vid_out.webm', ['-i', 'vid_in' + vExt, '-c:v', 'libvpx-vp9', '-b:v', '1200k', '-c:a', 'libopus', 'vid_out.webm'], o);
+                        videoOuts.push({ blob: new Blob([webmBytes], { type: 'video/webm' }), name: vStem + '_converted.webm' });
+                        videoDetail = 'WebM (VP9/Opus via FFmpeg.wasm, on this device)';
+                    }
+                } else {
+                    var loadedV = await loadVideoElement(vFile);
+                    var videoEl = loadedV.video;
+                    try {
+                        if (!isFinite(videoEl.duration)) throw new Error('Could not determine this video\'s duration (recorded WebM without a duration header) — try MP4/WebM from a camera or editor.');
+                        var vDur = Math.max(0.1, videoEl.duration || 0);
+                        if (o.target === 'jpg' || o.target === 'png') {
+                            conversionProgress(o, 0.35, 'Capturing frame…');
+                            await seekVideoTo(videoEl, Math.min(vDur * 0.1, Math.max(0, vDur - 0.05)));
+                            throwIfCancelled(o);
+                            var fcv = conversionCanvas(videoEl.videoWidth || 640, videoEl.videoHeight || 360);
+                            fcv.getContext('2d').drawImage(videoEl, 0, 0);
+                            fcv = applyImageOpsCanvas(fcv, o);
+                            var fpx = resolveConversionImagePx(o, fcv.width, fcv.height);
+                            var ffit = fitConversionCanvas(fcv, fpx[0], fpx[1], o.fitMode, o.target === 'png' ? o.keepAlpha : false);
+                            var fenc = await encodeConvertedCanvas(ffit, o.target, o, targetBytes, null);
+                            videoOuts.push({ blob: fenc.blob, name: vStem + '_frame.' + (fenc.format || o.target) });
+                            videoDetail = 'Frame captured from video — ' + fenc.detail;
+                        } else if (o.target === 'gif') {
+                            var frameCount = Math.max(8, Math.min(90, Math.round(vDur * 8)));
+                            var frameDelay = Math.max(40, Math.round(vDur * 1000 / frameCount));
+                            var gw = Math.min(videoEl.videoWidth || 480, 480), gh = Math.max(1, Math.round(gw * (videoEl.videoHeight || 360) / (videoEl.videoWidth || 480)));
+                            var frames = [];
+                            for (var fr2 = 0; fr2 < frameCount; fr2++) {
+                                throwIfCancelled(o);
+                                conversionProgress(o, 0.15 + 0.65 * (fr2 / frameCount), 'Capturing GIF frames…');
+                                await seekVideoTo(videoEl, vDur * (frameCount === 1 ? 0 : fr2 / (frameCount - 1)) * 0.999);
+                                var gcv = conversionCanvas(gw, gh);
+                                gcv.getContext('2d').drawImage(videoEl, 0, 0, gw, gh);
+                                frames.push({ canvas: gcv, delay: frameDelay });
+                            }
+                            conversionProgress(o, 0.85, 'Encoding GIF…');
+                            var gifBlob = await createGifBlob(frames, gw, gh, o);
+                            videoOuts.push({ blob: gifBlob, name: vStem + '_converted.gif' });
+                            videoDetail = 'GIF (' + frameCount + ' frames sampled from video, on this device)';
+                        } else {
+                            conversionProgress(o, 0.35, 'Extracting audio track…');
+                            var vDec = await decodeAudioFile(vFile, o);
+                            try {
+                                if (o.target === 'wav') {
+                                    videoOuts.push({ blob: new Blob([audioBufferToWavBytes(vDec.buffer)], { type: 'audio/wav' }), name: vStem + '_audio.wav' });
+                                    videoDetail = 'Audio extracted as WAV (on this device)';
+                                } else {
+                                    var vMp3 = await encodeMp3AudioBuffer(vDec.buffer);
+                                    videoOuts.push({ blob: vMp3, name: vStem + '_audio.mp3' });
+                                    videoDetail = 'Audio extracted as MP3 128 kbps (on this device)';
+                                }
+                            } finally { try { vDec.ctx.close(); } catch (e) { } }
+                        }
+                    } finally {
+                        try { videoEl.pause(); } catch (e) { }
+                        URL.revokeObjectURL(loadedV.url);
+                    }
+                }
+            }
+            conversionProgress(o, 0.97, 'Done');
+            return { outputs: videoOuts, warnings: warnings, detail: videoDetail || 'Video converted on this device' };
+        }
+
+        if (kind === 'epub') {
+            if (files.length > 1) throw new Error('EPUB conversion works on one file at a time.');
+            var epubZip = await window.JSZip.loadAsync(files[0]);
+            var containerXml = epubZip.file('META-INF/container.xml') ? await epubZip.file('META-INF/container.xml').async('string') : '';
+            var spineInfo = epubSpinePaths(containerXml, '');
+            var opfXml = epubZip.file(spineInfo.rootPath) ? await epubZip.file(spineInfo.rootPath).async('string') : '';
+            spineInfo = epubSpinePaths(containerXml, opfXml);
+            var epubPages = [];
+            for (var epi2 = 0; epi2 < spineInfo.paths.length; epi2++) {
+                throwIfCancelled(o);
+                var chapEntry = epubZip.file(spineInfo.paths[epi2]);
+                if (!chapEntry) continue;
+                var chapHtml = await chapEntry.async('string'), chapText = '';
+                try {
+                    var chapDoc = new DOMParser().parseFromString(chapHtml, 'text/html');
+                    chapText = (chapDoc.body && (chapDoc.body.innerText || chapDoc.body.textContent)) || '';
+                } catch (e) { chapText = chapHtml.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<[^>]+>/g, '\n'); }
+                var chapLines = linesFromPlainText(chapText);
+                if (chapLines.length) epubPages.push(chapLines);
+            }
+            if (!epubPages.length) throw new Error('No readable chapters found in this EPUB.');
+            warnings.push('EPUB chapters are converted as text (images and styling are simplified).');
+            if (o.target === 'pdf') {
+                var epubPdf = await linesToPdf(epubPages, o);
+                return { outputs: [{ blob: new Blob([epubPdf], { type: 'application/pdf' }), name: conversionStem(files[0].name) + '_converted.pdf' }], warnings: warnings, detail: 'EPUB chapters as text-layout PDF (on this device)' };
+            }
+            var epubBuilt = await buildTextOutput(epubPages, o, conversionStem(files[0].name), warnings);
+            epubBuilt.detail = 'EPUB chapters converted on this device (text only)';
+            return epubBuilt;
+        }
+
+        if (kind === 'font') {
+            if (files.length > 1) throw new Error('Font conversion works on one file at a time.');
+            var fontBytes = new Uint8Array(await files[0].arrayBuffer()), fontStem = conversionStem(files[0].name);
+            var isWoff2 = fontBytes.length > 4 && String.fromCharCode(fontBytes[0], fontBytes[1], fontBytes[2], fontBytes[3]) === 'wOF2';
+            var isWoff = fontBytes.length > 4 && String.fromCharCode(fontBytes[0], fontBytes[1], fontBytes[2], fontBytes[3]) === 'wOFF';
+            if (isWoff2) throw new Error('WOFF2 decoding needs a brotli font transform that is not available here — convert from TTF/OTF or WOFF instead.');
+            if (o.target === 'woff') {
+                if (isWoff) return { outputs: [{ blob: new Blob([fontBytes], { type: 'font/woff' }), name: fontStem + '_converted.woff' }], warnings: warnings, detail: 'Already WOFF — copied unchanged' };
+                var woffBytes = await encodeWoffFromSfnt(fontBytes);
+                return { outputs: [{ blob: new Blob([woffBytes], { type: 'font/woff' }), name: fontStem + '_converted.woff' }], warnings: warnings, detail: 'WOFF generated from SFNT font tables (on this device)' };
+            }
+            var sfntBytes = isWoff ? await rebuildSfntFromWoff(fontBytes) : fontBytes;
+            var flavorOut = sfntBytes.length > 4 ? String.fromCharCode(sfntBytes[0], sfntBytes[1], sfntBytes[2], sfntBytes[3]) : '';
+            var fontOutExt = flavorOut === 'OTTO' ? 'otf' : 'ttf';
+            return { outputs: [{ blob: new Blob([sfntBytes], { type: fontOutExt === 'otf' ? 'font/otf' : 'font/ttf' }), name: fontStem + '_converted.' + fontOutExt }], warnings: warnings, detail: isWoff ? 'WOFF decompressed to ' + fontOutExt.toUpperCase() + ' (on this device)' : 'SFNT font kept as-is (.' + fontOutExt + ')' };
+        }
+
+        if (kind === 'office') {
+            var officeOuts = [], officeUnicodeWarned = false;
+            for (var oi3 = 0; oi3 < files.length; oi3++) {
+                throwIfCancelled(o);
+                conversionProgress(o, 0.1 + 0.8 * (oi3 / Math.max(1, files.length)), 'Reading document…');
+                var olines = await officeFileToPagesLines(files[oi3]);
+                if (o.target === 'pdf' && !officeUnicodeWarned && pagesLinesNeedUnicode(olines)) {
+                    officeUnicodeWarned = true;
+                    warnings.push('Non-Latin text is rendered as page images in this PDF (browser fonts) so characters such as Hindi are preserved — that text is not selectable in the PDF.');
+                }
+                if (o.target === 'pdf') {
+                    var obytes = await linesToPdf(olines, o);
+                    officeOuts.push({ blob: new Blob([obytes], { type: 'application/pdf' }), name: conversionStem(files[oi3].name) + '_converted.pdf' });
+                } else {
+                    var ob = await buildTextOutput(olines, o, conversionStem(files[oi3].name), warnings);
+                    officeOuts = officeOuts.concat(ob.outputs);
+                }
+            }
+            if (o.compressMode === 'target' || o.compressMode === 'quality') warnings.push('Size options do not apply to Office conversion — the result is a simple text-layout file.');
+            warnings.push('Office conversion keeps the text (simple layout) — original formatting, pictures and formulas are not preserved. For a faithful PDF copy, use LibreOffice or Word\'s own PDF export.');
+            return { outputs: officeOuts, warnings: warnings, detail: o.target === 'pdf' ? 'Simple text-layout PDF generated on this device' : 'Document text converted on this device (layout simplified)' };
         }
 
         if (kind === 'image') {
             var canvases = [], fileBytes = [], sameQs = [];
             for (var ci = 0; ci < files.length; ci++) {
-                canvases.push(rotateConversionCanvas(await loadImageCanvas(files[ci]), o.rotateDeg));
+                throwIfCancelled(o);
+                conversionProgress(o, 0.08 + 0.3 * (ci / Math.max(1, files.length)), 'Loading image…');
+                canvases.push(applyImageOpsCanvas(await loadImageCanvas(files[ci]), o));
                 var fb2 = new Uint8Array(await files[ci].arrayBuffer());
                 fileBytes.push(fb2);
                 sameQs.push(isJpegBytes(fb2) ? estimateJpegQuality(fb2) : null);
             }
-            var untouched = o.dimMode === 'same' && !o.rotateDeg;
+            var hasImgOps = !!o.rotateDeg || !!o.flipH || !!o.flipV || !!Number(o.cropLeft) || !!Number(o.cropTop) || !!Number(o.cropRight) || !!Number(o.cropBottom);
+            var untouched = o.dimMode === 'same' && !hasImgOps;
             function sourceFormat(i) {
                 var b = fileBytes[i];
                 if (isJpegBytes(b)) return 'jpg';
@@ -3206,14 +4844,48 @@
                 return null;
             }
             if (TEXT_TARGETS.indexOf(o.target) !== -1) {
-                var ocrState = { worker: null }, opages = [];
+                var ocrState = { workers: {} }, opages = [];
                 try {
-                    for (var ti = 0; ti < canvases.length; ti++) opages.push(linesFromPlainText(await ocrCanvasText(canvases[ti], ocrState)));
+                    for (var ti = 0; ti < canvases.length; ti++) {
+                        throwIfCancelled(o);
+                        conversionProgress(o, 0.35 + 0.5 * (ti / Math.max(1, canvases.length)), 'OCR running on this device…');
+                        opages.push(linesFromPlainText(await ocrCanvasText(canvases[ti], ocrState, o.ocrLang)));
+                    }
                 } finally { await stopOcr(ocrState); }
                 var builtText = await buildTextOutput(opages, o, files.length === 1 ? conversionStem(files[0].name) : 'images', warnings);
-                builtText.detail = 'OCR text from image(s) (free Tesseract, on this device)';
+                var ocrLabel = 'English';
+                CONVERSION_OCR_LANGS.forEach(function (l) { if (l.code === (o.ocrLang || 'eng')) ocrLabel = l.label; });
+                builtText.detail = 'OCR text (' + ocrLabel + ', free Tesseract on this device)';
                 builtText.previewBlob = await canvasToBlobPromise(scaleConversionCanvas(canvases[0], Math.min(1, 480 / canvases[0].width)), 'image/jpeg', 0.82);
                 return builtText;
+            }
+            if (o.target === 'trace') {
+                var traceOuts = [], traceDetail = '';
+                for (var tri = 0; tri < canvases.length; tri++) {
+                    throwIfCancelled(o);
+                    conversionProgress(o, 0.4 + 0.5 * (tri / Math.max(1, canvases.length)), 'Tracing SVG paths…');
+                    var tpx = resolveConversionImagePx(o, canvases[tri].width, canvases[tri].height);
+                    var tfit = fitConversionCanvas(canvases[tri], tpx[0], tpx[1], o.fitMode, o.keepAlpha);
+                    var tReduced = false;
+                    if (tfit.width > 640) { tfit = scaleConversionCanvas(tfit, 640 / tfit.width); tReduced = true; }
+                    var tr2 = await traceSvgCanvas(tfit);
+                    traceOuts.push({ blob: tr2.blob, name: conversionStem(files[tri].name) + '_converted.svg' });
+                    traceDetail = tr2.detail + (tReduced ? ' (traced at reduced size for speed)' : '');
+                }
+                return { outputs: traceOuts, warnings: warnings, detail: traceDetail, previewBlob: traceOuts.length === 1 ? traceOuts[0].blob : await canvasToBlobPromise(scaleConversionCanvas(canvases[0], Math.min(1, 480 / canvases[0].width)), 'image/jpeg', 0.82) };
+            }
+            if (o.target === 'svg') {
+                var svgOuts = [];
+                for (var svi = 0; svi < canvases.length; svi++) {
+                    throwIfCancelled(o);
+                    conversionProgress(o, 0.4 + 0.5 * (svi / Math.max(1, canvases.length)), 'Building SVG…');
+                    var spx = resolveConversionImagePx(o, canvases[svi].width, canvases[svi].height);
+                    var sfit = fitConversionCanvas(canvases[svi], spx[0], spx[1], o.fitMode, o.keepAlpha);
+                    var sjb = await canvasToBlobPromise(sfit, 'image/jpeg', 0.92);
+                    var sUri = await new Promise(function (res2) { var fr = new FileReader(); fr.onload = function () { res2(String(fr.result)); }; fr.readAsDataURL(sjb); });
+                    svgOuts.push({ blob: new Blob([svgWrapperXml(sUri, sfit.width, sfit.height)], { type: 'image/svg+xml;charset=utf-8' }), name: conversionStem(files[svi].name) + '_converted.svg' });
+                }
+                return { outputs: svgOuts, warnings: warnings, detail: 'SVG wrapper embedding the raster image (not vector-traced)', previewBlob: svgOuts.length === 1 ? svgOuts[0].blob : await canvasToBlobPromise(scaleConversionCanvas(canvases[0], Math.min(1, 480 / canvases[0].width)), 'image/jpeg', 0.82) };
             }
             if (o.target === 'pdf') {
                 var steps = o.compressMode === 'quality' ? [[1, CONVERSION_QUALITY_JPEG[o.qualityLevel] || 72]]
@@ -3246,6 +4918,8 @@
             }
             var outs = [], detail = '';
             for (var oi = 0; oi < canvases.length; oi++) {
+                throwIfCancelled(o);
+                conversionProgress(o, 0.45 + 0.5 * (oi / Math.max(1, canvases.length)), 'Encoding…');
                 var outFmt = o.target, encBlob = null, encDetail = '';
                 if (o.compressMode === 'same' && untouched && sourceFormat(oi) === o.target) {
                     /* truly unchanged: copy the original bytes, no re-encode at all */
@@ -3253,7 +4927,7 @@
                     encDetail = 'Same quality — original file copied unchanged';
                 } else {
                     var px = resolveConversionImagePx(o, canvases[oi].width, canvases[oi].height);
-                    var fitted2 = fitConversionCanvas(canvases[oi], px[0], px[1], o.fitMode);
+                    var fitted2 = fitConversionCanvas(canvases[oi], px[0], px[1], o.fitMode, o.target === 'png' || o.target === 'webp' || o.target === 'avif' || o.target === 'bmp' ? o.keepAlpha : false);
                     var budget = targetBytes ? Math.floor(targetBytes / canvases.length) : null;
                     var enc = await encodeConvertedCanvas(fitted2, o.target, o, budget, sameQs[oi]);
                     encBlob = enc.blob; encDetail = enc.detail; outFmt = enc.format || o.target;
@@ -3283,27 +4957,48 @@
             if (o.compressMode === 'same' || o.compressMode === 'none') {
                 /* Lossless: rotate/resize page boxes, merge by copying pages.
                    Text, vectors and embedded images are never rasterized. */
+                if (o.rotateDeg && Number(o.rotateDeg) % 90 !== 0) warnings.push('Lossless PDF rotation uses multiples of 90° (rounded) — use JPG/PNG output for arbitrary angles.');
+                var splitOuts = [];
                 var outDoc = await PDFLib.PDFDocument.create();
                 for (var mi = 0; mi < fileBuffers.length; mi++) {
                     var srcDoc = await PDFLib.PDFDocument.load(fileBuffers[mi].slice(0));
                     srcDoc.getPages().forEach(function (pgx) { applyLosslessPageTransform(pgx, o); });
-                    var copied = await outDoc.copyPages(srcDoc, srcDoc.getPageIndices());
-                    copied.forEach(function (cp) { outDoc.addPage(cp); });
+                    var selIdx = parseConversionPageRange(o.pageRange, srcDoc.getPageCount()).map(function (n) { return n - 1; });
+                    if (o.splitPages) {
+                        for (var spi = 0; spi < selIdx.length; spi++) {
+                            var oneDoc = await PDFLib.PDFDocument.create();
+                            var oneCopied = await oneDoc.copyPages(srcDoc, [selIdx[spi]]);
+                            oneCopied.forEach(function (cp) { oneDoc.addPage(cp); });
+                            splitOuts.push({ blob: new Blob([await oneDoc.save()], { type: 'application/pdf' }), name: conversionStem(files[mi].name) + '_page' + ('0' + (selIdx[spi] + 1)).slice(-2) + '.pdf' });
+                        }
+                    } else {
+                        var copied = await outDoc.copyPages(srcDoc, selIdx);
+                        copied.forEach(function (cp) { outDoc.addPage(cp); });
+                    }
+                }
+                if (o.splitPages) {
+                    if (!splitOuts.length) throw new Error('No pages selected to split.');
+                    return { outputs: splitOuts, warnings: warnings, detail: 'Split into ' + splitOuts.length + ' PDF(s) — lossless, original quality kept', previewBlob: await previewOfPdfBytes(new Uint8Array(await splitOuts[0].blob.arrayBuffer())) };
                 }
                 var mergedBytes = await outDoc.save();
                 var how = files.length > 1 ? 'Merged ' + files.length + ' PDFs' : 'Converted';
                 return { outputs: [{ blob: new Blob([mergedBytes], { type: 'application/pdf' }), name: stemPdf + '_converted.pdf' }], warnings: warnings, detail: how + ' — lossless, original quality kept (no compression)', previewBlob: await previewOfPdfBytes(mergedBytes) };
             }
             warnings.push('Resizing/compressing a PDF rebuilds pages as images — text will no longer be selectable in the output. Pick "Same quality" to keep the original PDF untouched.');
+            if (o.splitPages) warnings.push('Split into separate PDFs applies to lossless (No compression / Same quality) mode — here the selected pages stay in one rebuilt PDF.');
             var pageCanvases = [], pagePts = [];
             for (var fi2 = 0; fi2 < fileBuffers.length; fi2++) {
                 var pdfN = await window.pdfjsLib.getDocument({ data: fileBuffers[fi2].slice(0) }).promise;
-                for (var pn = 1; pn <= pdfN.numPages; pn++) {
+                var selPages2 = parseConversionPageRange(o.pageRange, pdfN.numPages);
+                for (var pnI = 0; pnI < selPages2.length; pnI++) {
+                    throwIfCancelled(o);
+                    conversionProgress(o, 0.15 + 0.5 * (pnI / Math.max(1, selPages2.length)), 'Rendering PDF pages…');
+                    var pn = selPages2[pnI];
                     var pageN = await pdfN.getPage(pn);
                     var vpN = pageN.getViewport({ scale: 1 });
                     /* pdf.js viewport already includes the page's own rotation */
                     pagePts.push(resolveConversionPagePt(o, vpN.width, vpN.height));
-                    pageCanvases.push(rotateConversionCanvas(await renderPdfPageCanvas(pageN, 300), o.rotateDeg));
+                    pageCanvases.push(applyImageOpsCanvas(await renderPdfPageCanvas(pageN, 300), o));
                     pageN.cleanup();
                 }
                 await pdfN.destroy();
@@ -3355,7 +5050,11 @@
                 var edoc = await window.pdfjsLib.getDocument({ data: fileBuffers[ei].slice(0) }).promise;
                 var revOps = {};
                 Object.keys(window.pdfjsLib.OPS).forEach(function (k) { revOps[window.pdfjsLib.OPS[k]] = k; });
-                for (var ep = 1; ep <= edoc.numPages; ep++) {
+                var selEp = parseConversionPageRange(o.pageRange, edoc.numPages);
+                for (var epi = 0; epi < selEp.length; epi++) {
+                    throwIfCancelled(o);
+                    conversionProgress(o, 0.2 + 0.6 * (epi / Math.max(1, selEp.length)), 'Extracting images…');
+                    var ep = selEp[epi];
                     var epage = await edoc.getPage(ep);
                     var oplist = await epage.getOperatorList();
                     for (var oi4 = 0; oi4 < oplist.fnArray.length; oi4++) {
@@ -3378,14 +5077,14 @@
                             if (idata && idata.data) { try { exCanvas = canvasFromInline(idata); } catch (e5) { exCanvas = null; } }
                         }
                         if (!exCanvas) continue;
-                        if (o.rotateDeg) exCanvas = rotateConversionCanvas(exCanvas, o.rotateDeg);
+                        exCanvas = applyImageOpsCanvas(exCanvas, o);
                         var sig = signatureOfCanvas(exCanvas);
                         if (seenSig[sig]) continue;
                         seenSig[sig] = true;
                         var exOut = exCanvas, exFmt = 'png', exBlob = null, exDetail = 'PNG lossless at original resolution';
                         if (o.dimMode !== 'same') {
                             var esz = resolveConversionImagePx(o, exCanvas.width, exCanvas.height);
-                            exOut = fitConversionCanvas(exCanvas, esz[0], esz[1], o.fitMode);
+                            exOut = fitConversionCanvas(exCanvas, esz[0], esz[1], o.fitMode, o.keepAlpha);
                         }
                         if (o.compressMode === 'target' || o.compressMode === 'quality') {
                             var eenc = await encodeConvertedCanvas(exOut, 'jpg', o, targetBytes, null);
@@ -3403,34 +5102,90 @@
             return { outputs: extracted.map(function (x) { return { blob: x.blob, name: x.name }; }), warnings: warnings, detail: 'Extracted ' + extracted.length + ' embedded image(s) — ' + extracted[0].detail, previewBlob: extracted[0].blob && extracted[0].name.endsWith('.jpg') ? extracted[0].blob : null };
         }
 
-        if (o.target === 'jpg' || o.target === 'png' || o.target === 'webp') {
+        if (o.target === 'jpg' || o.target === 'png' || o.target === 'webp' || o.target === 'avif' || o.target === 'bmp' || o.target === 'ico' || o.target === 'gif') {
             var allOuts = [], imgDetail = '';
             for (var fi = 0; fi < fileBuffers.length; fi++) {
                 var pdoc = await window.pdfjsLib.getDocument({ data: fileBuffers[fi].slice(0) }).promise;
                 var streams = [];
-                for (var pp = 1; pp <= pdoc.numPages; pp++) {
+                var selPp = parseConversionPageRange(o.pageRange, pdoc.numPages);
+                for (var ppi = 0; ppi < selPp.length; ppi++) {
+                    throwIfCancelled(o);
+                    conversionProgress(o, 0.15 + 0.55 * (ppi / Math.max(1, selPp.length)), 'Rendering pages…');
+                    var pp = selPp[ppi];
                     var ppage = await pdoc.getPage(pp);
-                    streams.push(rotateConversionCanvas(await renderPdfPageCanvas(ppage, 300), o.rotateDeg));
+                    streams.push({ canvas: applyImageOpsCanvas(await renderPdfPageCanvas(ppage, 300), o), page: pp });
                     ppage.cleanup();
                 }
                 await pdoc.destroy();
                 for (var qi = 0; qi < streams.length; qi++) {
-                    var sz = resolveConversionImagePx(o, streams[qi].width, streams[qi].height);
-                    var fc = fitConversionCanvas(streams[qi], sz[0], sz[1], o.fitMode);
+                    throwIfCancelled(o);
+                    var sz = resolveConversionImagePx(o, streams[qi].canvas.width, streams[qi].canvas.height);
+                    var fc = fitConversionCanvas(streams[qi].canvas, sz[0], sz[1], o.fitMode, o.target === 'png' || o.target === 'webp' || o.target === 'avif' || o.target === 'bmp' ? o.keepAlpha : false);
                     var enc2 = await encodeConvertedCanvas(fc, o.target, o, targetBytes ? Math.floor(targetBytes / streams.length) : null, o.compressMode === 'same' ? 95 : null);
                     imgDetail = enc2.detail;
-                    var nm = conversionStem(files[fi].name) + '_page' + ('0' + (qi + 1)).slice(-2) + '.' + (enc2.format || o.target);
+                    var nm = conversionStem(files[fi].name) + '_page' + ('0' + streams[qi].page).slice(-2) + '.' + (enc2.format || o.target);
                     allOuts.push({ blob: enc2.blob, name: nm });
                 }
             }
             return { outputs: allOuts, warnings: warnings, detail: imgDetail, previewBlob: allOuts.length === 1 && allOuts[0].name.endsWith('.jpg') ? allOuts[0].blob : null };
         }
 
-        if (files.length > 1) throw new Error('Word, Excel, Text, CSV, Markdown and HTML conversion works on one PDF at a time.');
+        if (o.target === 'trace') {
+            var tracePdfOuts = [], tracePdfDetail = '';
+            for (var tfi = 0; tfi < fileBuffers.length; tfi++) {
+                var tdoc = await window.pdfjsLib.getDocument({ data: fileBuffers[tfi].slice(0) }).promise;
+                var selT = parseConversionPageRange(o.pageRange, tdoc.numPages);
+                for (var tsi = 0; tsi < selT.length; tsi++) {
+                    throwIfCancelled(o);
+                    conversionProgress(o, 0.2 + 0.65 * (tsi / Math.max(1, selT.length)), 'Tracing pages to SVG paths…');
+                    var tpage2 = await tdoc.getPage(selT[tsi]);
+                    var tcanv = applyImageOpsCanvas(await renderPdfPageCanvas(tpage2, 300), o);
+                    var tsz = resolveConversionImagePx(o, tcanv.width, tcanv.height);
+                    var tfit2 = fitConversionCanvas(tcanv, tsz[0], tsz[1], o.fitMode, o.keepAlpha);
+                    var tRed2 = false;
+                    if (tfit2.width > 640) { tfit2 = scaleConversionCanvas(tfit2, 640 / tfit2.width); tRed2 = true; }
+                    var tr3 = await traceSvgCanvas(tfit2);
+                    tracePdfOuts.push({ blob: tr3.blob, name: conversionStem(files[tfi].name) + '_page' + ('0' + selT[tsi]).slice(-2) + '.svg' });
+                    tracePdfDetail = tr3.detail + (tRed2 ? ' (traced at reduced size for speed)' : '');
+                    tpage2.cleanup();
+                }
+                await tdoc.destroy();
+            }
+            if (!tracePdfOuts.length) throw new Error('No pages selected for SVG tracing.');
+            return { outputs: tracePdfOuts, warnings: warnings, detail: tracePdfDetail, previewBlob: tracePdfOuts.length === 1 ? tracePdfOuts[0].blob : null };
+        }
+
+        if (o.target === 'svg') {
+            var svgPdfOuts = [];
+            for (var sfi = 0; sfi < fileBuffers.length; sfi++) {
+                var sdoc = await window.pdfjsLib.getDocument({ data: fileBuffers[sfi].slice(0) }).promise;
+                var selS = parseConversionPageRange(o.pageRange, sdoc.numPages);
+                for (var ssi = 0; ssi < selS.length; ssi++) {
+                    var spage = await sdoc.getPage(selS[ssi]);
+                    throwIfCancelled(o);
+                    var scanv = applyImageOpsCanvas(await renderPdfPageCanvas(spage, 300), o);
+                    var ssz = resolveConversionImagePx(o, scanv.width, scanv.height);
+                    var sfit2 = fitConversionCanvas(scanv, ssz[0], ssz[1], o.fitMode, o.keepAlpha);
+                    var sjb2 = await canvasToBlobPromise(sfit2, 'image/jpeg', 0.92);
+                    var sUri2 = await new Promise(function (res3) { var fr2 = new FileReader(); fr2.onload = function () { res3(String(fr2.result)); }; fr2.readAsDataURL(sjb2); });
+                    svgPdfOuts.push({ blob: new Blob([svgWrapperXml(sUri2, sfit2.width, sfit2.height)], { type: 'image/svg+xml;charset=utf-8' }), name: conversionStem(files[sfi].name) + '_page' + ('0' + selS[ssi]).slice(-2) + '.svg' });
+                    spage.cleanup();
+                }
+                await sdoc.destroy();
+            }
+            if (!svgPdfOuts.length) throw new Error('No pages selected for SVG conversion.');
+            return { outputs: svgPdfOuts, warnings: warnings, detail: 'SVG wrapper per page embedding the rendered page image (not vector-traced)', previewBlob: svgPdfOuts.length === 1 ? svgPdfOuts[0].blob : null };
+        }
+
+        if (files.length > 1) throw new Error('Word, Excel, Text, CSV, Markdown, HTML, PowerPoint, JSON, XML and EPUB conversion works on one PDF at a time.');
         var doc2 = await window.pdfjsLib.getDocument({ data: fileBuffers[0].slice(0) }).promise;
-        var pagesLines = [], ocrState2 = { worker: null }, ocrUsed = false;
+        var pagesLines = [], ocrState2 = { workers: {} }, ocrUsed = false;
         try {
-            for (var tp = 1; tp <= doc2.numPages; tp++) {
+            var selTp = parseConversionPageRange(o.pageRange, doc2.numPages);
+            for (var tpi = 0; tpi < selTp.length; tpi++) {
+                throwIfCancelled(o);
+                conversionProgress(o, 0.12 + 0.75 * (tpi / Math.max(1, selTp.length)), 'Reading PDF pages…');
+                var tp = selTp[tpi];
                 var tpage = await doc2.getPage(tp);
                 var tc = await tpage.getTextContent();
                 var items = (tc.items || []).map(function (it) {
@@ -3440,8 +5195,8 @@
                 var chars = plines.reduce(function (s, l) { return s + l.text.length; }, 0);
                 if (chars < 8) {
                     /* scanned/image-only page: OCR the rendered page on-device */
-                    var oc = await renderPdfPageCanvas(tpage, 300);
-                    var otext = await ocrCanvasText(oc, ocrState2);
+                    var oc = applyImageOpsCanvas(await renderPdfPageCanvas(tpage, 300), o);
+                    var otext = await ocrCanvasText(oc, ocrState2, o.ocrLang);
                     var olines = linesFromPlainText(otext);
                     if (olines.length) { plines = olines; ocrUsed = true; }
                 }
@@ -3495,6 +5250,18 @@
         var [targetUnit, setTargetUnit] = useState('KB');
         var [qualityLevel, setQualityLevel] = useState(5);
         var [rotateDeg, setRotateDeg] = useState(0);
+        var [flipH, setFlipH] = useState(false);
+        var [flipV, setFlipV] = useState(false);
+        var [cropL, setCropL] = useState('');
+        var [cropT, setCropT] = useState('');
+        var [cropR, setCropR] = useState('');
+        var [cropB, setCropB] = useState('');
+        var [keepAlpha, setKeepAlpha] = useState(true);
+        var [ocrLang, setOcrLang] = useState('eng');
+        var [dragOver, setDragOver] = useState(false);
+        var [busyPct, setBusyPct] = useState(0);
+        var [pageRange, setPageRange] = useState('');
+        var [splitPages, setSplitPages] = useState(false);
         var [busy, setBusy] = useState(false);
         var [busyText, setBusyText] = useState('');
         var [error, setError] = useState('');
@@ -3502,15 +5269,16 @@
         var fileInputRef = useRef(null);
         var photoInputRef = useRef(null);
         var previewUrlRef = useRef(null);
+        var cancelRef = useRef({ cancelled: false });
 
         var kinds = {};
         files.forEach(function (f) { kinds[conversionKindOf(f.name, f.type)] = true; });
         var kindKeys = Object.keys(kinds);
         var mixed = kindKeys.length > 1;
         var kind = kindKeys.length === 1 ? kindKeys[0] : null;
-        var allowed = kind ? conversionTargetsFor(kind) : CONVERSION_FORMATS.map(function (f) { return f.key; });
+        var allowed = kind ? conversionTargetsFor(kind) : (mixed ? kindKeys.reduce(function (acc, k) { conversionTargetsFor(k).forEach(function (t) { if (acc.indexOf(t) === -1) acc.push(t); }); return acc; }, []) : CONVERSION_FORMATS.map(function (f) { return f.key; }));
         var originalBytes = files.reduce(function (s, f) { return s + f.size; }, 0);
-        var textOnly = ['docx', 'xlsx', 'txt', 'csv', 'md', 'html'].indexOf(target) !== -1;
+        var textOnly = CONVERSION_TEXT_TARGETS.indexOf(target) !== -1 || kind === 'archive' || kind === 'data' || kind === 'other' || kind === 'audio' || kind === 'font' || kind === 'epub' || (kind === 'video' && ['mp4', 'webm', 'gif', 'mp3', 'wav'].indexOf(target) !== -1);
         var sectionOff = textOnly ? { opacity: 0.45, pointerEvents: 'none' } : null;
 
         useEffect(function () {
@@ -3573,10 +5341,17 @@
             return h('div', { style: { fontSize: 13, fontWeight: 700, color: 'var(--text)', marginBottom: 8 } }, text);
         }
 
+        function cancelConvert() {
+            cancelRef.current.cancelled = true;
+            setBusyText('Cancelling…');
+        }
         function doConvert() {
             setError('');
-            if (!files.length || mixed || busy) return;
-            if (dimMode === 'specific' && !specW && !specH) { setError('Specific size: enter a width, a height, or both.'); return; }
+            if (!files.length || busy) return;
+            if (!textOnly && dimMode === 'specific' && !specW && !specH) { setError('Specific size: enter a width, a height, or both.'); return; }
+            if (pageRange && pageRange.trim()) {
+                try { parseConversionPageRange(pageRange, 1000000); } catch (e2) { setError(String((e2 && e2.message) || e2)); return; }
+            }
             var targetKb = null;
             if (compressMode === 'target') {
                 var n = parseFloat(targetNum);
@@ -3586,13 +5361,43 @@
             clearPreview();
             setResult(null);
             setBusy(true);
+            setBusyPct(0);
+            cancelRef.current.cancelled = false;
             setBusyText('Converting on this device… large files can take a minute.');
-            runConversion(files, {
-                target: target, dimMode: dimMode, preset: preset,
-                w: specW === '' ? null : Number(specW), h: specH === '' ? null : Number(specH),
-                unit: specUnit, lockRatio: lockRatio, fitMode: fitMode,
-                compressMode: compressMode, targetKb: targetKb, qualityLevel: Number(qualityLevel), rotateDeg: Number(rotateDeg)
-            }).then(function (res) {
+            function makeOpts(groupKind, groupTarget) {
+                return {
+                    target: groupTarget, dimMode: dimMode, preset: preset,
+                    w: specW === '' ? null : Number(specW), h: specH === '' ? null : Number(specH),
+                    unit: specUnit, lockRatio: lockRatio, fitMode: fitMode,
+                    compressMode: compressMode, targetKb: targetKb, qualityLevel: Number(qualityLevel), rotateDeg: Number(rotateDeg),
+                    flipH: flipH, flipV: flipV, cropLeft: Number(cropL) || 0, cropTop: Number(cropT) || 0, cropRight: Number(cropR) || 0, cropBottom: Number(cropB) || 0,
+                    keepAlpha: keepAlpha, ocrLang: ocrLang,
+                    pageRange: groupKind === 'pdf' ? pageRange.trim() : '', splitPages: groupKind === 'pdf' && groupTarget === 'pdf' ? splitPages : false,
+                    cancelRef: cancelRef.current,
+                    onProgress: function (frac, label) { setBusyPct(Math.round(frac * 100)); setBusyText((label || 'Converting…') + ' ' + Math.round(frac * 100) + '%'); }
+                };
+            }
+            var runPromise;
+            if (!mixed) {
+                runPromise = runConversion(files, makeOpts(kind, target));
+            } else {
+                var groups = groupConversionFiles(files), groupKeys = Object.keys(groups);
+                runPromise = groupKeys.reduce(function (chain, gk) {
+                    return chain.then(function (acc) {
+                        var gTargets = conversionTargetsFor(gk);
+                        var gTarget = gTargets.indexOf(target) !== -1 ? target : gTargets[0];
+                        return runConversion(groups[gk], makeOpts(gk, gTarget)).then(function (res) {
+                            acc.outputs = acc.outputs.concat(res.outputs || []);
+                            acc.warnings = acc.warnings.concat(res.warnings || []);
+                            acc.detailParts.push((gTarget !== target ? conversionStem(groups[gk][0].name) + ' → .' + gTarget + ': ' : '') + (res.detail || ''));
+                            return acc;
+                        });
+                    });
+                }, Promise.resolve({ outputs: [], warnings: [], detailParts: [] })).then(function (acc) {
+                    return { outputs: acc.outputs, warnings: acc.warnings, detail: acc.detailParts.join(' · ') };
+                });
+            }
+            runPromise.then(function (res) {
                 var outputs = res.outputs;
                 var deliver = null;
                 if (outputs.length === 1) {
@@ -3609,8 +5414,9 @@
                 }
                 finish(deliver, res, outputs[0]);
             }).catch(function (e) {
-                setError(String((e && e.message) || e || 'Conversion failed.'));
-            }).then(function () { setBusy(false); setBusyText(''); });
+                var msg = String((e && e.message) || e || 'Conversion failed.');
+                setError(msg === 'Conversion cancelled.' ? 'Conversion cancelled — no file was downloaded.' : msg);
+            }).then(function () { setBusy(false); setBusyText(''); setBusyPct(0); cancelRef.current.cancelled = false; });
         }
         function finish(deliver, res, firstOut) {
             var previewUrl = null;
@@ -3623,20 +5429,32 @@
 
         var savedTxt = result ? (result.saved > 0 ? ' (−' + result.saved + '% smaller)' : result.saved < 0 ? ' (+' + Math.abs(result.saved) + '% larger)' : '') : '';
 
-        var body = h('div', { className: 'conversion-body', style: { padding: isMobile ? '10px 10px 20px' : '12px 14px', overflowY: 'auto', overflowX: 'hidden', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 760, width: '100%', margin: '0 auto', boxSizing: 'border-box' } },
+        var body = h('div', {
+            className: 'conversion-body',
+            onDragOver: function (e) { e.preventDefault(); setDragOver(true); },
+            onDragLeave: function () { setDragOver(false); },
+            onDrop: function (e) { e.preventDefault(); setDragOver(false); if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) addFiles(e.dataTransfer.files); },
+            style: { padding: isMobile ? '10px 10px 20px' : '12px 14px', overflowY: 'auto', overflowX: 'hidden', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 760, width: '100%', margin: '0 auto', boxSizing: 'border-box' }
+        },
+            dragOver ? h('div', { style: { border: '2px dashed var(--blue)', background: 'var(--blue-dim)', color: 'var(--text)', borderRadius: 12, padding: '14px 12px', textAlign: 'center', fontWeight: 700, fontSize: 13 } }, 'Drop files here to add them') : null,
             /* intro */
             h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
                 h('span', { style: { fontSize: 12.5, color: 'var(--text3)', flex: '1 1 240px', lineHeight: 1.55 } },
-                    'Convert a PDF, image or Office file, set the output size, optionally shrink it to a target KB and rotate it — all in one step. Pick Same quality to keep the original quality untouched. Everything runs free in your browser (pdf.js · pdf-lib · Tesseract OCR); files never leave this device.'),
+                    'Convert PDF, images, Word, Excel, PowerPoint, EPUB, fonts, audio, video, ZIP and data files. Drop a file, pick a format, convert. Free and private — files stay on your device.'),
                 h('label', { className: 'btn primary', style: Object.assign({}, BTN_SM, { cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5, background: 'var(--blue)', border: 'none', color: '#fff', fontWeight: 700, justifyContent: isMobile ? 'center' : undefined, flex: isMobile ? '1 1 100%' : undefined, minHeight: isMobile ? 42 : undefined }) },
                     h(Icon, { name: 'Upload', size: 13 }), ' Add files',
-                    h('input', { ref: fileInputRef, type: 'file', multiple: true, accept: '.pdf,.jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff,.gif,.docx,.xlsx,.pptx,.odt,.ods,.odp,.txt,.md,.html,.htm,.csv,.doc,.xls,.ppt', 'aria-label': 'Choose PDF, image or Office files', style: { display: 'none' }, onChange: function (e) { addFiles(e.target.files); e.target.value = ''; } })),
+                    h('input', { ref: fileInputRef, type: 'file', multiple: true, accept: '.pdf,.jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff,.gif,.svg,.avif,.heic,.heif,.docx,.xlsx,.pptx,.odt,.ods,.odp,.txt,.md,.html,.htm,.csv,.doc,.xls,.ppt,.zip,.json,.yaml,.yml,.xml,.toml,.epub,.ttf,.otf,.woff,.woff2,.mp3,.wav,.ogg,.oga,.opus,.flac,.m4a,.aac,.mp4,.webm,.mov,.mkv,.avi,.m4v,.3gp', 'aria-label': 'Choose PDF, image, Office, audio, video, ebook, font, ZIP or data files', style: { display: 'none' }, onChange: function (e) { addFiles(e.target.files); e.target.value = ''; } })),
                 h('label', { className: 'btn', style: Object.assign({}, BTN_SM, { cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5, justifyContent: isMobile ? 'center' : undefined, flex: isMobile ? '1 1 100%' : undefined, minHeight: isMobile ? 42 : undefined }) },
                     h(Icon, { name: 'Image', size: 13 }), ' Take photo',
                     h('input', { ref: photoInputRef, type: 'file', accept: 'image/*', capture: 'environment', 'aria-label': 'Take a photo', style: { display: 'none' }, onChange: function (e) { addFiles(e.target.files); e.target.value = ''; } }))),
-            mixed ? h('div', { style: { fontSize: 12.5, color: 'var(--amber)', lineHeight: 1.55 } }, 'Mixed file types selected — please use all PDFs, or all images (they convert separately).') : null,
-            kind === 'other' ? h('div', { style: { fontSize: 12.5, color: 'var(--amber)', lineHeight: 1.55 } }, 'This file type is not supported here. Use a PDF, an image (JPG/PNG/WebP…), or an Office file (.docx/.xlsx/.pptx/.odt/.ods/.odp).') : null,
-            kind === 'office' ? h('div', { style: HINT }, 'Office files convert to a simple text-layout PDF on this device (formatting/pictures simplified). For a faithful copy, use LibreOffice in the standalone converter.') : null,
+            mixed ? h('div', { style: HINT }, 'Mixed file types: each group converts with the format you picked when supported, otherwise its best available format (noted in the result) — all outputs bundle into one ZIP.') : null,
+            kind === 'other' ? h('div', { style: HINT }, 'This file type has no dedicated converter yet — you can package it unchanged into a ZIP below.') : null,
+            kind === 'office' ? h('div', { style: HINT }, 'Office files convert on this device with a simple text layout (formatting/pictures simplified). For a faithful PDF copy, use LibreOffice in the standalone converter.') : null,
+            kind === 'data' ? h('div', { style: HINT }, 'Data files use a simple subset (maps, lists, scalars, arrays, tables) — deeply nested or exotic YAML/TOML may simplify.') : null,
+            kind === 'audio' ? h('div', { style: HINT }, 'Audio: WAV/MP3 decode on this device; OGG/M4A are recorded in real time (a 3-minute song takes ~3 minutes).') : null,
+            kind === 'video' ? h('div', { style: HINT }, 'Video: MP4 uses FFmpeg.wasm (first run downloads ~31 MB, then cached); WebM/GIF/frames/audio run natively. Long videos can take a while — Cancel stops them.') : null,
+            kind === 'font' ? h('div', { style: HINT }, 'Fonts: TTF/OTF ↔ WOFF is supported here. WOFF2 cannot be decoded in this panel (needs a brotli transform).') : null,
+            kind === 'epub' ? h('div', { style: HINT }, 'EPUB chapters are read as text — images and styling are simplified.') : null,
             files.length ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
                 files.map(function (f, i) {
                     var fk = conversionKindOf(f.name, f.type);
@@ -3644,7 +5462,7 @@
                         h(IconTile, { Icon: Icon, icon: fk === 'image' ? 'Image' : 'FileText', tone: fk === 'pdf' ? 'var(--red)' : 'var(--blue)', size: 36 }),
                         h('div', { style: { flex: 1, minWidth: 0 } },
                             h('div', { style: { fontSize: 13, fontWeight: 600, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, f.name),
-                            h('div', { style: { fontSize: 11, color: 'var(--text3)' } }, formatConversionBytes(f.size) + (fk === 'pdf' ? ' · PDF' : fk === 'image' ? ' · Image' : fk === 'office' ? ' · Office' : ''))),
+                            h('div', { style: { fontSize: 11, color: 'var(--text3)' } }, formatConversionBytes(f.size) + (fk === 'pdf' ? ' · PDF' : fk === 'image' ? ' · Image' : fk === 'office' ? ' · Office' : fk === 'archive' ? ' · ZIP' : fk === 'data' ? ' · Data' : fk === 'audio' ? ' · Audio' : fk === 'video' ? ' · Video' : fk === 'epub' ? ' · EPUB' : fk === 'font' ? ' · Font' : ''))),
                         h('button', { type: 'button', className: 'btn', 'aria-label': 'Remove ' + f.name, style: Object.assign({}, BTN_SM, { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 36, minHeight: 36, padding: 0 }), onClick: function () { removeFile(i); } },
                             h(Icon, { name: 'X', size: 13 })));
                 })) : null,
@@ -3653,17 +5471,39 @@
                 sectionTitle('Convert to'),
                 h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' }, role: 'group', 'aria-label': 'Output format' },
                     CONVERSION_FORMATS.map(formatChip),
-                    kind === 'pdf' ? h('button', {
+                    (kind === 'pdf' || kind === 'archive' || mixed) ? h('button', {
                         type: 'button', className: 'btn', 'aria-pressed': target === 'extract',
                         style: Object.assign({}, BTN_SM, { flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 5, minHeight: isMobile ? 40 : undefined }, target === 'extract' ? { background: 'var(--blue)', borderColor: 'var(--blue)', color: '#fff', fontWeight: 600 } : null),
                         onClick: function () { setTarget('extract'); }
-                    }, 'Extract images') : null),
+                    }, kind === 'archive' ? 'Extract files' : mixed ? 'Extract' : 'Extract images') : null),
                 h('div', { style: Object.assign({}, HINT, { marginTop: 8 }) },
-                    kind === 'office' ? 'Office files convert to PDF with a simple text layout (see note above).'
-                    : kind === 'image' ? 'Images convert to PDF, JPG, PNG or WebP — or OCR them on this device to Text, Word, Excel, CSV, Markdown or HTML.'
-                    : kind === 'pdf' && files.length > 1 && target === 'pdf' ? 'Multiple PDFs will be merged into one PDF.'
-                    : kind === 'pdf' ? 'PDFs can convert to every format above, or Extract their embedded images at original resolution. Scanned pages are OCRed automatically for text outputs.'
-                    : 'Add a PDF, image or Office file to see its conversions.')),
+                    mixed ? 'Mixed batch: pick a format any group supports (e.g. PDF or ZIP); other groups use their best format. Results bundle into one ZIP.'
+                    : kind === 'audio' ? 'Convert audio to WAV, MP3 (128 kbps), OGG or M4A — decoded and encoded on this device.'
+                    : kind === 'video' ? 'Convert video to MP4, WebM, GIF, MP3/WAV audio, or a JPG/PNG frame.'
+                    : kind === 'epub' ? 'Convert EPUB chapters to PDF or document/text formats (text only).'
+                    : kind === 'font' ? 'Convert between TTF/OTF and WOFF (WOFF2 is not decoded here).'
+                    : kind === 'office' ? 'Office files convert to PDF (simple text layout) or to Word, Excel, Text, CSV, Markdown, HTML, PowerPoint, JSON, XML or EPUB — text only, layout simplified.'
+                    : kind === 'archive' ? 'Tap Extract files to unpack the ZIP on this device (folder paths are flattened).'
+                    : kind === 'data' ? 'Convert this data file to JSON, YAML, TOML, XML, CSV, Excel or Text — simple subset, on this device.'
+                    : kind === 'other' ? 'Only ZIP is available for this file type — the original is packaged unchanged.'
+                    : kind === 'image' ? 'Images convert to PDF, JPG, PNG, WebP, AVIF, BMP, ICO, GIF or SVG (wrapper/traced) — or OCR them on this device to Text, Word, Excel, CSV, Markdown, HTML, PowerPoint, JSON, XML or EPUB. HEIC and TIFF decode on this device too.'
+                    : kind === 'pdf' && files.length > 1 && target === 'pdf' && !splitPages ? 'Multiple PDFs will be merged into one PDF.'
+                    : kind === 'pdf' ? 'PDFs can convert to every format above, or Extract their embedded images at original resolution. Use Pages below to convert only some pages, or split PDF output page-by-page. Scanned pages are OCRed automatically for text outputs.'
+                    : 'Add a PDF, image, Office, audio, video, ZIP or data file to see its conversions.'),
+                (CONVERSION_TEXT_TARGETS.indexOf(target) !== -1 && (kind === 'image' || kind === 'pdf' || mixed)) ? h('div', { style: { marginTop: 10 } },
+                    h('label', { style: LABEL }, 'OCR language (for scanned images/pages)'),
+                    h('select', { className: 'fselect', value: ocrLang, 'aria-label': 'OCR language', style: INPUT, onChange: function (e) { setOcrLang(e.target.value); } },
+                        CONVERSION_OCR_LANGS.map(function (l) { return h('option', { key: l.code, value: l.code }, l.label); })),
+                    h('div', { style: Object.assign({}, HINT, { marginTop: 6 }) }, 'First OCR in a language downloads its language data once (free, on this device).')) : null),
+            /* pages (PDF only) */
+            kind === 'pdf' ? h('div', { style: CARD },
+                sectionTitle('Pages'),
+                h('label', { style: LABEL }, 'Convert only these pages (blank = all)'),
+                h('input', { className: 'finput', type: 'text', inputMode: 'text', value: pageRange, placeholder: 'e.g. 1-3,5', 'aria-label': 'Page range, for example 1-3,5', style: INPUT, onChange: function (e) { setPageRange(e.target.value); } }),
+                h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, color: 'var(--text2)', cursor: 'pointer', minHeight: 36, marginTop: 8 } },
+                    h('input', { type: 'checkbox', checked: splitPages, disabled: target !== 'pdf', onChange: function (e) { setSplitPages(e.target.checked); }, style: { accentColor: 'var(--blue)' } }),
+                    'Split PDF output — one PDF per selected page'),
+                h('div', { style: Object.assign({}, HINT, { marginTop: 4 }) }, splitPages && target === 'pdf' ? 'Split works lossless with No compression / Same quality; with Target size or Quality, pages stay in one rebuilt PDF.' : 'Page range applies to PDF, image, SVG, extract and text/document outputs.')) : null,
             /* dimension */
             h('div', { style: Object.assign({}, CARD, sectionOff || {}) },
                 sectionTitle('Output dimension'),
@@ -3702,7 +5542,10 @@
                     h('select', { className: 'fselect', value: fitMode, 'aria-label': 'Fit mode', style: INPUT, onChange: function (e) { setFitMode(e.target.value); } },
                         h('option', { value: 'fit' }, 'Fit — whole page/image, white space if needed (recommended)'),
                         h('option', { value: 'fill' }, 'Fill — cover the whole size, crop edges'),
-                        h('option', { value: 'stretch' }, 'Stretch — may distort'))) : null),
+                        h('option', { value: 'stretch' }, 'Stretch — may distort'))) : null,
+                (target === 'png' || target === 'webp' || target === 'avif' || target === 'bmp' || target === 'svg' || target === 'trace') ? h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, color: 'var(--text2)', cursor: 'pointer', minHeight: 36, marginTop: 10 } },
+                    h('input', { type: 'checkbox', checked: keepAlpha, onChange: function (e) { setKeepAlpha(e.target.checked); }, style: { accentColor: 'var(--blue)' } }),
+                    'Keep transparency (letterbox corners stay transparent instead of white)') : null),
             /* size */
             h('div', { style: Object.assign({}, CARD, sectionOff || {}) },
                 sectionTitle('Reduce file size'),
@@ -3730,18 +5573,35 @@
                     h('input', { type: 'range', min: '1', max: '9', step: '1', value: qualityLevel, 'aria-label': 'Quality level 1 to 9', style: { width: '100%', accentColor: 'var(--blue)', minHeight: 40 }, onChange: function (e) { setQualityLevel(Number(e.target.value)); } }),
                     h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text3)' } },
                         h('span', null, '1 · Best quality'), h('span', null, '9 · Smallest file'))) : null),
-            /* rotate */
+            /* rotate / flip / crop */
             h('div', { style: Object.assign({}, CARD, sectionOff || {}) },
-                sectionTitle('Rotate'),
-                h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' }, role: 'group', 'aria-label': 'Rotation degrees clockwise' },
+                sectionTitle('Rotate, flip & crop'),
+                h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }, role: 'group', 'aria-label': 'Rotation degrees clockwise' },
                     [0, 90, 180, 270].map(function (d) {
                         return h(Chip, { key: d, on: rotateDeg === d, onClick: function () { setRotateDeg(d); } }, d === 0 ? '0°' : d + '°');
-                    })),
-                h('div', { style: Object.assign({}, HINT, { marginTop: 8 }) }, 'Rotation is applied first, then size — 90°/270° swaps width and height.')),
-            textOnly ? h('div', { style: HINT }, 'Dimension, size and rotation apply to PDF/JPG/PNG/WebP output — Word, Excel, Text, CSV, Markdown and HTML keep the document content. Scanned pages are OCRed automatically (free, on this device).') : null,
+                    }),
+                    h('div', { style: { flex: '1 1 110px', minWidth: 100 } },
+                        h('input', { className: 'finput', type: 'number', inputMode: 'decimal', min: '0', max: '359', step: 'any', value: rotateDeg === 0 ? '' : rotateDeg, placeholder: 'Custom °', 'aria-label': 'Custom rotation angle in degrees', style: INPUT, onChange: function (e) { setRotateDeg(e.target.value === '' ? 0 : Number(e.target.value)); } }))),
+                h('div', { style: { display: 'flex', gap: 14, flexWrap: 'wrap', marginTop: 8 } },
+                    h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, color: 'var(--text2)', cursor: 'pointer', minHeight: 36 } },
+                        h('input', { type: 'checkbox', checked: flipH, onChange: function (e) { setFlipH(e.target.checked); }, style: { accentColor: 'var(--blue)' } }), 'Flip horizontal'),
+                    h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, color: 'var(--text2)', cursor: 'pointer', minHeight: 36 } },
+                        h('input', { type: 'checkbox', checked: flipV, onChange: function (e) { setFlipV(e.target.checked); }, style: { accentColor: 'var(--blue)' } }), 'Flip vertical')),
+                h('label', { style: LABEL }, 'Crop — percent trimmed from each edge (after flip/rotate)'),
+                h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+                    h('div', { style: { flex: '1 1 70px' } }, h('label', { style: LABEL }, 'Left %'), h('input', { className: 'finput', type: 'number', inputMode: 'decimal', min: '0', max: '90', step: 'any', value: cropL, placeholder: '0', 'aria-label': 'Crop left percent', style: INPUT, onChange: function (e) { setCropL(e.target.value); } })),
+                    h('div', { style: { flex: '1 1 70px' } }, h('label', { style: LABEL }, 'Top %'), h('input', { className: 'finput', type: 'number', inputMode: 'decimal', min: '0', max: '90', step: 'any', value: cropT, placeholder: '0', 'aria-label': 'Crop top percent', style: INPUT, onChange: function (e) { setCropT(e.target.value); } })),
+                    h('div', { style: { flex: '1 1 70px' } }, h('label', { style: LABEL }, 'Right %'), h('input', { className: 'finput', type: 'number', inputMode: 'decimal', min: '0', max: '90', step: 'any', value: cropR, placeholder: '0', 'aria-label': 'Crop right percent', style: INPUT, onChange: function (e) { setCropR(e.target.value); } })),
+                    h('div', { style: { flex: '1 1 70px' } }, h('label', { style: LABEL }, 'Bottom %'), h('input', { className: 'finput', type: 'number', inputMode: 'decimal', min: '0', max: '90', step: 'any', value: cropB, placeholder: '0', 'aria-label': 'Crop bottom percent', style: INPUT, onChange: function (e) { setCropB(e.target.value); } }))),
+                h('div', { style: Object.assign({}, HINT, { marginTop: 8 }) }, 'Order: flip → rotate (any angle) → crop → resize. Lossless PDF rotation stays in 90° steps.')),
+            textOnly ? h('div', { style: HINT }, 'Dimension, size, rotation and crop apply to PDF/JPG/PNG/WebP/AVIF/BMP/ICO/GIF/SVG output (and video frames) — Word, Excel, Text, CSV, Markdown, HTML, PowerPoint, JSON, XML, EPUB, ZIP, data, audio and font outputs keep the content as-is. Scanned pages are OCRed automatically (free, on this device).') : null,
             error ? h('div', { role: 'alert', style: { fontSize: 12.5, color: 'var(--red)', lineHeight: 1.55, border: '1px solid var(--red-dim)', background: 'var(--bg3)', borderRadius: 10, padding: '10px 12px' } }, error) : null,
-            busy ? h('div', { style: Object.assign({}, HINT, { display: 'inline-flex', alignItems: 'center', gap: 6 }) },
-                h(Icon, { name: 'RefreshCw', size: 13 }), busyText || 'Converting…') : null,
+            busy ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+                h('div', { style: Object.assign({}, HINT, { display: 'inline-flex', alignItems: 'center', gap: 6 }) },
+                    h(Icon, { name: 'RefreshCw', size: 13 }), busyText || 'Converting…'),
+                h('div', { style: { height: 6, borderRadius: 3, background: 'var(--border)', overflow: 'hidden' }, role: 'progressbar', 'aria-valuenow': busyPct, 'aria-valuemin': 0, 'aria-valuemax': 100 },
+                    h('div', { style: { height: '100%', width: busyPct + '%', background: 'var(--blue)', transition: 'width 0.2s ease' } })),
+                h('button', { type: 'button', className: 'btn', style: Object.assign({}, BTN_SM, { alignSelf: 'flex-start' }), onClick: cancelConvert }, 'Cancel conversion')) : null,
             result ? h('div', { style: Object.assign({}, CARD, { display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'stretch' }) },
                 h('div', { style: { display: 'flex', gap: 10, alignItems: 'center' } },
                     h(IconTile, { Icon: Icon, icon: 'Download', tone: 'var(--green)', size: 40 }),
@@ -3759,7 +5619,7 @@
                 h('button', { type: 'button', className: 'btn', style: Object.assign({}, BTN_SM, { alignSelf: 'flex-start' }), onClick: function () { clearPreview(); setResult(null); setFiles([]); } }, 'Convert another file')) : null,
             /* convert action */
             h('button', {
-                type: 'button', className: 'btn primary', disabled: busy || !files.length || mixed || kind === 'other',
+                type: 'button', className: 'btn primary', disabled: busy || !files.length,
                 'aria-label': 'Convert and download',
                 style: { background: 'var(--blue)', border: 'none', color: '#fff', fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '11px 16px', fontSize: 14, minHeight: isMobile ? 48 : 40, width: '100%' },
                 onClick: doConvert
@@ -3767,10 +5627,113 @@
         return h(Panel, { title: 'Conversion', icon: 'Repeat', onClose: onClose, initW: 980, initH: 720, storageKey: 'personalconversion' }, body);
     }
 
+    /* ══════════════════════════════════════════════════════════
+       UNITS — unit, currency and time-zone converter (Personal).
+       Pure client-side math; currency refreshes live rates when
+       online and falls back to bundled approximate rates offline.
+       ══════════════════════════════════════════════════════════ */
+    function Units(props) {
+        var Panel = props.Panel, Icon = props.Icon, onClose = props.onClose;
+        var React = window.React;
+        var useState = React.useState, useEffect = React.useEffect;
+
+        var [isMobile, setIsMobile] = useState(function () {
+            return typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
+        });
+        useEffect(function () {
+            if (typeof window === 'undefined' || !window.matchMedia) return;
+            var mq = window.matchMedia('(max-width: 640px)');
+            var onChange = function () { setIsMobile(mq.matches); };
+            onChange();
+            if (mq.addEventListener) mq.addEventListener('change', onChange); else if (mq.addListener) mq.addListener(onChange);
+            return function () {
+                if (mq.removeEventListener) mq.removeEventListener('change', onChange); else if (mq.removeListener) mq.removeListener(onChange);
+            };
+        }, []);
+
+        var [unitCat, setUnitCat] = useState('Length');
+        var [unitFrom, setUnitFrom] = useState('km');
+        var [unitTo, setUnitTo] = useState('mi');
+        var [unitVal, setUnitVal] = useState('1');
+        var [fxRates, setFxRates] = useState(null);
+        var [fxStatus, setFxStatus] = useState('');
+        var [tzFrom, setTzFrom] = useState('UTC');
+        var [tzTo, setTzTo] = useState('Asia/Kolkata');
+        var [tzWhen, setTzWhen] = useState('');
+        useEffect(function () {
+            try {
+                var rawFx = localStorage.getItem('personal-conversion-fx');
+                if (rawFx) { var savedFx = JSON.parse(rawFx); if (savedFx && savedFx.rates) { setFxRates(savedFx.rates); setFxStatus('Cached exchange rates loaded — tap Refresh for live rates.'); } }
+            } catch (e) { }
+        }, []);
+
+        function refreshFxRates() {
+            setFxStatus('Loading live exchange rates…');
+            fetch('https://open.er-api.com/v6/latest/USD').then(function (r) {
+                if (!r.ok) throw new Error('rates ' + r.status);
+                return r.json();
+            }).then(function (j) {
+                if (!j || !j.rates) throw new Error('bad rates');
+                setFxRates(j.rates);
+                setFxStatus('Live rates loaded' + (j.time_last_update_utc ? ' · updated ' + j.time_last_update_utc : '') + '.');
+                try { localStorage.setItem('personal-conversion-fx', JSON.stringify({ rates: j.rates, at: Date.now() })); } catch (e) { }
+            }).catch(function () {
+                setFxRates(CONVERSION_FALLBACK_RATES);
+                setFxStatus('Live rates unavailable — using bundled approximate rates.');
+            });
+        }
+
+        function sectionTitle(text) {
+            return h('div', { style: { fontSize: 13, fontWeight: 700, color: 'var(--text)', marginBottom: 8 } }, text);
+        }
+        var unitCodes = unitCat === 'Currency' ? CONVERSION_CURRENCY_CODES : unitCat === 'Time zone' ? [] : Object.keys(CONVERSION_UNIT_CATEGORIES[unitCat] || {});
+        var unitResultVal = unitCat !== 'Time zone' ? convertUnitValue(unitCat, unitFrom, unitTo, unitVal, fxRates) : NaN;
+        var tzMs = tzWhen ? new Date(tzWhen).getTime() : NaN;
+        var tzOptions = conversionTimezones();
+
+        var body = h('div', { className: 'conversion-body', style: { padding: isMobile ? '10px 10px 20px' : '12px 14px', overflowY: 'auto', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 560, width: '100%', margin: '0 auto', boxSizing: 'border-box' } },
+            h('div', { style: { fontSize: 12.5, color: 'var(--text3)', lineHeight: 1.55 } },
+                'Convert units, currencies and time zones. Runs free on this device.'),
+            h('div', { style: CARD },
+                sectionTitle('Units, currency & time zones'),
+                h('label', { style: LABEL }, 'Category'),
+                h('select', {
+                    className: 'fselect', value: unitCat, 'aria-label': 'Conversion category', style: INPUT,
+                    onChange: function (e) {
+                        var v = e.target.value; setUnitCat(v);
+                        if (v === 'Currency') { setUnitFrom('USD'); setUnitTo('INR'); if (!fxRates) refreshFxRates(); }
+                        else if (v !== 'Time zone') { var ks = Object.keys(CONVERSION_UNIT_CATEGORIES[v] || {}); if (ks.length > 1) { setUnitFrom(ks[0]); setUnitTo(ks[1]); } }
+                    }
+                },
+                    Object.keys(CONVERSION_UNIT_CATEGORIES).map(function (k) { return h('option', { key: k, value: k }, k); }),
+                    h('option', { value: 'Currency' }, 'Currency'),
+                    h('option', { value: 'Time zone' }, 'Time zone')),
+                unitCat === 'Time zone' ? h('div', { style: { marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 } },
+                    h('label', { style: LABEL }, 'Date & time (read from your browser clock)'),
+                    h('input', { className: 'finput', type: 'datetime-local', value: tzWhen, 'aria-label': 'Date and time', style: INPUT, onChange: function (e) { setTzWhen(e.target.value); } }),
+                    h('div', { style: { display: 'flex', gap: 8 } },
+                        h('div', { style: { flex: 1 } }, h('label', { style: LABEL }, 'From zone'), h('select', { className: 'fselect', value: tzFrom, 'aria-label': 'From time zone', style: INPUT, onChange: function (e) { setTzFrom(e.target.value); } }, tzOptions.map(function (z) { return h('option', { key: z, value: z }, z.replace(/_/g, ' ')); }))),
+                        h('button', { type: 'button', className: 'btn', 'aria-label': 'Swap time zones', style: Object.assign({}, BTN_SM, { alignSelf: 'flex-end', flexShrink: 0 }), onClick: function () { var f2 = tzFrom; setTzFrom(tzTo); setTzTo(f2); } }, 'Swap'),
+                        h('div', { style: { flex: 1 } }, h('label', { style: LABEL }, 'To zone'), h('select', { className: 'fselect', value: tzTo, 'aria-label': 'To time zone', style: INPUT, onChange: function (e) { setTzTo(e.target.value); } }, tzOptions.map(function (z) { return h('option', { key: z, value: z }, z.replace(/_/g, ' ')); })))),
+                    h('div', { style: { fontSize: 15, fontWeight: 700, color: 'var(--text)', lineHeight: 1.5 } }, isFinite(tzMs) ? formatZonedTime(tzMs, tzFrom) + '  →  ' + formatZonedTime(tzMs, tzTo) : 'Pick a date & time above')) : h('div', { style: { marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 } },
+                    h('label', { style: LABEL }, unitCat === 'Currency' ? 'Amount' : 'Value'),
+                    h('input', { className: 'finput', type: 'number', inputMode: 'decimal', step: 'any', value: unitVal, 'aria-label': 'Amount to convert', style: INPUT, onChange: function (e) { setUnitVal(e.target.value); } }),
+                    h('div', { style: { display: 'flex', gap: 8 } },
+                        h('div', { style: { flex: 1 } }, h('label', { style: LABEL }, 'From'), h('select', { className: 'fselect', value: unitFrom, 'aria-label': 'From unit', style: INPUT, onChange: function (e) { setUnitFrom(e.target.value); } }, unitCodes.map(function (code) { var udef = (CONVERSION_UNIT_CATEGORIES[unitCat] || {})[code]; return h('option', { key: code, value: code }, udef ? udef.name + ' (' + code + ')' : code); }))),
+                        h('button', { type: 'button', className: 'btn', 'aria-label': 'Swap units', style: Object.assign({}, BTN_SM, { alignSelf: 'flex-end', flexShrink: 0 }), onClick: function () { var f3 = unitFrom; setUnitFrom(unitTo); setUnitTo(f3); } }, 'Swap'),
+                        h('div', { style: { flex: 1 } }, h('label', { style: LABEL }, 'To'), h('select', { className: 'fselect', value: unitTo, 'aria-label': 'To unit', style: INPUT, onChange: function (e) { setUnitTo(e.target.value); } }, unitCodes.map(function (code) { var udef = (CONVERSION_UNIT_CATEGORIES[unitCat] || {})[code]; return h('option', { key: code, value: code }, udef ? udef.name + ' (' + code + ')' : code); })))),
+                    h('div', { style: { fontSize: 16, fontWeight: 700, color: 'var(--text)', lineHeight: 1.5 } }, (unitVal === '' ? '—' : unitVal + ' ' + unitFrom + ' = ' + formatConvertedValue(unitResultVal) + ' ' + unitTo)),
+                    unitCat === 'Currency' ? h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+                        h('button', { type: 'button', className: 'btn', style: BTN_SM, onClick: refreshFxRates }, 'Refresh live rates'),
+                        h('span', { style: HINT }, fxStatus || 'Bundled approximate rates — refresh for live rates.')) : null)));
+        return h(Panel, { title: 'Units', icon: 'Ruler', onClose: onClose, initW: 560, initH: 560, storageKey: 'personalunits' }, body);
+    }
+
     window.DailyPersonalTools = {
         Vault: Vault,
         Splitwise: Splitwise,
         Conversion: Conversion,
+        Units: Units,
         helpers: {
             VAULT_CATEGORIES: VAULT_CATEGORIES,
             normalizeVaultEntry: normalizeVaultEntry,
@@ -3838,7 +5801,53 @@
             officePptxLines: officePptxLines,
             officeOdtLines: officeOdtLines,
             officeOdsRows: officeOdsRows,
-            CONVERSION_DOCX_PACKAGE: CONVERSION_DOCX_PACKAGE
+            CONVERSION_DOCX_PACKAGE: CONVERSION_DOCX_PACKAGE,
+            CONVERSION_TEXT_TARGETS: CONVERSION_TEXT_TARGETS,
+            parseConversionPageRange: parseConversionPageRange,
+            parseCsvText: parseCsvText,
+            csvFromRows: csvFromRows,
+            dataToRows: dataToRows,
+            jsonFromPages: jsonFromPages,
+            xmlFromPages: xmlFromPages,
+            svgWrapperXml: svgWrapperXml,
+            pptxSlideXml: pptxSlideXml,
+            pptxPresentationXml: pptxPresentationXml,
+            pptxContentTypesXml: pptxContentTypesXml,
+            epubFiles: epubFiles,
+            parseSimpleYaml: parseSimpleYaml,
+            yamlFromValue: yamlFromValue,
+            parseSimpleToml: parseSimpleToml,
+            tomlFromValue: tomlFromValue,
+            parseXmlToValue: parseXmlToValue,
+            xmlFromValue: xmlFromValue,
+            convertDataValue: convertDataValue,
+            convertDataText: convertDataText,
+            groupConversionFiles: groupConversionFiles,
+            isTiffBytes: isTiffBytes,
+            isHeicBytes: isHeicBytes,
+            decodeTiffImageData: decodeTiffImageData,
+            bmpFromImageData: bmpFromImageData,
+            icoFromPngs: icoFromPngs,
+            audioBufferToWavBytes: audioBufferToWavBytes,
+            isWinAnsiSafeText: isWinAnsiSafeText,
+            pagesLinesNeedUnicode: pagesLinesNeedUnicode,
+            resolveConversionCropRect: resolveConversionCropRect,
+            ocrLangsFor: ocrLangsFor,
+            CONVERSION_OCR_LANGS: CONVERSION_OCR_LANGS,
+            epubSpinePaths: epubSpinePaths,
+            CONVERSION_UNIT_CATEGORIES: CONVERSION_UNIT_CATEGORIES,
+            CONVERSION_CURRENCY_CODES: CONVERSION_CURRENCY_CODES,
+            CONVERSION_FALLBACK_RATES: CONVERSION_FALLBACK_RATES,
+            convertUnitValue: convertUnitValue,
+            formatConvertedValue: formatConvertedValue,
+            conversionTimezones: conversionTimezones,
+            formatZonedTime: formatZonedTime,
+            fontChecksum: fontChecksum,
+            parseSfntTableDir: parseSfntTableDir,
+            assembleSfnt: assembleSfnt,
+            parseWoffHeader: parseWoffHeader,
+            rebuildSfntFromWoff: rebuildSfntFromWoff,
+            encodeWoffFromSfnt: encodeWoffFromSfnt
         }
     };
 })();

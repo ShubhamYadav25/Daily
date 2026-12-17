@@ -30,11 +30,12 @@ class FakePool {
     async query(sql, params = []) {
         const s = sql.replace(/\s+/g, ' ').trim();
         const T = this.tables;
-        if (/^(CREATE TABLE|CREATE INDEX|BEGIN|COMMIT|DO\b)/.test(s)) {
+        if (/^(CREATE TABLE|CREATE INDEX|ALTER TABLE|BEGIN|COMMIT|DO\b)/.test(s)) {
             if (s === 'BEGIN') this.snapshot = structuredClone(T);
             if (s === 'COMMIT') this.snapshot = null;
             return { rows: [], rowCount: 0 };
         }
+        if (s.includes('pg_advisory_xact_lock')) return { rows: [], rowCount: 0 };
         if (s === 'ROLLBACK') {
             if (this.snapshot) this.tables = this.snapshot;
             this.snapshot = null;
@@ -69,7 +70,7 @@ class FakePool {
         if (s.startsWith('INSERT INTO boards')) {
             const row = {
                 id: this.nextId('board'), org_id: params[0], name: params[1],
-                board_data: JSON.parse(params[2]), created_by: params[3],
+                board_data: JSON.parse(params[2]), created_by: params[3], version: 1,
                 created_at: ++this.seq, updated_at: 't' + this.seq
             };
             T.boards.push(row);
@@ -113,6 +114,10 @@ class FakePool {
         if (s.includes('SELECT password_hash FROM users WHERE id')) {
             const user = this.userById(params[0]);
             return { rows: user ? [{ password_hash: user.password_hash }] : [], rowCount: user ? 1 : 0 };
+        }
+        if (s.includes('SELECT count(*)::int AS total FROM org_memberships WHERE user_id')) {
+            const total = T.org_memberships.filter(m => m.user_id === params[0]).length;
+            return { rows: [{ total }], rowCount: 1 };
         }
         if (s.includes('SELECT count(*)::int AS total FROM org_memberships')) {
             const total = T.org_memberships.filter(m => m.org_id === params[0] && m.role === params[1]).length;
@@ -165,11 +170,13 @@ class FakePool {
             return { rows: [], rowCount: u ? 1 : 0 };
         }
         if (s.startsWith('UPDATE boards SET board_data')) {
-            const b = T.boards.find(x => x.id === params[1]);
+            const b = T.boards.find(x => x.id === params[1] && x.org_id === params[2]);
             if (!b) return { rows: [], rowCount: 0 };
+            if (s.includes('AND version = $4') && b.version !== params[3]) return { rows: [], rowCount: 0 };
             b.board_data = JSON.parse(params[0]);
+            b.version = (b.version || 1) + 1;
             b.updated_at = 't' + (++this.seq);
-            return { rows: [{ updated_at: b.updated_at }], rowCount: 1 };
+            return { rows: [{ version: b.version, updated_at: b.updated_at }], rowCount: 1 };
         }
         if (s.startsWith('DELETE FROM sessions WHERE token_hash')) {
             const before = T.sessions.length;
@@ -178,7 +185,13 @@ class FakePool {
         }
         if (s.startsWith('DELETE FROM sessions WHERE user_id')) {
             const before = T.sessions.length;
-            T.sessions = T.sessions.filter(x => !(x.user_id === params[0] && x.org_id === params[1]));
+            if (s.includes('token_hash <>')) {
+                T.sessions = T.sessions.filter(x => !(x.user_id === params[0] && x.token_hash !== params[1]));
+            } else if (s.includes('org_id')) {
+                T.sessions = T.sessions.filter(x => !(x.user_id === params[0] && x.org_id === params[1]));
+            } else {
+                T.sessions = T.sessions.filter(x => x.user_id !== params[0]);
+            }
             return { rows: [], rowCount: before - T.sessions.length };
         }
         if (s.startsWith('DELETE FROM board_members WHERE user_id')) {
@@ -204,10 +217,15 @@ class FakePool {
             return { rows: [], rowCount: before - T.boards.length };
         }
         if (s.startsWith('INSERT INTO share_tokens')) {
-            const row = {
-                id: this.nextId('share'), token_hash: params[0], kind: params[1], org_id: params[2],
-                board_id: params[3], created_by: params[4], expires_at: 'exp-' + this.seq,
-                revoked_at: null, created_at: ++this.seq
+            const memberInvite = s.includes('kind, role, max_uses');
+            const row = memberInvite ? {
+                id: this.nextId('share'), token_hash: params[0], kind: 'member', role: params[1],
+                max_uses: 1, uses: 0, org_id: params[2], board_id: null, created_by: params[3],
+                expires_at: 'exp-' + this.seq, revoked_at: null, created_at: ++this.seq
+            } : {
+                id: this.nextId('share'), token_hash: params[0], kind: params[1], role: null,
+                max_uses: params[5], uses: 0, org_id: params[2], board_id: params[3], created_by: params[4],
+                expires_at: 'exp-' + this.seq, revoked_at: null, created_at: ++this.seq
             };
             T.share_tokens.push(row);
             return { rows: [{ id: row.id, expires_at: row.expires_at, created_at: row.created_at }], rowCount: 1 };
@@ -219,7 +237,8 @@ class FakePool {
             const board = link.board_id ? T.boards.find(b => b.id === link.board_id) : null;
             return {
                 rows: [{
-                    share_id: link.id, kind: link.kind, org_id: link.org_id, board_id: link.board_id,
+                    share_id: link.id, kind: link.kind, role: link.role, max_uses: link.max_uses, uses: link.uses || 0,
+                    org_id: link.org_id, board_id: link.board_id,
                     created_by: link.created_by, org_name: org && org.name, org_slug: org && org.slug,
                     board_name: board ? board.name : null
                 }],
@@ -232,11 +251,18 @@ class FakePool {
         }
         if (s.startsWith('SELECT') && s.includes('FROM share_tokens WHERE')) {
             let rows = T.share_tokens.filter(x => x.org_id === params[0]);
-            if (s.includes("kind = 'org'")) rows = rows.filter(x => x.kind === 'org');
+            if (s.includes('kind IN')) rows = rows.filter(x => x.kind === 'org' || x.kind === 'member');
+            else if (s.includes("kind = 'org'")) rows = rows.filter(x => x.kind === 'org');
             else rows = rows.filter(x => x.board_id === params[1]);
             rows = rows.slice().sort((a, b) => b.created_at - a.created_at)
-                .map(x => ({ id: x.id, kind: x.kind, board_id: x.board_id, created_by: x.created_by, expires_at: x.expires_at, revoked_at: x.revoked_at, created_at: x.created_at }));
+                .map(x => ({ id: x.id, kind: x.kind, role: x.role, max_uses: x.max_uses, uses: x.uses || 0, board_id: x.board_id, created_by: x.created_by, expires_at: x.expires_at, revoked_at: x.revoked_at, created_at: x.created_at }));
             return { rows, rowCount: rows.length };
+        }
+        if (s.startsWith('UPDATE share_tokens SET uses')) {
+            const link = T.share_tokens.find(x => x.id === params[0]);
+            if (!link || (link.max_uses != null && (link.uses || 0) >= link.max_uses)) return { rows: [], rowCount: 0 };
+            link.uses = (link.uses || 0) + 1;
+            return { rows: [{ uses: link.uses }], rowCount: 1 };
         }
         if (s.startsWith('UPDATE share_tokens SET revoked_at')) {
             const link = T.share_tokens.find(x => x.id === params[0]);
@@ -582,6 +608,103 @@ test('admin can reset any member password (owner cannot)', async () => {
     assert.equal(relogin.user.mustChangePassword, true);
 });
 
+test('admin password reset revokes sessions and refuses accounts shared with another org', async () => {
+    const { service } = makeService();
+    const signed = await signupAcme(service);
+    const admin = await service.authenticate(signed.token);
+    const dev = (await service.listMembers(admin)).members.find(m => m.email === 'dev@acme.test');
+    const devSession = await service.login({ email: 'dev@acme.test', password: signed.tempPasswords['dev@acme.test'] });
+    assert.ok(await service.authenticate(devSession.token));
+
+    await service.adminResetMemberPassword(admin, dev.id, 'admin-reset-77');
+    assert.equal(await service.authenticate(devSession.token), null, 'sessions are revoked by a reset');
+
+    /* The same account joins a second organization; its credentials are
+       global, so the first org's admin must not be able to reset them. */
+    const other = await service.signup({ orgName: 'Other Co', adminName: 'Ollie', email: 'ollie@other.test', password: 'other-pass-11', members: [] });
+    const otherAdmin = await service.authenticate(other.token);
+    const link = await service.createShareLink(otherAdmin, { kind: 'org' });
+    await service.joinByShare({ token: link.token, email: 'dev@acme.test', password: 'admin-reset-77' });
+    await assert.rejects(service.adminResetMemberPassword(admin, dev.id, 'another-reset-1'),
+        error => error.status === 400 && /another organization/.test(error.message));
+});
+
+test('changing a password revokes the other sessions but keeps the current one', async () => {
+    const { service } = makeService();
+    await signupAcme(service);
+    const s1 = await service.login({ email: 'ops@acme.test', password: 'ops-chosen-1' });
+    const s2 = await service.login({ email: 'ops@acme.test', password: 'ops-chosen-1' });
+    const auth1 = await service.authenticate(s1.token);
+    await service.changePassword(auth1, { currentPassword: 'ops-chosen-1', newPassword: 'ops-new-pass-2' }, s1.token);
+    assert.ok(await service.authenticate(s1.token), 'the current session stays usable');
+    assert.equal(await service.authenticate(s2.token), null, 'the other session is revoked');
+});
+
+test('board data shapes are validated so one client cannot break the board for everyone', async () => {
+    const { service } = makeService();
+    const signed = await signupAcme(service);
+    const admin = await service.authenticate(signed.token);
+    const board = await service.createBoard(admin, { name: 'Shape check' });
+    for (const bad of [
+        { cols: 'not-an-array', cards: {} },
+        { cols: [], cards: 42 },
+        { cols: [], cards: { TODO: 'not-an-array' } },
+        { cols: [{ label: 'no id' }], cards: {} }
+    ]) {
+        await assert.rejects(service.saveBoard(admin, board.id, bad), error => error.status === 400, JSON.stringify(bad));
+    }
+    await service.saveBoard(admin, board.id, { cols: [{ id: 'TODO', label: 'To do' }], cards: { TODO: [{ id: 'c1', task: 'ok' }] } });
+    assert.equal((await service.getBoard(admin, board.id)).boardData.cards.TODO[0].task, 'ok');
+});
+
+test('adding an existing account creates a single-use invite instead of attaching it', async () => {
+    const { service } = makeService();
+    const acme = await signupAcme(service);
+    const admin = await service.authenticate(acme.token);
+    await service.signup({ orgName: 'Other Co', adminName: 'Ollie', email: 'ollie@other.test', password: 'other-pass-11', members: [] });
+
+    const added = await service.addMember(admin, { name: 'Ollie', email: 'ollie@other.test', role: 'owner' });
+    assert.equal(added.existing, true);
+    assert.equal(added.tempPassword, null);
+    assert.equal(typeof added.inviteToken, 'string');
+    assert.equal((await service.listMembers(admin)).members.some(m => m.email === 'ollie@other.test'), false, 'not attached yet');
+
+    const joined = await service.joinByShare({ token: added.inviteToken, email: 'ollie@other.test', password: 'other-pass-11' });
+    const joinedAuth = await service.authenticate(joined.token);
+    assert.equal(joinedAuth.orgName, 'Acme Logistics');
+    assert.equal(joinedAuth.role, 'owner');
+
+    await assert.rejects(
+        service.joinByShare({ token: added.inviteToken, name: 'Second', email: 'second@other.test', password: 'second-pass-1' }),
+        error => error.status === 410);
+});
+
+test('share links enforce their use limit', async () => {
+    const { service } = makeService();
+    const signed = await signupAcme(service);
+    const admin = await service.authenticate(signed.token);
+    const link = await service.createShareLink(admin, { kind: 'org', maxUses: 1 });
+    assert.equal(link.maxUses, 1);
+    await service.joinByShare({ token: link.token, name: 'One', email: 'one@join.test', password: 'one-pass-1' });
+    await assert.rejects(
+        service.joinByShare({ token: link.token, name: 'Two', email: 'two@join.test', password: 'two-pass-2' }),
+        error => error.status === 410);
+});
+
+test('board saves are versioned: a stale write is rejected instead of overwriting', async () => {
+    const { service } = makeService();
+    const signed = await signupAcme(service);
+    const admin = await service.authenticate(signed.token);
+    const board = await service.createBoard(admin, { name: 'Versioned' });
+    const loaded = await service.getBoard(admin, board.id);
+    const saved = await service.saveBoard(admin, board.id, { cols: [], cards: {} }, loaded.version);
+    assert.equal(saved.version, loaded.version + 1);
+    await assert.rejects(service.saveBoard(admin, board.id, { cols: [], cards: {} }, loaded.version),
+        error => error.status === 409);
+    const fresh = await service.getBoard(admin, board.id);
+    await service.saveBoard(admin, board.id, { cols: [], cards: { TODO: [{ id: 'x', task: 'after conflict' }] } }, fresh.version);
+});
+
 test('http handler: OPTIONS, 503 without database, and a login round-trip', async () => {
     function mockExchange(method, url, body) {
         const req = new EventEmitter();
@@ -627,10 +750,50 @@ test('http handler: OPTIONS, 503 without database, and a login round-trip', asyn
     assert.equal(logged.status, 200);
     assert.equal(logged.body.org.name, 'Globex');
 
+    /* A temporary password only unlocks account settings over HTTP. */
+    const initech = await call(service, 'POST', '/api/org/signup', {
+        orgName: 'Initech', adminName: 'Ivy', email: 'ivy@initech.test', password: 'initech-pass-1',
+        members: [{ name: 'Temp User', email: 'temp@initech.test', role: 'member' }]
+    });
+    const tempPassword = initech.body.tempPasswords['temp@initech.test'];
+    const tempLogin = await call(service, 'POST', '/api/org/login', { email: 'temp@initech.test', password: tempPassword });
+    const tempAuth = { authorization: 'Bearer ' + tempLogin.body.token };
+    const blocked = await call(service, 'GET', '/api/org/boards', null, tempAuth);
+    assert.equal(blocked.status, 403);
+    assert.match(blocked.body.error, /change your temporary password/);
+    assert.equal((await call(service, 'GET', '/api/org/me', null, tempAuth)).status, 200);
+    const changed = await call(service, 'POST', '/api/org/change-password',
+        { currentPassword: tempPassword, newPassword: 'temp-own-pass-1' }, tempAuth);
+    assert.equal(changed.status, 200);
+    assert.equal((await call(service, 'GET', '/api/org/boards', null, tempAuth)).status, 200);
+
+    /* Sign-in also sets an httpOnly cookie; cookie requests need CSRF checks. */
+    assert.match(logged.headers['set-cookie'] || '', /daily_org_token=/);
+    assert.match(logged.headers['set-cookie'] || '', /HttpOnly/);
+    const cookie = 'daily_org_token=' + encodeURIComponent(logged.body.token);
+    const viaCookie = await call(service, 'GET', '/api/org/me', null, { cookie });
+    assert.equal(viaCookie.status, 200);
+    assert.equal(viaCookie.body.org.name, 'Globex');
+    const csrf = await call(service, 'POST', '/api/org/boards', { name: 'Evil' }, { cookie, origin: 'https://evil.example' });
+    assert.equal(csrf.status, 403);
+    const sameOrigin = await call(service, 'POST', '/api/org/boards', { name: 'Fine' }, { cookie, origin: 'http://localhost:5173' });
+    assert.equal(sameOrigin.status, 201);
+    const loggedOut = await call(service, 'POST', '/api/org/logout', {}, { cookie });
+    assert.match(loggedOut.headers['set-cookie'] || '', /Max-Age=0/);
+
+    /* Brute-force protection: the 11th attempt for one email is 429. */
+    for (let attempt = 0; attempt < 10; attempt++) {
+        const wrong = await call(service, 'POST', '/api/org/login', { email: 'brute@example.test', password: 'wrong-password' });
+        assert.equal(wrong.status, 401);
+    }
+    const limited = await call(service, 'POST', '/api/org/login', { email: 'brute@example.test', password: 'wrong-password' });
+    assert.equal(limited.status, 429);
+
     for (const origin of ['null', 'http://localhost:5173', 'http://127.0.0.1:8080', 'https://daily-six-sand.vercel.app']) {
         const pre = await call(service, 'OPTIONS', '/api/org/signup', {}, { origin });
         assert.equal(pre.status, 204, origin);
         assert.equal(pre.headers['access-control-allow-origin'], origin, origin);
+        assert.equal(pre.headers['access-control-allow-credentials'], 'true', origin);
     }
     const evil = await call(service, 'OPTIONS', '/api/org/signup', {}, { origin: 'https://evil.example' });
     assert.equal(evil.status, 204);

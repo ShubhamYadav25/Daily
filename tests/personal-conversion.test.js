@@ -23,7 +23,7 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 
 test('Conversion is registered in the Personal section like Vault and Splitwise', () => {
     assert.ok(index.includes("id: 'personal-conversion',"), 'feature catalog entry');
-    assert.ok(index.includes("'personal-vault', 'personal-split', 'personal-conversion'"), 'Personal category ids');
+    assert.ok(index.includes("'personal-vault', 'personal-split', 'personal-conversion', 'personal-units'"), 'Personal category ids');
     assert.ok(index.includes('window.DailyPersonalTools && window.DailyPersonalTools.Conversion'), 'guarded mount');
     assert.ok(index.includes("label: 'Conversion'"), 'tools menu entry');
     assert.ok(index.includes("{ icon: 'Repeat', label: 'Conversion'"), 'menu uses Repeat icon');
@@ -31,6 +31,21 @@ test('Conversion is registered in the Personal section like Vault and Splitwise'
     assert.ok(backend.includes("'/src/tools/personal-tools.js': 'src/tools/personal-tools.js'"),
         'existing allowlisted script carries the component — no backend change needed');
     assert.equal(typeof api().Conversion, 'function');
+});
+
+test('Units is its own Personal tool next to Conversion', () => {
+    assert.ok(index.includes("id: 'personal-units',"), 'feature catalog entry');
+    assert.ok(index.includes("label: 'Units'"), 'tools menu entry');
+    assert.ok(index.includes('window.DailyPersonalTools.Units'), 'guarded mount');
+    assert.ok(index.includes("'personal-units': () => setShowPersonalUnits(true)"), 'runFeature action');
+    const tools = api();
+    assert.equal(typeof tools.Units, 'function');
+    const unitsSource = source.slice(source.indexOf('function Units(props)'), source.indexOf('window.DailyPersonalTools ='));
+    assert.ok(unitsSource.includes("sectionTitle('Units, currency & time zones')"), 'units card lives in the Units tool');
+    assert.ok(unitsSource.includes('Refresh live rates'), 'currency refresh button');
+    assert.ok(unitsSource.includes("title: 'Units'") && unitsSource.includes("storageKey: 'personalunits'"), 'own panel + storage key');
+    const conversionSource = source.slice(source.indexOf('function Conversion(props)'), source.indexOf('function Units(props)'));
+    assert.ok(!conversionSource.includes('Units, currency & time zones'), 'Conversion no longer embeds the units card');
 });
 
 test('Conversion follows the Daily component style and mobile rules', () => {
@@ -53,11 +68,32 @@ test('conversion targets depend on the input kind', () => {
     assert.equal(h.conversionKindOf('a.PDF', ''), 'pdf');
     assert.equal(h.conversionKindOf('a.jpg', 'image/jpeg'), 'image');
     assert.equal(h.conversionKindOf('a.webp', ''), 'image');
-    assert.equal(h.conversionKindOf('a.zip', ''), 'other');
-    assert.deepEqual(plain(h.conversionTargetsFor('pdf')), ['pdf', 'jpg', 'png', 'webp', 'docx', 'xlsx', 'txt', 'csv', 'md', 'html', 'extract']);
-    assert.deepEqual(plain(h.conversionTargetsFor('image')), ['pdf', 'jpg', 'png', 'webp', 'txt', 'docx', 'xlsx', 'csv', 'md', 'html']);
-    assert.deepEqual(plain(h.conversionTargetsFor('office')), ['pdf']);
-    assert.deepEqual(plain(h.conversionTargetsFor('other')), []);
+    assert.equal(h.conversionKindOf('a.zip', ''), 'archive');
+    assert.equal(h.conversionKindOf('a.yaml', ''), 'data');
+    assert.equal(h.conversionKindOf('a.yml', ''), 'data');
+    assert.equal(h.conversionKindOf('a.toml', ''), 'data');
+    assert.equal(h.conversionKindOf('a.xml', ''), 'data');
+    assert.equal(h.conversionKindOf('a.mp3', ''), 'audio');
+    assert.equal(h.conversionKindOf('a.wav', ''), 'audio');
+    assert.equal(h.conversionKindOf('a.flac', ''), 'audio');
+    assert.equal(h.conversionKindOf('a.mp4', ''), 'video');
+    assert.equal(h.conversionKindOf('a.webm', ''), 'video');
+    assert.equal(h.conversionKindOf('a.epub', ''), 'epub');
+    assert.equal(h.conversionKindOf('a.ttf', ''), 'font');
+    assert.equal(h.conversionKindOf('a.woff2', ''), 'font');
+    assert.equal(h.conversionKindOf('a.heic', ''), 'image');
+    assert.equal(h.conversionKindOf('a.avif', ''), 'image');
+    assert.equal(h.conversionKindOf('a.xyz', ''), 'other');
+    assert.deepEqual(plain(h.conversionTargetsFor('pdf')), ['pdf', 'jpg', 'png', 'webp', 'avif', 'docx', 'xlsx', 'txt', 'csv', 'md', 'html', 'pptx', 'json', 'xml', 'epub', 'svg', 'trace', 'extract']);
+    assert.deepEqual(plain(h.conversionTargetsFor('image')), ['pdf', 'jpg', 'png', 'webp', 'avif', 'bmp', 'ico', 'gif', 'svg', 'trace', 'txt', 'docx', 'xlsx', 'csv', 'md', 'html', 'pptx', 'json', 'xml', 'epub']);
+    assert.deepEqual(plain(h.conversionTargetsFor('audio')), ['wav', 'mp3', 'ogg', 'm4a']);
+    assert.deepEqual(plain(h.conversionTargetsFor('video')), ['mp4', 'webm', 'gif', 'mp3', 'wav', 'jpg', 'png']);
+    assert.deepEqual(plain(h.conversionTargetsFor('epub')), ['pdf', 'docx', 'txt', 'md', 'html', 'pptx', 'json', 'xml', 'epub']);
+    assert.deepEqual(plain(h.conversionTargetsFor('font')), ['ttf', 'woff']);
+    assert.deepEqual(plain(h.conversionTargetsFor('office')), ['pdf', 'docx', 'xlsx', 'txt', 'csv', 'md', 'html', 'pptx', 'json', 'xml', 'epub']);
+    assert.deepEqual(plain(h.conversionTargetsFor('archive')), ['extract']);
+    assert.deepEqual(plain(h.conversionTargetsFor('data')), ['json', 'yaml', 'toml', 'xml', 'csv', 'xlsx', 'txt']);
+    assert.deepEqual(plain(h.conversionTargetsFor('other')), ['zip']);
     assert.equal(h.conversionKindOf('a.docx', ''), 'office');
     assert.equal(h.conversionKindOf('a.xlsx', ''), 'office');
     assert.equal(h.conversionKindOf('a.odp', ''), 'office');
@@ -166,6 +202,203 @@ test('Office XML extractors read docx/xlsx/pptx/odt text without a server', () =
     assert.deepEqual(plain(h.officeOdtLines('<text:p>Dear sir</text:p><text:h>Head</text:h>')), ['Dear sir', 'Head']);
     const ods = h.officeOdsRows('<table:table-row><table:table-cell><text:p>A</text:p></table:table-cell><table:table-cell><text:p>1</text:p></table:table-cell></table:table-row>');
     assert.deepEqual(plain(ods), ['A  1']);
+});
+
+test('page range parsing: ranges, lists, blank and errors', () => {
+    const h = api().helpers;
+    assert.deepEqual(plain(h.parseConversionPageRange('', 4)), [1, 2, 3, 4]);
+    assert.deepEqual(plain(h.parseConversionPageRange('1-3,5', 6)), [1, 2, 3, 5]);
+    assert.deepEqual(plain(h.parseConversionPageRange(' 2 , 2-3 ', 5)), [2, 3]);
+    assert.throws(() => h.parseConversionPageRange('9', 6), /outside/);
+    assert.throws(() => h.parseConversionPageRange('3-2', 6), /outside/);
+    assert.throws(() => h.parseConversionPageRange('abc', 6), /not valid/);
+    assert.ok(source.includes("sectionTitle('Pages')"), 'Pages card in UI');
+    assert.ok(source.includes('Split PDF output'), 'split option in UI');
+    assert.ok(source.includes('pageRange: groupKind === \'pdf\' ? pageRange.trim() : \'\''), 'range passed to engine for PDFs only');
+});
+
+test('proper CSV parser handles quotes, commas and embedded newlines', () => {
+    const h = api().helpers;
+    assert.deepEqual(plain(h.parseCsvText('a,"b,c""d"\r\n1,"x\ny"')), [['a', 'b,c"d'], ['1', 'x\ny']]);
+    assert.equal(h.csvFromRows([['a', 'b,c"d']]), 'a,"b,c""d"');
+    assert.throws(() => h.parseCsvText('"unclosed'), /unclosed/);
+});
+
+test('structured builders: JSON/XML from pages, PPTX slides, EPUB package, SVG wrapper', () => {
+    const h = api().helpers;
+    const pages = [[{ text: 'A&B', cells: ['A&B', '2'] }]];
+    const parsed = JSON.parse(h.jsonFromPages(pages, 'doc'));
+    assert.equal(parsed.title, 'doc');
+    assert.deepEqual(plain(parsed.pages[0].lines[0].cells), ['A&B', '2']);
+    assert.ok(h.xmlFromPages(pages, 'doc').includes('<cell>A&amp;B</cell>'));
+    assert.ok(h.pptxSlideXml([{ text: 'X<Y & Z' }], 2).includes('X&lt;Y &amp; Z'));
+    assert.ok(h.pptxSlideXml([], 3).includes('Page 3'));
+    assert.ok(h.pptxPresentationXml(2).presentation.includes('r:id="rId3"'), 'presentation refs slide2 by rel id');
+    assert.ok(h.pptxPresentationXml(2).rels.includes('Target="slides/slide2.xml"'));
+    assert.ok(h.pptxContentTypesXml(1).includes('/ppt/slides/slide1.xml'));
+    const ef = h.epubFiles(pages, 'doc');
+    assert.equal(ef[0][0], 'mimetype');
+    assert.equal(ef[0][1], 'application/epub+zip');
+    assert.ok(ef.some(([n]) => n === 'OEBPS/content.opf'));
+    assert.ok(ef.some(function (pair) { return pair[0] === 'OEBPS/chapter1.xhtml'; }));
+    assert.ok(h.svgWrapperXml('data:image/jpeg;base64,AA==', 10, 5).includes('viewBox="0 0 10 5"'));
+});
+
+test('data conversions: JSON<->YAML/TOML/XML/CSV round trips (simple subset)', () => {
+    const h = api().helpers;
+    const doc = { name: 'Priya', age: 30, tags: ['a', 'b'], addr: { city: 'Pune' } };
+    const yaml = h.convertDataText(JSON.stringify(doc), 'json', 'yaml');
+    assert.deepEqual(plain(JSON.parse(h.convertDataText(yaml, 'yaml', 'json'))), doc);
+    assert.deepEqual(plain(JSON.parse(h.convertDataText('- name: A\n  age: 1\n- name: B\n  age: 2\n', 'yaml', 'json'))), [{ name: 'A', age: 1 }, { name: 'B', age: 2 }]);
+    const toml = h.convertDataText(JSON.stringify({ title: 'T', n: 2, owner: { name: 'P' } }), 'json', 'toml');
+    assert.deepEqual(plain(JSON.parse(h.convertDataText(toml, 'toml', 'json'))), { title: 'T', n: 2, owner: { name: 'P' } });
+    const xml = h.convertDataText(JSON.stringify({ a: 1, b: { c: 'x' } }), 'json', 'xml');
+    assert.deepEqual(plain(JSON.parse(h.convertDataText(xml, 'xml', 'json'))), { a: 1, b: { c: 'x' } });
+    assert.deepEqual(plain(JSON.parse(h.convertDataText('<root a="1"><item>x</item><item>y</item></root>', 'xml', 'json'))), { root: { '@a': 1, item: ['x', 'y'] } });
+    assert.equal(h.convertDataText(JSON.stringify([{ a: 1, b: 2 }, { a: 3, c: 4 }]), 'json', 'csv').trim(), 'a,b,c\n1,2,\n3,,4');
+    assert.deepEqual(plain(h.dataToRows([{ a: 1 }, { b: 2 }])), [['a', 'b'], [1, ''], ['', 2]]);
+});
+
+test('Phase 1 engines are wired: office cross, archive, data, pptx/epub/svg, split', () => {
+    assert.ok(source.includes("if (kind === 'archive')"), 'ZIP extract branch');
+    assert.ok(source.includes("if (kind === 'data')"), 'data branch');
+    assert.ok(source.includes("o.splitPages"), 'split branch');
+    assert.ok(source.includes("o.target === 'epub'"), 'epub builder wired');
+    assert.ok(source.includes("o.target === 'pptx'"), 'pptx builder wired');
+    assert.ok(source.includes("o.target === 'svg'"), 'svg branches wired');
+    assert.ok(source.includes('CONVERSION_TEXT_TARGETS'), 'shared text targets');
+    assert.ok(source.includes('.zip,.json,.yaml,.yml,.xml,.toml'), 'file picker accepts new kinds');
+    assert.ok(source.includes("'Extract files'"), 'archive extract button label');
+});
+
+function makeTestTiff(packBits) {
+    const pixels = [255, 0, 0, 0, 255, 0];
+    const stripData = packBits ? [5, ...pixels] : pixels;
+    const ifdOffset = 8, numEntries = 9;
+    const ifdSize = 2 + numEntries * 12 + 4;
+    const bitsOffset = ifdOffset + ifdSize;
+    const stripOffset = bitsOffset + 8;
+    const buf = new Uint8Array(stripOffset + stripData.length);
+    const dv = new DataView(buf.buffer);
+    buf[0] = 0x49; buf[1] = 0x49; dv.setUint16(2, 42, true); dv.setUint32(4, ifdOffset, true);
+    dv.setUint16(ifdOffset, numEntries, true);
+    const entries = [
+        [256, 4, 1, 2], [257, 4, 1, 1], [258, 3, 3, bitsOffset], [259, 3, 1, packBits ? 32773 : 1],
+        [262, 3, 1, 2], [273, 4, 1, stripOffset], [277, 3, 1, 3], [278, 4, 1, 1], [279, 4, 1, stripData.length]
+    ];
+    entries.forEach(([tag, type, count, val], i) => {
+        const o = ifdOffset + 2 + i * 12;
+        dv.setUint16(o, tag, true); dv.setUint16(o + 2, type, true); dv.setUint32(o + 4, count, true);
+        if (type === 3) dv.setUint16(o + 8, val, true); else dv.setUint32(o + 8, val, true);
+    });
+    [8, 8, 8].forEach((v, i) => dv.setUint16(bitsOffset + i * 2, v, true));
+    buf.set(stripData, stripOffset);
+    return buf;
+}
+
+test('TIFF decoder: uncompressed and PackBits fixtures, HEIC sniffing', () => {
+    const h = api().helpers;
+    for (const pb of [false, true]) {
+        const tiff = makeTestTiff(pb);
+        assert.equal(h.isTiffBytes(tiff), true);
+        const img = h.decodeTiffImageData(tiff);
+        assert.equal(img.width, 2);
+        assert.equal(img.height, 1);
+        assert.deepEqual([...img.data], [255, 0, 0, 255, 0, 255, 0, 255]);
+    }
+    const heic = new Uint8Array(16);
+    heic.set([0, 0, 0, 24], 0); heic.set([0x66, 0x74, 0x79, 0x70], 4); heic.set([0x68, 0x65, 0x69, 0x63], 8);
+    assert.equal(h.isHeicBytes(heic), true);
+    assert.equal(h.isHeicBytes(makeTestTiff(false)), false);
+});
+
+test('BMP / ICO / WAV encoders produce valid headers', () => {
+    const h = api().helpers;
+    const bmp = h.bmpFromImageData(2, 1, new Uint8ClampedArray([255, 0, 0, 255, 0, 255, 0, 128]), false);
+    const bdv = new DataView(bmp.buffer, bmp.byteOffset, bmp.byteLength);
+    assert.equal(String.fromCharCode(bmp[0], bmp[1]), 'BM');
+    assert.equal(bdv.getUint32(2, true), bmp.length);
+    assert.equal(bdv.getUint16(28, true), 24);
+    assert.deepEqual([...bmp.slice(54, 57)], [0, 0, 255]);
+    const ico = h.icoFromPngs([{ width: 16, height: 16, png: new Uint8Array([1, 2, 3]) }]);
+    const idv = new DataView(ico.buffer, ico.byteOffset, ico.byteLength);
+    assert.equal(idv.getUint16(4, true), 1);
+    assert.equal(idv.getUint32(6 + 8, true), 3);
+    assert.equal(idv.getUint32(6 + 12, true), 22);
+    assert.equal(ico[22], 1);
+    const wav = h.audioBufferToWavBytes({ numberOfChannels: 1, sampleRate: 8000, length: 2, getChannelData: () => new Float32Array([-1, 0.5]) });
+    const wdv = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+    assert.equal(String.fromCharCode(...wav.slice(0, 4)), 'RIFF');
+    assert.equal(wdv.getUint32(24, true), 8000);
+    assert.deepEqual([...wav.slice(44, 48)], [0, 128, 0, 64]);
+});
+
+test('unicode detection, crop rect, OCR language mapping, mixed grouping', () => {
+    const h = api().helpers;
+    assert.equal(h.isWinAnsiSafeText('café'), true);
+    assert.equal(h.isWinAnsiSafeText('हिंदी'), false);
+    assert.equal(h.pagesLinesNeedUnicode([[{ text: 'plain' }]]), false);
+    assert.equal(h.pagesLinesNeedUnicode([[{ text: 'हिंदी' }]]), true);
+    assert.deepEqual(plain(h.resolveConversionCropRect(200, 100, 10, 0, 10, 0)), { x: 20, y: 0, width: 160, height: 100 });
+    assert.deepEqual(plain(h.ocrLangsFor('hin')), ['hin']);
+    assert.deepEqual(plain(h.ocrLangsFor('eng+hin')), ['eng', 'hin']);
+    assert.deepEqual(plain(h.ocrLangsFor('xx')), ['eng']);
+    const groups = h.groupConversionFiles([{ name: 'a.pdf', type: '' }, { name: 'b.jpg', type: '' }, { name: 'c.pdf', type: '' }]);
+    assert.equal(groups.pdf.length, 2);
+    assert.equal(groups.image.length, 1);
+});
+
+test('unit / currency / timezone conversion helpers', () => {
+    const h = api().helpers;
+    assert.equal(h.convertUnitValue('Length', 'km', 'm', 1), 1000);
+    assert.equal(h.convertUnitValue('Temperature', 'C', 'F', 100), 212);
+    assert.equal(h.convertUnitValue('Temperature', 'F', 'C', 32), 0);
+    assert.ok(Math.abs(h.convertUnitValue('Data', 'GB', 'MiB', 1) - 953.67431640625) < 1e-6);
+    assert.equal(h.convertUnitValue('Currency', 'USD', 'INR', 1), h.CONVERSION_FALLBACK_RATES.INR);
+    assert.ok(Math.abs(h.convertUnitValue('Currency', 'INR', 'USD', h.CONVERSION_FALLBACK_RATES.INR) - 1) < 1e-9);
+    assert.equal(h.formatConvertedValue(212), '212');
+    const noonUtc = Date.UTC(2024, 0, 15, 12, 0, 0);
+    assert.ok(h.formatZonedTime(noonUtc, 'UTC').includes('12:00:00'));
+    assert.ok(h.formatZonedTime(noonUtc, 'Asia/Kolkata').includes('17:30:00'));
+    assert.ok(h.conversionTimezones().includes('Asia/Kolkata'));
+});
+
+test('EPUB spine paths follow manifest + spine order', () => {
+    const h = api().helpers;
+    const container = '<container><rootfile full-path="OEBPS/content.opf"/></container>';
+    const opf = '<package><manifest><item id="a" href="ch1.xhtml"/><item id="b" href="ch2.xhtml"/></manifest><spine><itemref idref="b"/><itemref idref="a"/></spine></package>';
+    const info = h.epubSpinePaths(container, opf);
+    assert.deepEqual(plain(info.paths), ['OEBPS/ch2.xhtml', 'OEBPS/ch1.xhtml']);
+});
+
+test('font SFNT assembly checksum + WOFF round trip', async () => {
+    const h = api().helpers;
+    const head = new Uint8Array(54);
+    head.set([0x5F, 0x0F, 0x3C, 0xF5], 12);
+    new DataView(head.buffer).setUint32(0, 0x00020000);
+    const sfnt = h.assembleSfnt(0x00010000, [
+        { tag: 'head', data: head },
+        { tag: 'maxp', data: new Uint8Array([0, 6, 0, 1]) }
+    ]);
+    assert.equal(h.fontChecksum(sfnt), 0xB1B0AFBA);
+    const parsed = h.parseSfntTableDir(sfnt);
+    assert.equal(parsed.tables.length, 2);
+    if (typeof CompressionStream !== 'undefined') {
+        const woff = await h.encodeWoffFromSfnt(sfnt);
+        const wh = h.parseWoffHeader(woff);
+        assert.equal(wh.numTables, 2);
+        assert.equal(wh.length, woff.length);
+        const back = await h.rebuildSfntFromWoff(woff);
+        const backParsed = h.parseSfntTableDir(back);
+        const maxp = backParsed.tables.find(t => t.tag === 'maxp');
+        assert.deepEqual([...back.slice(maxp.offset, maxp.offset + maxp.length)], [0, 6, 0, 1]);
+    }
+});
+
+test('Phase 2/3 engines are wired: heic/tiff, ocr lang, alpha, avif/bmp/ico/gif, trace, audio, video, epub, font, units, drag-drop, cancel, mixed', () => {
+    for (const needle of ['heic2any', 'isTiffBytes(bytes)', 'FFmpegWASM', 'lamejs', 'gif.js@0.2.0', 'imagetracerjs', 'Keep transparency', 'Flip horizontal', 'Crop — percent', 'OCR language', 'Cancel conversion', 'Drop files here', 'Units, currency & time zones', 'groupConversionFiles', "kind === 'audio'", "kind === 'video'", "kind === 'epub'", "kind === 'font'", 'applyImageOpsCanvas', 'encodeGifCanvas', 'traceSvgCanvas', 'convertUnitValue', 'decodeAudioFile', 'recordVideoFileToBlob']) {
+        assert.ok(source.includes(needle), 'wired: ' + needle);
+    }
 });
 
 test('missing-feature engines are wired: extract, merge, OCR, office, webp', () => {

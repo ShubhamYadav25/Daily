@@ -576,7 +576,7 @@ test('CardModal derived color values are declared after the color state (no TDZ)
 });
 
 test('share join view survives the signed-out session effect', () => {
-    assert.ok(source.includes("if (!sessionToken) { if (!shareToken) setView('choose'); return; }"),
+    assert.ok(source.includes("if (!sessionToken && !(session && session.org)) { if (!shareToken) setView('choose'); return; }"),
         'signed-out recipients of a share link must stay on the join view');
     assert.ok(source.includes("if (!shareToken) setView('home')"));
     assert.ok(source.includes("?orgShare=") || source.includes("get('orgShare')"));
@@ -599,7 +599,7 @@ function harness(overrides = {}) {
         showPdf: false, showImage: false,
         showJson: false, showCalendar: false, showOcr: false, showDiff: false,
         showXml: false, showYaml: false, showRegex: false, showSql: false, showApi: false,
-        showCase: false, showFileSharing: false, showEncoding: false, showFakeData: false, showDevToolkit: false, showPoker: false, showTeamPanelState: false, showCommandPalette: false, baseView: 'board', showColor: false, showTypography: false, showLayout: false, showEffects: false, showAssets: false, showDesignSystem: false, showHrSurvey: false, showHrPoll: false, showPersonalVault: false, showPersonalSplit: false, showPersonalConversion: false,
+        showCase: false, showFileSharing: false, showEncoding: false, showFakeData: false, showDevToolkit: false, showPoker: false, showTeamPanelState: false, showCommandPalette: false, baseView: 'board', showColor: false, showTypography: false, showLayout: false, showEffects: false, showAssets: false, showDesignSystem: false, showHrSurvey: false, showHrPoll: false, showPersonalVault: false, showPersonalSplit: false, showPersonalConversion: false, showPersonalUnits: false,
         openFeatureCategory: null, mobileFeatureMenuOpen: false,
         showSyncModal: false, showConflicts: false,
         commitRef: { current: null },
@@ -1259,7 +1259,7 @@ test('feature launcher categorizes every registered feature in a scrollable drop
     assert.equal(JSON.stringify(context.categories[2].ids), JSON.stringify(['collaborate', 'team', 'drawing', 'ai', 'calendar', 'sync']));
     assert.equal(JSON.stringify(context.categories[3].ids), JSON.stringify(['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem']));
     assert.equal(JSON.stringify(context.categories[4].ids), JSON.stringify(['hr-survey', 'hr-poll']));
-    assert.equal(JSON.stringify(context.categories[5].ids), JSON.stringify(['personal-vault', 'personal-split', 'personal-conversion']));
+    assert.equal(JSON.stringify(context.categories[5].ids), JSON.stringify(['personal-vault', 'personal-split', 'personal-conversion', 'personal-units']));
     assert.equal(context.categories[5].icon, 'UserRound');
     assert.equal(JSON.stringify(context.categories[6].ids), JSON.stringify(['scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts']));
     assert.equal(context.categories[6].icon, 'Wrench');
@@ -1630,6 +1630,16 @@ function mdHarness(withHighlighter = true) {
     vm.runInContext(source.slice(start, end), context);
     return context;
 }
+
+test('markdown links cannot inject attributes or run javascript: URLs', () => {
+    const h = mdHarness();
+    const injected = h.inlineRender('[hover me](" onmouseover="alert&#40;1&#41;)');
+    assert.ok(!injected.includes('" onmouseover="'), injected);
+    assert.ok(injected.includes('%22 onmouseover=%22'), injected);
+    assert.ok(h.inlineRender('[click](javascript:alert)').includes('href="#"'));
+    assert.ok(h.inlineRender('[click](data:text/html;base64,xx)').includes('href="#"'));
+    assert.ok(h.inlineRender('[ok](https://example.com/x)').includes('href="https://example.com/x"'));
+});
 
 test('markdown code fences are syntax-highlighted by language, including curl', () => {
     const h = mdHarness();

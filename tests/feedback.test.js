@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const os = require('node:os');
-const { createSyncServer } = require('../Backend/server');
+const { createSyncServer, loadEnvFile } = require('../Backend/server');
 
 function call(port, method, urlPath, body, headers = {}) {
     return new Promise((resolve, reject) => {
@@ -35,6 +35,7 @@ test('feedback wake ping GET returns 200 (no 405) and POST validation still appl
         assert.equal(pingBody.service, 'daily-feedback');
         assert.equal(pingBody.dbConfigured, false);
         assert.equal(pingBody.localFileDb, false);
+        assert.equal(pingBody.telegramConfigured, false);
         assert.equal(ping.headers['access-control-allow-origin'], '*');
         assert.match(ping.headers['access-control-allow-methods'], /GET/);
 
@@ -194,6 +195,90 @@ test('feedback is stored in the local JSON database when Postgres is unavailable
         if (saved.admin !== undefined) process.env.SURVEY_ADMIN_TOKEN = saved.admin; else delete process.env.SURVEY_ADMIN_TOKEN;
         if (saved.fileDb !== undefined) process.env.FEEDBACK_FILE_DB = saved.fileDb; else delete process.env.FEEDBACK_FILE_DB;
         fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('server launcher loads Backend/.env without overriding real environment values', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'daily-env-'));
+    const file = path.join(dir, '.env');
+    fs.writeFileSync(file, [
+        '# comment',
+        'DAILY_TEST_ENV_FROM_FILE=hello',
+        'DAILY_TEST_ENV_QUOTED="quoted value"',
+        'export DAILY_TEST_ENV_EXPORTED=exported',
+        'DAILY_TEST_ENV_PRESET=from-file'
+    ].join('\n'));
+    const keys = ['DAILY_TEST_ENV_FROM_FILE', 'DAILY_TEST_ENV_QUOTED', 'DAILY_TEST_ENV_EXPORTED', 'DAILY_TEST_ENV_PRESET'];
+    const saved = {};
+    keys.forEach(key => { saved[key] = process.env[key]; delete process.env[key]; });
+    process.env.DAILY_TEST_ENV_PRESET = 'from-env';
+    try {
+        loadEnvFile(file);
+        assert.equal(process.env.DAILY_TEST_ENV_FROM_FILE, 'hello');
+        assert.equal(process.env.DAILY_TEST_ENV_QUOTED, 'quoted value');
+        assert.equal(process.env.DAILY_TEST_ENV_EXPORTED, 'exported');
+        assert.equal(process.env.DAILY_TEST_ENV_PRESET, 'from-env');
+    } finally {
+        keys.forEach(key => { if (saved[key] !== undefined) process.env[key] = saved[key]; else delete process.env[key]; });
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('feedback is delivered to Telegram when configured (and long bodies stay under the Telegram limit)', async () => {
+    const saved = {
+        token: process.env.TELEGRAM_BOT_TOKEN,
+        chat: process.env.TELEGRAM_CHAT_ID,
+        fileDb: process.env.FEEDBACK_FILE_DB,
+        fetch: global.fetch
+    };
+    process.env.TELEGRAM_BOT_TOKEN = 'test-bot-token';
+    process.env.TELEGRAM_CHAT_ID = '-100123456';
+    process.env.FEEDBACK_FILE_DB = '0';
+    const calls = [];
+    global.fetch = async (url, options) => {
+        calls.push({ url, options });
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    };
+    const rows = [];
+    const fakePool = {
+        async query(sql, params = []) {
+            const s = sql.replace(/\s+/g, ' ').trim();
+            if (s.startsWith('INSERT INTO feedback_messages')) {
+                rows.push({ title: params[0], body: params[1], rating: params[4] });
+                return { rows: [] };
+            }
+            return { rows: [] };
+        }
+    };
+    const { server } = createSyncServer({ surveyPool: fakePool });
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    const port = server.address().port;
+    try {
+        const posted = await call(port, 'POST', '/feedback', JSON.stringify({
+            title: 'T'.repeat(200), body: 'B'.repeat(4000), rating: 5, view: 'board'
+        }));
+        assert.equal(posted.status, 200);
+        const postedBody = JSON.parse(posted.body);
+        assert.equal(postedBody.ok, true);
+        assert.equal(postedBody.stored, true);
+        assert.equal(postedBody.sent, true);
+        assert.equal(rows.length, 1);
+        assert.equal(calls.length, 1);
+        assert.equal(calls[0].url, 'https://api.telegram.org/bottest-bot-token/sendMessage');
+        assert.equal(calls[0].options.method, 'POST');
+        assert.ok(calls[0].options.signal, 'Telegram request has an abort timeout');
+        const tgBody = JSON.parse(calls[0].options.body);
+        assert.equal(tgBody.chat_id, '-100123456');
+        assert.ok(tgBody.text.includes('Title: ' + 'T'.repeat(200)));
+        assert.ok(tgBody.text.length <= 4096, 'Telegram message must be <= 4096 chars, got ' + tgBody.text.length);
+        const ping = await call(port, 'GET', '/feedback');
+        assert.equal(JSON.parse(ping.body).telegramConfigured, true);
+    } finally {
+        server.close();
+        global.fetch = saved.fetch;
+        if (saved.token !== undefined) process.env.TELEGRAM_BOT_TOKEN = saved.token; else delete process.env.TELEGRAM_BOT_TOKEN;
+        if (saved.chat !== undefined) process.env.TELEGRAM_CHAT_ID = saved.chat; else delete process.env.TELEGRAM_CHAT_ID;
+        if (saved.fileDb !== undefined) process.env.FEEDBACK_FILE_DB = saved.fileDb; else delete process.env.FEEDBACK_FILE_DB;
     }
 });
 

@@ -7099,7 +7099,15 @@
                 .replace(/\{font:(\w+)\}([\s\S]+?)\{\/font\}/g, (m, name, txt) =>
                     `<span style="font-family:${FONT_FAMILIES[name] || 'inherit'}">${txt}</span>`)
                 .replace(/\[\[([^\]]+)\]\]/g, (m, label) => `<a href="#" data-scratch-link="${encodeURIComponent(label.trim())}">${label.trim()}</a>`)
-                .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+                .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (m, label, href) => {
+                    /* Link targets come from shared card text: only allow
+                       http(s)/mailto/tel or relative links, and escape quotes
+                       so the URL cannot break out of the href attribute. */
+                    const raw = String(href).trim();
+                    const scheme = (raw.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):/) || [])[1];
+                    const safe = !scheme || /^(https?|mailto|tel)$/i.test(scheme) ? raw : '#';
+                    return '<a href="' + safe.replace(/"/g, '%22').replace(/'/g, '%27') + '" target="_blank" rel="noopener">' + label + '</a>';
+                });
         }
 
         function getIndent(line) { const m = line.match(/^( *)/); return m[1].length; }
@@ -14286,6 +14294,7 @@
             { id: 'hr-poll', key: '@', label: 'Anonymous Polls', icon: 'PieChart', body: 'Create anonymous polls with live results: one vote per device, changeable until you close the poll, no login or name stored. Share polls between devices with a copyable poll code or JSON export and import. Results stay on each device; there is no server and no tracking.' },
             { id: 'personal-vault', key: '#', label: 'Vault', icon: 'Vault', body: 'Store emails, passwords, cards and secret notes behind a master PIN. Everything is encrypted on this device with AES-256-GCM (key derived with PBKDF2) before saving, and the sealed blob is kept under your account so it comes back when you sign in again. The PIN never leaves the device, and the vault re-locks after 90 seconds idle. Includes a password generator, strength and reuse warnings, and an encrypted backup you can restore on another device.' },
             { id: 'personal-split', key: '$', label: 'Splitwise', icon: 'ArrowRightLeft', body: 'Track trip and group expenses: create a group, add people, then record who paid for what and whether it splits between everyone or specific people. Every group gets a short group ID you can share so anyone can open and add to it; signed-in accounts keep their groups listed in the database. Daily nets balances into the fewest “who pays whom” payments shown in one compact strip, and lets you record payments as people settle up.' },
+            { id: 'personal-units', key: '&', label: 'Units', icon: 'Ruler', body: 'Convert units, currencies and time zones in one place: length, weight, temperature, area, volume, speed, time, data, pressure, energy and angle with instant results, plus currency (live exchange rates when online, approximate bundled rates offline) and time-zone shifts between any two zones for a chosen date and time. All math runs on this device.' },
             { id: 'personal-conversion', key: '%', label: 'Conversion', icon: 'Repeat', body: 'Convert PDFs, images and Office files in one step, right on this device: PDF to PDF (merge several PDFs into one), JPG, PNG, WebP, Word, Excel, Text, CSV, Markdown or HTML, images to PDF/JPG/PNG/WebP or OCR to text formats, Office files (.docx/.xlsx/.pptx/.odt/.ods/.odp) to a simple text-layout PDF, and Extract embedded images from a PDF at original resolution. Set the output dimension (same as original, a sample size like A4 or 1240px wide, or your own width × height), keep Same quality so the original is never re-compressed, shrink to a target size in KB or a quality level from 1 to 9, and rotate by 0, 90, 180 or 270 degrees. Scanned pages are OCRed automatically with free Tesseract. Nothing is uploaded and there is no watermark.' },
             { id: 'shortcuts', key: '?', label: 'Shortcuts', icon: 'Keyboard', body: 'Open the complete shortcut guide or tap a feature there to launch it. Letter shortcuts work from Home or the board, not while typing, editing a dialog, or while a feature is open. Escape closes the current view or dialog; arrow keys navigate this tour.' },
         ];
@@ -14296,7 +14305,7 @@
             { label: 'Team', icon: 'Users', ids: ['collaborate', 'team', 'drawing', 'ai', 'calendar', 'sync'] },
             { label: 'Design', icon: 'Image', ids: ['pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem'] },
             { label: 'HR', icon: 'HeartHandshake', ids: ['hr-survey', 'hr-poll'] },
-            { label: 'Personal', icon: 'UserRound', ids: ['personal-vault', 'personal-split', 'personal-conversion'] },
+            { label: 'Personal', icon: 'UserRound', ids: ['personal-vault', 'personal-split', 'personal-conversion', 'personal-units'] },
             /* Keep Tool last: header order ends Tool → Organization → Feedback. */
             { label: 'Tool', icon: 'Wrench', ids: ['scratch', 'history', 'conflicts', 'ages', 'theme', 'notifications', 'import', 'export', 'install', 'tools', 'tour', 'shortcuts'] },
         ];
@@ -17400,6 +17409,8 @@
             const [pwDraft, setPwDraft] = useState('');
             const [boards, setBoards] = useState([]);
             const [issued, setIssued] = useState([]);
+            const [memberInvite, setMemberInvite] = useState(null);
+            const [linkUses, setLinkUses] = useState('10');
             const [copiedEmail, setCopiedEmail] = useState('');
             const [nameDraft, setNameDraft] = useState(displayName || '');
             const [orgName, setOrgName] = useState('');
@@ -17465,8 +17476,17 @@
                 } catch (e) { setCandidates([]); }
             }
 
+            /* A temporary password blocks the rest of the API server-side, so
+               take the user straight to the Account tab where they can set
+               their own password. */
             useEffect(() => {
-                if (!sessionToken) { if (!shareToken) setView('choose'); return; }
+                if (me && me.mustChangePassword && view === 'home') setTab('account');
+            }, [me && me.mustChangePassword, view]);
+
+            useEffect(() => {
+                /* A session without a token is valid: it authenticates with the
+                   httpOnly cookie (the token is optional). */
+                if (!sessionToken && !(session && session.org)) { if (!shareToken) setView('choose'); return; }
                 let cancelled = false;
                 (async () => {
                     try {
@@ -17501,13 +17521,20 @@
                 if (initialView && !shareToken) setView(initialView);
             }, [initialView]);
 
-            function enterSession(result) {
+            async function enterSession(result) {
                 const s = { token: result.token, org: result.org, user: result.user, relay: base };
                 onSession(s);
                 setMe(result.user);
                 setView('home');
                 setPassword('');
-
+                /* If the browser accepted the httpOnly session cookie, drop
+                   the token from the client right away. The bearer token is
+                   only a fallback for file:// or a cross-site http setup
+                   where cookies are not sent. */
+                try {
+                    const probe = await orgApiRequest(base, '/api/org/me', {});
+                    if (probe && probe.user) onSession({ ...s, token: '' });
+                } catch (e) { }
                 loadData(result.token);
                 return s;
             }
@@ -17595,9 +17622,15 @@
                 }));
                 if (!r) return;
                 if (r.tempPassword) setIssued(prev => [...prev, { email: r.member.email, password: r.tempPassword }]);
+                if (r.inviteToken) {
+                    setMemberInvite({ email: r.member.email, role: r.member.role, url: orgShareUrl(shareBase, r.inviteToken) });
+                    addToast('That email already has an account - a single-use invite link was created instead.', 'success');
+                } else {
+                    setMemberInvite(null);
+                    addToast((r.member.name) + ' added to ' + (session && session.org ? session.org.name : 'the organization') + ' ✓', 'success');
+                }
                 setNewMember({ name: '', email: '', role: 'member', password: '' });
                 await loadData();
-                addToast((r.member.name) + ' added to ' + (session && session.org ? session.org.name : 'the organization') + ' ✓', 'success');
             }
 
             async function applyMemberRole(member, role) {
@@ -17678,7 +17711,7 @@
 
             async function createBoardShareLink(board) {
                 const r = await runAction(() => orgApiRequest(base, '/api/org/share-link', {
-                    method: 'POST', token, body: { kind: 'board', boardId: board.id }
+                    method: 'POST', token, body: { kind: 'board', boardId: board.id, maxUses: Number(linkUses) }
                 }));
                 if (!r) return;
                 setFreshLink({ boardId: board.id, url: orgShareUrl(shareBase, r.token) });
@@ -17687,7 +17720,7 @@
 
             async function createOrgShareLink() {
                 const r = await runAction(() => orgApiRequest(base, '/api/org/share-link', {
-                    method: 'POST', token, body: { kind: 'org' }
+                    method: 'POST', token, body: { kind: 'org', maxUses: Number(linkUses) }
                 }));
                 if (!r) return;
                 setFreshLink({ boardId: null, url: orgShareUrl(shareBase, r.token) });
@@ -18356,10 +18389,15 @@
                                                             Anyone with the link first becomes a member of {session && session.org ? session.org.name : 'your organization'},
                                                             then gets access to this board. Links expire after 30 days.
                                                         </p>
-                                                        <button className="btn primary" style={{ padding: '4px 12px', fontSize: 11 }} disabled={busy}
-                                                            onClick={() => createBoardShareLink(board)}>
-                                                            <Icon name="Share2" size="1em" /> Create share link
-                                                        </button>
+                                                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                                                            <button className="btn primary" style={{ padding: '4px 12px', fontSize: 11 }} disabled={busy}
+                                                                onClick={() => createBoardShareLink(board)}>
+                                                                <Icon name="Share2" size="1em" /> Create share link
+                                                            </button>
+                                                            <PillSelect ariaLabel="Link uses" value={linkUses} style={{ width: 104 }}
+                                                                options={[{ value: '1', label: '1 use' }, { value: '10', label: '10 uses' }, { value: '25', label: '25 uses' }, { value: '100', label: '100 uses' }]}
+                                                                onChange={setLinkUses} />
+                                                        </div>
                                                         {freshLink && freshLink.boardId === board.id && (
                                                             <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
                                                                 <input style={{ ...inputStyle, flex: 1 }} readOnly value={freshLink.url} />
@@ -18371,7 +18409,7 @@
                                                         {(boardLinks[board.id] || []).map(link => (
                                                             <div key={link.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 11, marginTop: 6, flexWrap: 'wrap' }}>
                                                                 <span style={{ color: 'var(--text3)' }}>
-                                                                    Created {new Date(link.createdAt).toLocaleDateString()} · expires {new Date(link.expiresAt).toLocaleDateString()}
+                                                                    Created {new Date(link.createdAt).toLocaleDateString()} · expires {new Date(link.expiresAt).toLocaleDateString()} · used {link.uses || 0}/{link.maxUses == null ? '∞' : link.maxUses}
                                                                 </span>
                                                                 {link.revoked
                                                                     ? <span style={{ color: 'var(--red)', fontWeight: 600 }}>Revoked</span>
@@ -18400,9 +18438,14 @@
                                                     {session && session.org ? session.org.name : 'your organization'} as a member.
                                                     They only see boards an owner or admin adds them to. Expires in 30 days.
                                                 </p>
-                                                <button className="btn primary" style={{ padding: '4px 12px', fontSize: 11 }} disabled={busy} onClick={createOrgShareLink}>
-                                                    <Icon name="Share2" size="1em" /> Create organization invite link
-                                                </button>
+                                                <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                                                    <button className="btn primary" style={{ padding: '4px 12px', fontSize: 11 }} disabled={busy} onClick={createOrgShareLink}>
+                                                        <Icon name="Share2" size="1em" /> Create organization invite link
+                                                    </button>
+                                                    <PillSelect ariaLabel="Link uses" value={linkUses} style={{ width: 104 }}
+                                                        options={[{ value: '1', label: '1 use' }, { value: '10', label: '10 uses' }, { value: '25', label: '25 uses' }, { value: '100', label: '100 uses' }]}
+                                                        onChange={setLinkUses} />
+                                                </div>
                                                 {freshLink && !freshLink.boardId && (
                                                     <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
                                                         <input style={{ ...inputStyle, flex: 1 }} readOnly value={freshLink.url} />
@@ -18414,7 +18457,8 @@
                                                 {orgLinks.map(link => (
                                                     <div key={link.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 11, marginTop: 6, flexWrap: 'wrap' }}>
                                                         <span style={{ color: 'var(--text3)' }}>
-                                                            Created {new Date(link.createdAt).toLocaleDateString()} · expires {new Date(link.expiresAt).toLocaleDateString()}
+                                                            Created {new Date(link.createdAt).toLocaleDateString()} · expires {new Date(link.expiresAt).toLocaleDateString()} · used {link.uses || 0}/{link.maxUses == null ? '∞' : link.maxUses}
+                                                            {link.kind === 'member' ? ' · member invite (' + roleLabel(link.role) + ')' : ''}
                                                         </span>
                                                         {link.revoked
                                                             ? <span style={{ color: 'var(--red)', fontWeight: 600 }}>Revoked</span>
@@ -18500,6 +18544,19 @@
                                                         <Icon name="UserPlus" size="1em" /> Add member
                                                     </button>
                                                 </div>
+                                                {memberInvite && (
+                                                    <div style={{ marginTop: 10, padding: 10, border: '1px solid var(--amber)', borderRadius: 8, background: 'var(--amber-dim)', fontSize: 12 }}>
+                                                        <div style={{ fontWeight: 700, marginBottom: 4 }}>
+                                                            Invite link for {memberInvite.email} ({roleLabel(memberInvite.role)}) — share it with them, it works once:
+                                                        </div>
+                                                        <div style={{ display: 'flex', gap: 6 }}>
+                                                            <input style={{ ...inputStyle, flex: 1 }} readOnly value={memberInvite.url} />
+                                                            <button className="btn" style={{ padding: '4px 10px', fontSize: 11 }} onClick={() => copyShareUrl(memberInvite.url)}>
+                                                                {linkCopied ? '✓ Copied' : 'Copy'}
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                )}
                                             </div>
                                         )}
                                     </div>
@@ -18685,6 +18742,8 @@
             try {
                 res = await fetch(base + pathName, {
                     method,
+                    /* send the httpOnly session cookie when the browser has one */
+                    credentials: 'include',
                     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
                     body: body == null ? undefined : JSON.stringify(body)
                 });
@@ -18702,7 +18761,8 @@
         function orgSessionLoad() {
             try {
                 const s = JSON.parse(localStorage.getItem('daily_org_session') || 'null');
-                return s && s.token && s.org && s.user ? s : null;
+                /* a token is optional: cookie sessions keep only org + user */
+                return s && s.org && s.user ? s : null;
             } catch (e) { return null; }
         }
 
@@ -22756,7 +22816,7 @@
         }
 
         /* ── Calm home screen ── */
-        const HOME_TOOL_IDS = ['fakedata', 'json', 'api', 'xml', 'yaml', 'regex', 'sql', 'encoding', 'case', 'diff', 'base64', 'ocr', 'diagrams', 'files', 'pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem', 'calendar', 'ai', 'drawing', 'scratch', 'hr-survey', 'hr-poll', 'personal-vault', 'personal-split', 'personal-conversion'];
+        const HOME_TOOL_IDS = ['fakedata', 'json', 'api', 'xml', 'yaml', 'regex', 'sql', 'encoding', 'case', 'diff', 'base64', 'ocr', 'diagrams', 'files', 'pdf', 'image', 'color', 'typo', 'layout', 'effects', 'assets', 'designsystem', 'calendar', 'ai', 'drawing', 'scratch', 'hr-survey', 'hr-poll', 'personal-vault', 'personal-split', 'personal-conversion', 'personal-units'];
         const HOME_CUSTOM_QUOTES = [
             'Small steps, taken daily, quietly change everything.',
             'Calm is not doing less. It is doing the right things, one at a time.',
@@ -24307,6 +24367,7 @@
             const [showPersonalVault, setShowPersonalVault] = useState(false);
             const [showPersonalSplit, setShowPersonalSplit] = useState(false);
             const [showPersonalConversion, setShowPersonalConversion] = useState(false);
+            const [showPersonalUnits, setShowPersonalUnits] = useState(false);
             /* Arriving from a Splitwise group-share link (group-share.html set
                this flag after saving the joined group): open Splitwise once. */
             useEffect(() => {
@@ -24342,6 +24403,7 @@
             const voiceNetToastRef = useRef(false);
             const voiceLastCmdRef = useRef(null);
             const voicePendingRef = useRef(null);
+            const voiceChoicesRef = useRef([]);
             const [showCommandPalette, setShowCommandPalette] = useState(false);
             const [paletteRecents, setPaletteRecents] = useState(() => {
                 try { const v = JSON.parse(localStorage.getItem('daily_palette_recents') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
@@ -24954,6 +25016,55 @@
                up to localStorage so a crash mid-org-board cannot lose it
                (organization data itself is safe in the DB). Individual
                mode is never touched when orgBoardRef is null. */
+            /* Merge the server copy with local edits by id, so a concurrent
+               save cannot throw away either side's work. Deleted cards can
+               reappear: edits win over deletions on purpose. */
+            function mergeOrgBoard(serverData, localData) {
+                const serverCards = (serverData && serverData.cards) || {};
+                const localCards = (localData && localData.cards) || {};
+                const cards = {};
+                const keys = new Set([...Object.keys(serverCards), ...Object.keys(localCards)]);
+                keys.forEach(key => {
+                    const byId = new Map();
+                    (Array.isArray(serverCards[key]) ? serverCards[key] : []).forEach(card => { if (card && card.id) byId.set(card.id, card); });
+                    (Array.isArray(localCards[key]) ? localCards[key] : []).forEach(card => { if (card && card.id) byId.set(card.id, card); });
+                    cards[key] = [...byId.values()];
+                });
+                const colsById = new Map();
+                (serverData && Array.isArray(serverData.cols) ? serverData.cols : []).forEach(col => { if (col && col.id) colsById.set(col.id, col); });
+                (localData && Array.isArray(localData.cols) ? localData.cols : []).forEach(col => { if (col && col.id) colsById.set(col.id, col); });
+                return { cols: [...colsById.values()], cards };
+            }
+
+            /* Save with optimistic concurrency. On 409 another member saved
+               first: fetch their version, merge both, retry once. */
+            async function persistOrgBoard(info, applyMerged) {
+                if (!info || !orgSession) return false;
+                const base = orgSession.relay || orgRelayBase;
+                const send = (data, version) => orgApiRequest(base, '/api/org/boards/' + info.id, {
+                    method: 'PUT', token: orgSession.token,
+                    body: { boardData: data, boardVersion: version }
+                });
+                try {
+                    const saved = await send({ cols: colsRef.current, cards: cardsRef.current }, info.version);
+                    info.version = saved.version;
+                    return true;
+                } catch (error) {
+                    if (error.status !== 409) throw error;
+                    const latest = await orgApiRequest(base, '/api/org/boards/' + info.id, { token: orgSession.token });
+                    const merged = mergeOrgBoard(latest.boardData, { cols: colsRef.current, cards: cardsRef.current });
+                    const saved = await send(merged, latest.version);
+                    info.version = saved.version;
+                    if (applyMerged) {
+                        orgSkipSaveRef.current = true;
+                        setCols(merged.cols);
+                        setCards(merged.cards);
+                    }
+                    addToast('Another member changed this board — both versions were merged.', 'success');
+                    return true;
+                }
+            }
+
             async function openOrgBoard(boardId) {
                 if (orgBoardRef.current) {
                     addToast('Close the current organization board first.', 'error');
@@ -24986,7 +25097,7 @@
                     syncEngine.replace(fresh.getRecords(), false);
                     setOpenCard(null);
                     applySyncView();
-                    const info = { id: detail.id, name: detail.name, members: detail.members || [] };
+                    const info = { id: detail.id, name: detail.name, members: detail.members || [], version: detail.version };
                     orgBoardRef.current = info;
                     setOrgBoard(info);
                     orgSkipSaveRef.current = true;
@@ -25003,11 +25114,7 @@
                 if (!info || !orgSession) return false;
                 captureSyncChanges();
                 try {
-                    const base = orgSession.relay || orgRelayBase;
-                    await orgApiRequest(base, '/api/org/boards/' + info.id, {
-                        method: 'PUT', token: orgSession.token,
-                        body: { boardData: { cols: colsRef.current, cards: cardsRef.current } }
-                    });
+                    await persistOrgBoard(info, false);
                 } catch (error) {
                     addToast('Could not save the organization board: ' + error.message + ' — it stays open so nothing is lost.', 'error');
                     return false;
@@ -25028,11 +25135,8 @@
                 orgSaveTimer.current = setTimeout(() => {
                     const info = orgBoardRef.current;
                     if (!info || !orgSession) return;
-                    const base = orgSession.relay || orgRelayBase;
-                    orgApiRequest(base, '/api/org/boards/' + info.id, {
-                        method: 'PUT', token: orgSession.token,
-                        body: { boardData: { cols: colsRef.current, cards: cardsRef.current } }
-                    }).catch(error => addToast('Organization board save failed: ' + error.message, 'error'));
+                    persistOrgBoard(info, true)
+                        .catch(error => addToast('Organization board save failed: ' + error.message, 'error'));
                 }, 800);
                 return () => clearTimeout(orgSaveTimer.current);
             }, [cols, cards, orgSession]);
@@ -25559,7 +25663,7 @@
                     if (e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
                     if (quickMove || openCard || addCardCol || showAddCol || showShortcuts || showEditor || showDraw
                         || showAi || showKroki || showBase64 || showPdf || showImage || showFileSharing || showJson || showCalendar
-                        || showOcr || showDiff || showXml || showYaml || showRegex || showSql || showApi || showCase || showEncoding || showFakeData || showDevToolkit || showPoker || showTeamPanelState || showCommandPalette || showColor || showTypography || showLayout || showEffects || showAssets || showDesignSystem || showHrSurvey || showHrPoll || showPersonalVault || showPersonalSplit || showPersonalConversion
+                        || showOcr || showDiff || showXml || showYaml || showRegex || showSql || showApi || showCase || showEncoding || showFakeData || showDevToolkit || showPoker || showTeamPanelState || showCommandPalette || showColor || showTypography || showLayout || showEffects || showAssets || showDesignSystem || showHrSurvey || showHrPoll || showPersonalVault || showPersonalSplit || showPersonalConversion || showPersonalUnits
                         || showSyncModal || (activeRoom && conflicts.length && showConflicts) || openFeatureCategory || mobileFeatureMenuOpen) return;
                     const feature = APP_FEATURES.find(item => item.key === e.key.toLowerCase());
                     if (!feature) return;
@@ -25724,6 +25828,7 @@
                     'personal-vault': () => setShowPersonalVault(true),
                     'personal-split': () => setShowPersonalSplit(true),
                     'personal-conversion': () => setShowPersonalConversion(true),
+                    'personal-units': () => setShowPersonalUnits(true),
                     shortcuts: () => setShowShortcuts(true),
                 };
                 if (id === 'organization') closeFeaturePanels();
@@ -26452,18 +26557,33 @@
                     addToast('Wait for the final commit before using voice commands.', 'error');
                     return;
                 }
+                /* Spoken phrases like "hey daily, open units" still parse: the
+                   wake words and politeness are stripped before matching. */
+                const spoken = VC.stripWakeAndPoliteness(String(transcript).trim()) || String(transcript).trim();
+                const openChoice = (choice) => {
+                    if (!choice) { addToast('Nothing to pick yet — say a command first.', 'info'); return; }
+                    if (choice.featureId) {
+                        closeFeaturePanels(); runFeature(choice.featureId);
+                        addToast('Opening ' + (choice.label || choice.featureId), 'success');
+                    } else if (choice.cardId) {
+                        const card = (cardsRef.current[choice.colId] || []).find(x => x.id === choice.cardId);
+                        if (!card) { addToast('That card no longer exists.', 'error'); return; }
+                        rememberLastCard(card, choice.colId);
+                        setBaseView('board'); setOpenCard(card); setOpenCardCol(choice.colId);
+                    }
+                };
                 const cmdCtx = {
                     cols: colsRef.current, cards: cardsRef.current, features: APP_FEATURES,
                     openCard: openCardRef.current, openCardCol: openCardRef.current ? (Object.keys(cardsRef.current).find(k => (cardsRef.current[k] || []).some(x => x.id === openCardRef.current.id)) || '') : ''
                 };
-                let cmd = VC.parseVoiceCommand(transcript, cmdCtx);
+                let cmd = VC.parseVoiceCommand(spoken, cmdCtx);
                 /* Accuracy: if the recogniser's first guess doesn't parse to a
                    real command, try its other candidate transcripts before
                    giving up — the first actionable one wins. */
-                const STRONG = { 'move-card': 1, 'create-card': 1, 'open-card': 1, 'open-feature': 1, 'navigate': 1, 'search': 1, 'close': 1, 'stop': 1 };
+                const STRONG = { 'move-card': 1, 'create-card': 1, 'open-card': 1, 'open-feature': 1, 'navigate': 1, 'search': 1, 'close': 1, 'stop': 1, 'delete-card': 1, 'rename-card': 1, 'set-priority': 1 };
                 if (!STRONG[cmd.type] && Array.isArray(alternatives)) {
                     for (const alt of alternatives) {
-                        if (!alt || alt === transcript) continue;
+                        if (!alt || alt === spoken) continue;
                         const altCmd = VC.parseVoiceCommand(alt, cmdCtx);
                         if (STRONG[altCmd.type]) { cmd = altCmd; setVoiceText(alt); break; }
                     }
@@ -26501,15 +26621,47 @@
                         if (!cmd.fromCol) { addToast('Could not find that card on the board.', 'error'); return; }
                         onMoveCard(cmd.cardId, cmd.fromCol, cmd.toCol);
                         return;
+                    case 'delete-card':
+                        onDeleteCard(cmd.cardId);
+                        return;
+                    case 'rename-card':
+                        onLiveCardChange(cmd.cardId, { task: cmd.newTitle });
+                        addToast('Renamed to “' + cmd.newTitle + '”', 'success');
+                        return;
+                    case 'set-priority':
+                        onLiveCardChange(cmd.cardId, { priority: cmd.priority });
+                        addToast('Priority set to ' + cmd.priority, 'success');
+                        return;
+                    case 'pick':
+                        openChoice(voiceChoicesRef.current[cmd.index]);
+                        voiceChoicesRef.current = [];
+                        return;
+                    case 'confirm':
+                        openChoice(voiceChoicesRef.current[0]);
+                        voiceChoicesRef.current = [];
+                        return;
+                    case 'cancel':
+                        voiceChoicesRef.current = [];
+                        addToast('Okay, cancelled.', 'info');
+                        return;
+                    case 'help':
+                        addToast('Try: “open units” · “move Buy milk to Done” · “create card Buy milk” · “delete card Buy milk” · “rename card Buy milk to Groceries” · “set priority of Buy milk to P1” · “search for milk” · “go to board” · “stop listening”.', 'info');
+                        return;
                     case 'ambiguous':
                         /* Toast only — never touch board search: filtering the board
                            by a guessed query hid every card (blank dashboard).
-                           Guidance, not an error: logo-blue info toast; red is for failures. */
+                           Guidance, not an error: logo-blue info toast; red is for failures.
+                           The matches are remembered so “first one” / “yes” picks one. */
+                        voiceChoicesRef.current = Array.isArray(cmd.matches) ? cmd.matches : [];
                         addToast(cmd.message, 'info');
                         return;
+                    case 'unknown':
+                        if (Array.isArray(cmd.suggestions) && cmd.suggestions.length) voiceChoicesRef.current = cmd.suggestions;
+                        addToast(cmd.message || ('Did not understand: “' + spoken + '”'), 'info');
+                        return;
                     default:
-                        /* unknown / clarifying / not-found: guidance, not an error */
-                        addToast(cmd.message || ('Did not understand: “' + transcript + '”'), 'info');
+                        /* clarifying / not-found: guidance, not an error */
+                        addToast(cmd.message || ('Did not understand: “' + spoken + '”'), 'info');
                 }
                 } catch (e) {
                     try { console.error('[Daily voice] command failed:', e); } catch (err) { }
@@ -26519,6 +26671,19 @@
             useEffect(() => { voiceExecRef.current = executeVoiceCommand; });
 
             useEffect(() => () => { voiceWantRef.current = false; clearTimeout(voiceRestartRef.current); try { voiceRecRef.current?.abort(); } catch (e) { } }, []);
+
+            /* Chrome stops recognition while the tab is hidden: resume when the
+               user comes back, so listening continues without tapping again. */
+            useEffect(() => {
+                const onVis = () => {
+                    if (document.visibilityState === 'visible' && voiceWantRef.current && !voiceRecRef.current) {
+                        voiceBackoffRef.current = 120;
+                        startVoiceSession();
+                    }
+                };
+                document.addEventListener('visibilitychange', onVis);
+                return () => document.removeEventListener('visibilitychange', onVis);
+            }, []);
 
             /* Ask for the microphone ONCE, then keep it: once the browser
                grant exists (or we remember an earlier grant in localStorage)
@@ -26623,7 +26788,7 @@
                 rec.lang = navigator.language || 'en-US';
                 rec.continuous = true;
                 rec.interimResults = true;
-                rec.maxAlternatives = 3; /* alternatives let us pick a parseable hearing over the first guess */
+                rec.maxAlternatives = 5; /* more alternatives let us pick a parseable hearing over the first guess */
                 rec.onresult = event => {
                     try {
                         voiceBackoffRef.current = 250; /* session is alive: reset restart delay */
@@ -26636,6 +26801,9 @@
                             const alts = [];
                             for (let j = 0; j < r.length; j++) {
                                 const t = r[j] && r[j].transcript;
+                                /* drop very low-confidence guesses (Chrome reports 0 when it has none) */
+                                const conf = r[j] && r[j].confidence;
+                                if (j > 0 && typeof conf === 'number' && conf > 0 && conf < 0.35) continue;
                                 if (t && t.trim()) alts.push(t.trim());
                             }
                             if (!alts.length) continue;
@@ -26688,6 +26856,9 @@
                         } else if (event.error === 'audio-capture') {
                             stopVoice();
                             addToast('No microphone found on this device.', 'error');
+                        } else if (event.error === 'no-speech') {
+                            /* silence: restart quickly instead of backing off */
+                            voiceBackoffRef.current = 120;
                         }
                         /* 'no-speech' / 'aborted': onend restarts while still wanted */
                     } catch (e) {
@@ -26835,7 +27006,7 @@
                 diagrams: showKroki, json: showJson, xml: showXml, yaml: showYaml,
                 regex: showRegex, sql: showSql, api: showApi, encoding: showEncoding, fakedata: showFakeData, devtoolkit: showDevToolkit, poker: showPoker, team: showTeamPanelState,
                 case: showCase, calendar: showCalendar, 'hr-survey': showHrSurvey, 'hr-poll': showHrPoll,
-                'personal-vault': showPersonalVault, 'personal-split': showPersonalSplit, 'personal-conversion': showPersonalConversion, organization: showOrgPanel,
+                'personal-vault': showPersonalVault, 'personal-split': showPersonalSplit, 'personal-conversion': showPersonalConversion, 'personal-units': showPersonalUnits, organization: showOrgPanel,
             };
             const featureViewSetters = {
                 scratch: setShowEditor, drawing: setShowDraw, ai: setShowAi, ocr: setShowOcr,
@@ -26845,7 +27016,7 @@
                 diagrams: setShowKroki, json: setShowJson, xml: setShowXml, yaml: setShowYaml,
                 regex: setShowRegex, sql: setShowSql, api: setShowApi, encoding: setShowEncoding, fakedata: setShowFakeData, devtoolkit: setShowDevToolkit, poker: setShowPoker, team: setShowTeamPanelState,
                 case: setShowCase, calendar: setShowCalendar, 'hr-survey': setShowHrSurvey, 'hr-poll': setShowHrPoll,
-                'personal-vault': setShowPersonalVault, 'personal-split': setShowPersonalSplit, 'personal-conversion': setShowPersonalConversion, organization: setShowOrgPanel,
+                'personal-vault': setShowPersonalVault, 'personal-split': setShowPersonalSplit, 'personal-conversion': setShowPersonalConversion, 'personal-units': setShowPersonalUnits, organization: setShowOrgPanel,
             };
             const activeFeatureView = Object.keys(featureViewFlags).find(id => featureViewFlags[id]) || null;
             const activeView = activeFeatureView || baseView;
@@ -26918,6 +27089,7 @@
                 { icon: 'Vault', label: 'Vault', action: () => runFeature('personal-vault') },
                 { icon: 'ArrowRightLeft', label: 'Splitwise', action: () => runFeature('personal-split') },
                 { icon: 'Repeat', label: 'Conversion', action: () => runFeature('personal-conversion') },
+                { icon: 'Ruler', label: 'Units', action: () => runFeature('personal-units') },
                 { icon: 'Database', label: 'SQL Formatter', action: () => setShowSql(true) },
                 { icon: 'Send', label: 'API Request Tester', action: () => setShowApi(true) },
                 { icon: 'Dices', label: 'Fake Test Data Generator', action: () => setShowFakeData(true) },
@@ -27169,7 +27341,7 @@
                             <span className="voice-pill-title">Listening</span>
                             {voiceText
                                 ? <span className="voice-pill-heard">“{voiceText}”</span>
-                                : <span className="voice-pill-hint">Try: “move Buy milk to Done” · “create card Buy milk”<br />“open card Buy milk” · “open JSON formatter” · “go to board”</span>}
+                                : <span className="voice-pill-hint">Try: “open units” · “move Buy milk to Done” · “create card Buy milk”<br />“delete card Buy milk” · “next column” · “go to board”</span>}
                         </span>
                         <button className="ibtn voice-pill-stop" onClick={toggleVoice} aria-label="Stop listening" title="Stop listening"><Icon name="X" size={14} /></button>
                     </div>}
@@ -27338,6 +27510,7 @@
                     {(showPersonalVault || mountedViews.has('personal-vault')) && window.DailyPersonalTools && window.DailyPersonalTools.Vault && <div className={'feature-view-host' + (activeFeatureView === 'personal-vault' ? '' : ' is-hidden')}><window.DailyPersonalTools.Vault Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('personal-vault', setShowPersonalVault)} addToast={addToast} guestSession={guestSession} orgSession={orgSession} personalSession={personalSession} relayBase={orgRelayBase} displayName={displayName} onGuestSignIn={ensureGuest} onOpenAccount={() => openAccountPanel('personal')} onOpenGuestAccount={openGuestAccount} /></div>}
                     {(showPersonalSplit || mountedViews.has('personal-split')) && window.DailyPersonalTools && window.DailyPersonalTools.Splitwise && <div className={'feature-view-host' + (activeFeatureView === 'personal-split' ? '' : ' is-hidden')}><window.DailyPersonalTools.Splitwise Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('personal-split', setShowPersonalSplit)} addToast={addToast} guestSession={guestSession} orgSession={orgSession} personalSession={personalSession} relayBase={orgRelayBase} displayName={displayName} onGuestSignIn={ensureGuest} onOpenAccount={() => openAccountPanel('personal')} /></div>}
                     {(showPersonalConversion || mountedViews.has('personal-conversion')) && window.DailyPersonalTools && window.DailyPersonalTools.Conversion && <div className={'feature-view-host' + (activeFeatureView === 'personal-conversion' ? '' : ' is-hidden')}><window.DailyPersonalTools.Conversion Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('personal-conversion', setShowPersonalConversion)} addToast={addToast} /></div>}
+                    {(showPersonalUnits || mountedViews.has('personal-units')) && window.DailyPersonalTools && window.DailyPersonalTools.Units && <div className={'feature-view-host' + (activeFeatureView === 'personal-units' ? '' : ' is-hidden')}><window.DailyPersonalTools.Units Panel={FloatingPanel} Icon={Icon} onClose={() => unmountFeatureView('personal-units', setShowPersonalUnits)} /></div>}
                     {(showFileSharing || mountedViews.has('files')) && <div className={'feature-view-host' + (activeFeatureView === 'files' ? '' : ' is-hidden')}><window.DailyFileSharing Panel={FloatingPanel} serverUrl={serverUrl} onClose={() => unmountFeatureView('files', setShowFileSharing)} /></div>}
                     </main>
                     {!activeFeatureView && baseView === 'board' && <button className="fab" data-tour="fab" onClick={() => runFeature('card')} title="New card (N)" aria-label="New card (N)">
