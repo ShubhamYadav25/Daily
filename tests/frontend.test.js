@@ -295,6 +295,9 @@ test('shape pre-scan finds a barcode band and a QR module cluster, and ignores b
     assert.ok(band, 'barcode band should be found');
     assert.ok(band.sx <= 320 && band.sx + band.sw >= 960, JSON.stringify(band));
     assert.ok(band.sy < 360 && band.sy + band.sh > 600, JSON.stringify(band));
+    assert.ok(band.hx >= band.sx && band.hx + band.hw <= band.sx + band.sw, JSON.stringify(band));
+    assert.ok(band.hy >= band.sy && band.hy + band.hh <= band.sy + band.sh, JSON.stringify(band));
+    assert.ok(band.hw < band.sw && band.hh < band.sh, 'highlight box should hug the bars, tighter than the decode region');
 
     const qr = scanShapeFor('qr', set => {
         for (let y = 70; y < 170; y++) for (let x = 110; x < 210; x++) if ((Math.floor(x / 8) + Math.floor(y / 8)) % 2 === 0) set(x, y, 0);
@@ -305,6 +308,30 @@ test('shape pre-scan finds a barcode band and a QR module cluster, and ignores b
 
     assert.equal(scanShapeFor('barcode', () => { }), null);
     assert.equal(scanShapeFor('qr', () => { }), null);
+});
+
+test('scanner enhancement stretches contrast and multi-code dedupe keeps reading order', () => {
+    const ctx = {};
+    vm.createContext(ctx);
+    const start = source.indexOf('function enhanceScanPixels(');
+    assert.ok(start !== -1, 'enhanceScanPixels should exist');
+    vm.runInContext(source.slice(start, source.indexOf('function prepOcrImage(', start)), ctx);
+    const w = 4, data = new Uint8ClampedArray([
+        100, 100, 100, 255, 100, 100, 100, 255, 156, 156, 156, 255, 156, 156, 156, 255
+    ]);
+    const out = ctx.enhanceScanPixels(data, w, 1);
+    assert.equal(out.length, data.length);
+    assert.equal(out[3], 255);
+    assert.equal(out[0], 0);
+    assert.equal(out[8], 255);
+    assert.equal(
+        JSON.stringify(ctx.dedupeScanCodes([
+            { data: 'b', x: 0.7, y: 0.1 }, { data: 'a', x: 0.1, y: 0.1 },
+            { data: 'b', x: 0.2, y: 0.9 }, { data: 'c', x: 0.5, y: 0.5 }
+        ])),
+        JSON.stringify(['a', 'b', 'c'])
+    );
+    assert.equal(ctx.scanTileRegions().length, 9);
 });
 
 function jsonGraphHarness() {
@@ -519,8 +546,18 @@ test('fast boot: animated boot icon, parallel script prefetch, network-first nav
     assert.ok(source.includes('class="boot-icon"'));
     assert.ok(source.includes('@keyframes bootIconReveal'));
     assert.ok(source.includes('Promise.all(SCRIPTS.map(function (spec)'));
-    assert.ok(source.includes('daily-shell-v12'));
-    assert.ok(source.includes("e.request.mode==='navigate'"));
+    assert.ok(source.includes("navigator.serviceWorker.register('./sw.js')"));
+    assert.equal(source.includes('daily-shell-v14'), false);
+    const swSource = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+    assert.ok(swSource.includes('daily-shell-v17'));
+    assert.ok(swSource.includes('daily-offline-v12'));
+    assert.ok(swSource.includes('url.origin !== self.location.origin'));
+    assert.ok(source.includes('daily_prefetch_basics_at'));
+    assert.ok(source.includes('staleWeather'));
+    assert.ok(source.includes("url: './vendor/react.production.min.js'"));
+    assert.ok(source.includes("url: './vendor/babel.min.js'"));
+    assert.equal(source.includes('https://unpkg.com/react@'), false);
+    assert.ok(swSource.includes("request.mode === 'navigate'"));
     assert.ok(source.includes('<script defer src="./src/core/pill-select.js"></script>'));
     /* Boot logo animation: 3D tile reveal, masked letter rise, dropping dot,
        static aurora backdrop, and a reduced-motion fallback. */
@@ -1475,6 +1512,9 @@ test('scratch pad has find replace, slash commands, outline and tab powers', () 
     assert.ok(source.includes('cal2-holiday-head'));
     assert.ok(source.includes('daily_holidays_expanded'));
     assert.ok(source.includes('daily_holiday_countries_v1'));
+    assert.ok(source.includes("entry.source === 'Saved list'"), 'fallback holiday entries stay retryable, live entries are permanent');
+    assert.ok(!source.includes("Date.now() - entry.fetchedAt > 30 * 864e5"), 'live holiday entries never expire by age');
+    assert.ok(!source.includes("Date.now() - w.fetchedAt < 30 * 864e5"), 'holiday countries/feed caches have no expiry');
     assert.ok(source.includes('calBundledIndiaObservances'));
     assert.ok(source.includes('caldays.com/api/holidays'));
     assert.ok(source.includes('holidayexplore.com/api/v1/holidays'));
@@ -1549,59 +1589,30 @@ test('calendar CSV merge adds new events and skips duplicates', () => {
     assert.equal(merged.added[0].repeat, 'none');
 });
 
-test('Google Calendar events map to Daily events and merge without duplicates', () => {
+test('external (ICS) calendar events merge without duplicates and keep their id on update', () => {
     const h = calCsvHarness();
-    let n = 0;
-    const makeId = () => 'id' + (++n);
-    const timed = h.mapGoogleCalendarEvent({
-        id: 'ev1', status: 'confirmed', summary: 'Design review', location: 'Room 4',
-        description: 'Bring mockups', htmlLink: 'https://calendar.google.com/x',
-        start: { dateTime: '2026-12-20T10:30:00+05:30' }, end: { dateTime: '2026-12-20T11:30:00+05:30' },
-        attendees: [{ email: 'a@x.com' }, { email: 'b@x.com' }]
-    }, 'primary@google.com', makeId);
-    assert.equal(timed.title, 'Design review');
-    assert.equal(timed.date, '2026-12-20');
-    assert.equal(timed.time, '10:30');
-    assert.equal(timed.endTime, '11:30');
-    assert.equal(timed.category, 'Meeting');
-    assert.equal(timed.source, 'Google Calendar');
-    assert.equal(timed.externalId, 'google:primary@google.com:ev1');
-    assert.ok(timed.notes.includes('Location: Room 4'));
-
-    const allDay = h.mapGoogleCalendarEvent({
-        id: 'ev2', status: 'confirmed', summary: 'Holiday',
-        start: { date: '2026-12-25' }, end: { date: '2026-12-26' }
-    }, 'primary@google.com', makeId);
-    assert.equal(allDay.date, '2026-12-25');
-    assert.equal(allDay.time, '');
-    assert.equal(allDay.allDay, true);
-    assert.equal(h.mapGoogleCalendarEvent({ id: 'ev3', status: 'cancelled', start: { date: '2026-12-25' } }, 'c', makeId), null);
-
+    const timed = {
+        id: 'id1', title: 'Design review', date: '2026-12-20', time: '10:30', endTime: '11:30',
+        allDay: false, notes: 'Location: Room 4', repeat: 'none', notifyBefore: 0,
+        category: 'Meeting', source: 'Microsoft / Teams calendar (link)',
+        externalId: 'ics:src1:ev1:U1766213400000'
+    };
+    const allDay = {
+        id: 'id2', title: 'Holiday', date: '2026-12-25', time: '', endTime: '',
+        allDay: true, notes: '', repeat: 'none', notifyBefore: 0,
+        category: 'Work', source: 'Google Calendar (link)',
+        externalId: 'ics:src2:ev2:D20261225'
+    };
     const first = h.mergeExternalCalendarEvents([], [timed, allDay]);
     assert.equal(first.added, 2);
     assert.equal(first.updated, 0);
-    timed.title = 'Design review v2';
-    const second = h.mergeExternalCalendarEvents(first.events, [timed]);
+    const renamed = { ...timed, title: 'Design review v2' };
+    const second = h.mergeExternalCalendarEvents(first.events, [renamed]);
     assert.equal(second.added, 0);
     assert.equal(second.updated, 1);
     assert.equal(second.events.length, 2);
     assert.equal(second.events[0].title, 'Design review v2');
     assert.equal(second.events[0].id, first.events[0].id);
-});
-
-test('Slack scheduled messages map to Daily events', () => {
-    const h = calCsvHarness();
-    let n = 0;
-    const mapped = h.mapSlackScheduledMessage({
-        scheduled_message_id: 'Q123', channel_id: 'C1', post_at: 1797225000,
-        text: 'Ship the release\nSecond line of the message'
-    }, () => 'id' + (++n));
-    assert.equal(mapped.title, 'Ship the release');
-    assert.equal(mapped.source, 'Slack');
-    assert.equal(mapped.externalId, 'slack:Q123');
-    assert.equal(mapped.color, '#b07cc6');
-    assert.ok(mapped.date >= '2026-01-01');
-    assert.equal(h.mapSlackScheduledMessage({ text: 'no time' }, () => 'x'), null);
 });
 
 test('calendar exposes a collapsed CSV import that keeps the saved CSV', () => {
@@ -1610,12 +1621,12 @@ test('calendar exposes a collapsed CSV import that keeps the saved CSV', () => {
     assert.ok(source.includes('parseCalendarCsv'));
     assert.ok(source.includes('aria-label="Import events"'));
     assert.ok(!source.includes('>Mini calendar<'), 'mini calendar removed from the events screen sidebar');
-    assert.ok(source.includes('Connect & sync Google Calendar'));
-    assert.ok(source.includes('https://www.googleapis.com/auth/calendar.readonly'));
-    assert.ok(source.includes('chat.scheduledMessages.list'));
     assert.ok(source.includes('aria-label="Connected calendars"'));
-    assert.ok(source.includes("code === 'invalid_client'"));
-    assert.ok(source.includes('apps\\.googleusercontent\\.com'));
+    assert.ok(source.includes('Calendar links (.ics) — Google & Teams'));
+    assert.ok(source.includes('Paste a secret ICS link'));
+    assert.ok(source.includes('Publish calendar'));
+    assert.ok(!source.includes('Connect & sync Google Calendar'), 'Google OAuth block removed — ICS links only');
+    assert.ok(!source.includes('chat.scheduledMessages.list'), 'Slack block removed — ICS links only');
 });
 
 function mdHarness(withHighlighter = true) {

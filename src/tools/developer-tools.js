@@ -212,9 +212,9 @@
         return engineLoads[name];
     }
 
-    var XML_URL = 'https://cdn.jsdelivr.net/npm/xml-formatter@3.6.4/dist/browser/xml-formatter-singleton.js';
-    var YAML_URL = 'https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js';
-    var SQL_URL = 'https://cdn.jsdelivr.net/npm/sql-formatter@15.6.6/dist/sql-formatter.min.js';
+    var XML_URL = './vendor/xml-formatter.min.js';
+    var YAML_URL = './vendor/js-yaml.min.js';
+    var SQL_URL = './vendor/sql-formatter.min.js';
 
     function ensureXml() { return ensureEngine('xmlFormatter', XML_URL, function () { return !!window.xmlFormatter; }); }
     function ensureYaml() { return ensureEngine('jsyaml', YAML_URL, function () { return !!window.jsyaml; }); }
@@ -3391,6 +3391,11 @@
         gap: 6, padding: '8px 10px', background: 'var(--bg4)',
         borderBottom: '1px solid var(--border)', flexShrink: 0
     };
+    /* Mobile: one swipeable strip instead of a tall wrapping grid. */
+    var EC_TAB_STRIP_MOBILE = {
+        display: 'flex', flexWrap: 'nowrap', overflowX: 'auto',
+        gap: 5, padding: '6px 8px', scrollbarWidth: 'none'
+    };
     var EC_TAB = {
         display: 'flex', alignItems: 'center', gap: 7, minHeight: 40, padding: '7px 9px',
         border: '1px solid var(--border)', borderRadius: 8, background: 'var(--bg3)',
@@ -3432,7 +3437,7 @@
             onClick: props.onClick,
             'aria-pressed': active,
             title: props.hint,
-            style: Object.assign({}, EC_TAB, active ? {
+            style: Object.assign({}, EC_TAB, props.compact ? { minHeight: 34, padding: '6px 8px', flexShrink: 0 } : null, active ? {
                 borderColor: 'var(--blue)', background: 'var(--blue-dim)', color: 'var(--blue)'
             } : null)
         },
@@ -3441,7 +3446,7 @@
                 h('span', {
                     style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
                 }, props.label),
-                h('span', { style: EC_TAB_HINT }, props.hint)
+                h('span', { style: Object.assign({}, EC_TAB_HINT, props.compact ? { display: 'none' } : null) }, props.hint)
             )
         );
     }
@@ -4112,6 +4117,7 @@
         var Panel = props.Panel;
         var Icon = props.Icon;
         var onClose = props.onClose;
+        var mobile = useCompact();
         var valuePair = useDraft('daily_es_tool', 'encode');
         var active = valuePair[0], setActive = valuePair[1];
         window.React.useEffect(function () {
@@ -4137,10 +4143,10 @@
             title: 'Encoding & Security', icon: 'ShieldCheck', onClose: onClose,
             initW: 1080, initH: 680, storageKey: 'encodingsecurity'
         },
-            h('div', { style: EC_TAB_GRID, role: 'tablist', 'aria-label': 'Encoding and security tools' },
+            h('div', { style: mobile ? Object.assign({}, EC_TAB_GRID, EC_TAB_STRIP_MOBILE) : EC_TAB_GRID, role: 'tablist', 'aria-label': 'Encoding and security tools' },
                 ENCODING_TOOLS.map(function (tool) {
                     return h(EcTab, {
-                        key: tool.id, Icon: Icon, icon: tool.icon, label: tool.label, hint: tool.hint,
+                        key: tool.id, Icon: Icon, icon: tool.icon, label: tool.label, hint: tool.hint, compact: mobile,
                         active: active === tool.id,
                         onClick: function () { setActive(tool.id); }
                     });
@@ -8254,10 +8260,10 @@
             title: 'Developer Toolkit', icon: 'Wrench', onClose: onClose,
             initW: 1120, initH: 700, storageKey: 'devtoolkit'
         },
-            h('div', { style: EC_TAB_GRID, role: 'tablist', 'aria-label': 'Developer toolkit tools' },
+            h('div', { style: mobile ? Object.assign({}, EC_TAB_GRID, EC_TAB_STRIP_MOBILE) : EC_TAB_GRID, role: 'tablist', 'aria-label': 'Developer toolkit tools' },
                 DTK_TABS.map(function (tool) {
                     return h(EcTab, {
-                        key: tool.id, Icon: Icon, icon: tool.icon, label: tool.label, hint: '',
+                        key: tool.id, Icon: Icon, icon: tool.icon, label: tool.label, hint: '', compact: mobile,
                         active: active === tool.id,
                         onClick: function () { setActive(tool.id); }
                     });

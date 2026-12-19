@@ -110,6 +110,8 @@
     .file-sharing-content section { padding: 12px; }
     .file-sharing-content .fs-connect-grid { grid-template-columns: 1fr; }
     .file-sharing-content .transfer { padding: 11px 12px; }
+    .file-sharing-standalone header { padding: 12px 14px 0; }
+    .file-sharing-standalone main { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (prefers-color-scheme: light) {
     .file-sharing-standalone { color-scheme: light; --bg: #f5f5f8; --bg2: #fff; --bg3: #eeeef3; --border: #dcdce2; --text: #252530; --text2: #5d5d70; --text3: #76768a; --blue: #4266d5; --red: #ba3434; --red-dim: #fff0ee; }

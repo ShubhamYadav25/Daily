@@ -102,6 +102,23 @@
     .message.err { background: rgba(247,111,111,.12); border: 1px solid rgba(247,111,111,.4); color: var(--text); }
     footer { color: var(--text3); font-size: 12px; text-align: center; margin-top: 20px; line-height: 1.6; }
     footer b { color: var(--text2); }
+    @media (max-width: 640px) {
+        body { padding: 14px 10px calc(14px + env(safe-area-inset-bottom, 0px)); justify-content: flex-start; }
+        .brand { gap: 9px; }
+        .brand img { width: 34px; height: 34px; border-radius: 9px; }
+        .brand .name { font-size: 23px; }
+        .tagline { font-size: 12.5px; margin-bottom: 14px; }
+        .card { border-radius: 14px; }
+        .hero { padding: 14px 16px 12px; }
+        .hero-tile { width: 38px; height: 38px; border-radius: 10px; font-size: 19px; }
+        .hero-name { font-size: 18px; }
+        .body { padding: 14px 16px 0; }
+        h2 { font-size: 17px; }
+        .hint { font-size: 12.5px; }
+        .name-block input { font-size: 16px; }
+        .join { position: sticky; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); padding: 13px 18px; }
+        footer { font-size: 11px; margin-top: 14px; }
+    }
 </style>
 </head>
 <body>
@@ -109,7 +126,7 @@
         <img src="../../daily-icon.png" alt="Daily logo">
         <div class="name">Daily<span>.</span></div>
     </div>
-    <p class="tagline">Plan beautifully. Create fearlessly. Ship together.</p>
+    <p class="tagline">Make Every Move Count.</p>
 
     <main class="card">
         <section class="hero" id="hero">
@@ -172,7 +189,17 @@
         'monsoon-mist': { sky: 'linear-gradient(180deg,#94a3b8 0%,#64748b 55%,#334155 100%)', far: '#54657c', near: '#1e293b', shape: 'hills' },
         'desert-dunes': { sky: 'linear-gradient(180deg,#fcd34d 0%,#f59e0b 50%,#b45309 100%)', far: '#d97706', near: '#78350f', shape: 'dunes' },
         'aurora-night': { sky: 'linear-gradient(180deg,#22d3ee 0%,#2dd4bf 30%,#312e81 75%,#0b1026 100%)', far: '#3730a3', near: '#070b1d', shape: 'mountains' },
-        'city-night': { sky: 'linear-gradient(180deg,#6366f1 0%,#a855f7 45%,#1e1b4b 100%)', far: '#4c1d95', near: '#111827', shape: 'city' }
+        'city-night': { sky: 'linear-gradient(180deg,#6366f1 0%,#a855f7 45%,#1e1b4b 100%)', far: '#4c1d95', near: '#111827', shape: 'city' },
+        'sunrise-valley': { sky: 'linear-gradient(180deg,#fbc2eb 0%,#fda4af 35%,#fbbf24 72%,#92400e 100%)', far: '#b45309', near: '#451a03', shape: 'hills' },
+        'deep-ocean': { sky: 'linear-gradient(180deg,#7dd3fc 0%,#0284c7 45%,#075985 78%,#082f49 100%)', far: '#0369a1', near: '#082f49', shape: 'waves' },
+        'cherry-blossom': { sky: 'linear-gradient(180deg,#fce7f3 0%,#f9a8d4 42%,#f472b6 78%,#831843 100%)', far: '#be185d', near: '#500724', shape: 'hills' },
+        'emerald-forest': { sky: 'linear-gradient(180deg,#a7f3d0 0%,#059669 45%,#064e3b 100%)', far: '#047857', near: '#022c22', shape: 'hills' },
+        'volcano-sunset': { sky: 'linear-gradient(180deg,#312e81 0%,#be185d 40%,#f97316 75%,#431407 100%)', far: '#7c2d12', near: '#1c0a00', shape: 'mountains' },
+        'misty-lake': { sky: 'linear-gradient(180deg,#e0f2fe 0%,#7dd3fc 40%,#3b82a6 75%,#0c4a6e 100%)', far: '#0369a1', near: '#082f49', shape: 'waves' },
+        'desert-stars': { sky: 'linear-gradient(180deg,#1e1b4b 0%,#4c1d95 35%,#b45309 78%,#451a03 100%)', far: '#92400e', near: '#292524', shape: 'dunes' },
+        'pine-snowfall': { sky: 'linear-gradient(180deg,#e2e8f0 0%,#94a3b8 45%,#475569 100%)', far: '#64748b', near: '#0f172a', shape: 'hills' },
+        'rainy-city': { sky: 'linear-gradient(180deg,#64748b 0%,#334155 45%,#0ea5e9 82%,#082f49 100%)', far: '#1e293b', near: '#020617', shape: 'city' },
+        'golden-hour': { sky: 'linear-gradient(180deg,#fde68a 0%,#f59e0b 38%,#dc2626 78%,#450a0a 100%)', far: '#991b1b', near: '#2a0a0a', shape: 'mountains' }
     };
     var SHAPES = {
         mountains: ['M0,185 L180,105 L360,168 L560,88 L760,158 L960,98 L1200,168 L1200,300 L0,300 Z', 'M0,238 L220,168 L420,230 L640,148 L860,220 L1040,178 L1200,228 L1200,300 L0,300 Z'],

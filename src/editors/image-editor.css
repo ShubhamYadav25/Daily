@@ -44,6 +44,7 @@
 .image-empty { min-height: 260px; height: 100%; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px; color: var(--text2); text-align: center; }
 .image-empty > span { font-size: 12px; }
 .image-inspector { overflow-y: auto; border-left: 1px solid var(--border); padding: 12px; background: var(--bg2); }
+.image-inspector-toggle { display: none; }
 .image-inspector h4 { font-size: 11px; font-weight: 600; margin: 14px 0 9px; color: var(--text2); }
 .image-inspector h4:first-child { margin-top: 0; }
 .image-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 9px; font-size: 11px; color: var(--text2); min-width: 0; }
@@ -140,21 +141,42 @@
 .image-contrast { display: block; padding: 6px 8px; background: var(--bg4); border: 1px solid var(--border); border-radius: 5px; color: var(--text2); font-size: 11px; }
 .image-video-preview { width: 100%; max-height: 180px; margin: 6px 0; border: 1px solid var(--border); border-radius: 6px; background: #000; object-fit: contain; }
 @container (max-width: 850px) {
-    .image-layout { grid-template-columns: minmax(0, 1fr) 250px; }
-    .image-assets { grid-column: 1 / -1; display: flex; gap: 8px; overflow-x: auto; padding: 6px; border-right: 0; border-bottom: 1px solid var(--border); max-height: 92px; }
-    .image-asset { min-width: 82px; width: 82px; margin: 0; }
-    .image-asset img { height: 40px; }
-    .image-stage { padding: 16px; }
+    .image-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+    .image-assets { grid-column: 1 / -1; display: flex; gap: 6px; overflow-x: auto; padding: 5px 8px; border-right: 0; border-bottom: 1px solid var(--border); max-height: 64px; scrollbar-width: none; }
+    .image-assets::-webkit-scrollbar { display: none; }
+    .image-asset { min-width: 64px; width: 64px; margin: 0; padding: 4px; }
+    .image-asset img { height: 30px; }
+    .image-asset span { font-size: 10px; margin-top: 3px; }
+    /* Assets collapsed to the active image; focusing the strip expands it */
+    .image-assets .image-asset { display: none; }
+    .image-assets .image-asset.active { display: block; }
+    .image-assets:focus-within .image-asset { display: block; }
+    .image-stage { padding: 12px; }
+    /* Inspector as a collapsed bottom drawer (tap its handle to open) */
+    .image-inspector { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--border); padding: 10px 12px; overflow-y: auto; }
+    .image-inspector-toggle { display: flex; align-items: center; justify-content: space-between; width: calc(100% + 24px); margin: -10px -12px 8px; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--border); background: var(--bg3); color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; text-align: left; }
+    .image-inspector:not(.image-inspector-open) > *:not(.image-inspector-toggle) { display: none; }
+    .image-inspector:not(.image-inspector-open) .image-inspector-toggle { margin-bottom: 0; border-bottom: 0; }
+    .image-inspector-toggle::after { content: '▾'; font-size: 11px; color: var(--text3); }
+    .image-inspector-open .image-inspector-toggle::after { content: '▴'; }
+    .image-inspector-open { max-height: 54dvh; }
+    .image-commandbar { padding: 3px 8px; gap: 4px; }
+    .image-window .image-icon-button { width: 28px; height: 28px; }
+    .image-tabs button { padding: 6px 7px; font-size: 12px; }
+    .image-tabs button .ui-icon { width: 14px; height: 14px; }
+    .image-zoom { font-size: 10px; min-width: 26px; }
 }
 @container (max-width: 560px) {
     .image-layout { display: flex; flex-direction: column; overflow: auto; }
     .image-assets { flex-shrink: 0; }
     .image-stage { min-height: 240px; flex: 1 0 240px; }
-    .image-inspector { border-left: 0; border-top: 1px solid var(--border); overflow: visible; }
-    .image-commandbar { flex-wrap: wrap; gap: 3px; padding: 3px 6px; }
-    .image-tabs { flex: 1; }
-    .image-tabs button { padding: 8px 6px; font-size: 11px; }
+    .image-inspector { border-left: 0; border-top: 1px solid var(--border); overflow-y: auto; }
+    .image-commandbar { flex-wrap: wrap; gap: 3px 6px; padding: 4px 8px; }
+    .image-toolbar { order: 1; }
+    .image-view-controls { order: 2; margin-left: auto; width: auto; flex-shrink: 0; }
+    .image-tabs { order: 3; flex: 1 1 100%; scrollbar-width: none; }
+    .image-tabs::-webkit-scrollbar { display: none; }
+    .image-tabs button { padding: 7px 9px; font-size: 12px; }
     .image-tabs button .ui-icon { display: none; }
-    .image-view-controls { width: 100%; justify-content: flex-end; }
     .image-status { gap: 5px; }
 }

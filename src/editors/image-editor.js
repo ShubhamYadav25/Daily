@@ -1660,7 +1660,7 @@
         };
         const [ready, setReady] = useState(false), [busy, setBusy] = useState('Loading editor...');
         const [error, setError] = useState(''), [note, setNote] = useState('');
-        const [items, setItems] = useState([]), [active, setActive] = useState(null), [tab, setTab] = useState('geometry');
+        const [items, setItems] = useState([]), [active, setActive] = useState(null), [tab, setTab] = useState('geometry'), [inspectorOpen, setInspectorOpen] = useState(false);
         useEffect(() => {
             function applySubfeature(detail) {
                 if (!detail || detail.parent !== 'image') return;
@@ -1674,7 +1674,14 @@
         const [size, setSize] = useState({ width: 1, height: 1 }), [zoom, setZoom] = useState(1), [revision, setRevision] = useState(0);
         const [crop, setCrop] = useState(null), [ratio, setRatio] = useState('free');
         const [textTargets, setTextTargets] = useState([]), [editSource, setEditSource] = useState(false), [manualText, setManualText] = useState(null);
-        const [theme, setTheme] = useState(() => localStorage.getItem('image-editor-theme') === 'black' ? 'black' : 'white');
+        const [theme, setTheme] = useState(() => typeof document !== 'undefined' && document.body.classList.contains('light') ? 'white' : 'black');
+        useEffect(() => {
+            const syncTheme = () => setTheme(document.body.classList.contains('light') ? 'white' : 'black');
+            syncTheme();
+            const observer = new MutationObserver(syncTheme);
+            observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+            return () => observer.disconnect();
+        }, []);
         const [regionMode, setRegionMode] = useState(null), [customFonts, setCustomFonts] = useState([]);
         const [pendingFont, setPendingFont] = useState(null);
         const [compareOriginal, setCompareOriginal] = useState(false);
@@ -3833,7 +3840,7 @@
                     tabs.map(([id, label, icon]) => h('button', {
                         key: id, role: 'tab', id: 'image-tab-' + id, 'aria-controls': 'image-inspector', 'aria-selected': tab === id,
                         disabled: !!busy,
-                        onClick: () => { setTab(id); setEditSource(false); setRegionMode(null); setBrushMode(false); if (id !== 'geometry') setCrop(null); if (editor.current) editor.current.isDrawingMode = false; }
+                        onClick: () => { setTab(id); setInspectorOpen(true); setEditSource(false); setRegionMode(null); setBrushMode(false); if (id !== 'geometry') setCrop(null); if (editor.current) editor.current.isDrawingMode = false; }
                     },
                         h(Icon, { name: icon, size: 16 }), label))),
                 h('div', { className: 'image-view-controls', role: 'toolbar', 'aria-label': 'Image view' },
@@ -3851,13 +3858,7 @@
                         onBlur: () => setOriginalCompare(false),
                         onKeyDown: event => { if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) { event.preventDefault(); setOriginalCompare(true); } },
                         onKeyUp: event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); setOriginalCompare(false); } }
-                    }, compareOriginal ? 'Original' : 'Compare original'),
-                    ['white', 'black'].map(color => h('button', {
-                        key: color, type: 'button', className: 'btn image-icon-button',
-                        'aria-label': color === 'white' ? 'White editor background' : 'Black editor background', title: color + ' theme',
-                        'aria-pressed': theme === color, onClick: () => { setTheme(color); localStorage.setItem('image-editor-theme', color); }
-                    },
-                        h(Icon, { name: color === 'white' ? 'Sun' : 'Moon', size: 16 }))))),
+                    }, compareOriginal ? 'Original' : 'Compare original'))),
             error && h('div', { className: 'image-error', role: 'alert' }, error),
             h('div', { className: 'image-layout', 'aria-busy': !!busy },
                 h('aside', { className: 'image-assets', 'aria-label': 'Images in export order' }, items.map((item, index) =>
@@ -3925,7 +3926,8 @@
                                 key: handle, className: 'image-crop-handle ' + handle,
                                 onPointerDown: event => pointerDown(event, handle)
                             })))))),
-                h('aside', { className: 'image-inspector', id: 'image-inspector', role: 'tabpanel', 'aria-labelledby': 'image-tab-' + tab, key: tab },
+                h('aside', { className: 'image-inspector' + (inspectorOpen ? ' image-inspector-open' : ''), id: 'image-inspector', role: 'tabpanel', 'aria-labelledby': 'image-tab-' + tab, key: tab },
+                    h('button', { className: 'image-inspector-toggle', type: 'button', 'aria-expanded': inspectorOpen, onClick: () => setInspectorOpen(open => !open) }, (tabs.find(item => item[0] === tab) || [])[1] || 'Tools'),
                     tab === 'geometry' && h(React.Fragment, null,
                         h('h4', null, 'Crop & aspect ratio'),
                         h('label', { className: 'image-field' }, 'Crop ratio', h(PillSelect, { value: ratio, disabled, ariaLabel: 'Crop ratio', onChange: value => { setRatio(value); startCrop(value); },

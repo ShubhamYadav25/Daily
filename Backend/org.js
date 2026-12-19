@@ -1,5 +1,6 @@
 const { randomUUID, randomBytes, createHash, scrypt, timingSafeEqual } = require('crypto');
 const { promisify } = require('util');
+const { createCache } = require('./cache');
 const scryptAsync = promisify(scrypt);
 
 /* Organizations, members, roles and boards — Postgres storage.
@@ -238,25 +239,12 @@ function tokenHash(token) {
 }
 
 /* ── Auth rate limiting ─────────────────────────────────────────
-   In-memory windows shared by every request this process handles.
-   Enough for one server instance; a multi-instance deployment should
-   move the counters to Postgres/Redis. */
-const AUTH_RATE = new Map();
+   Counters live in the shared cache (Redis when REDIS_URL is set,
+   in-process memory otherwise — see Backend/cache.js), so limits
+   hold across instances and survive restarts. The per-service
+   rateLimitAuth/rateLimitAuthClear implementations are created in
+   createOrgService below; clientIp stays module-level. */
 const RATE_WINDOW_MS = 10 * 60 * 1000;
-function rateLimitHit(key, max) {
-    const now = Date.now();
-    const entry = AUTH_RATE.get(key);
-    if (!entry || entry.resetAt <= now) {
-        AUTH_RATE.set(key, { count: 1, resetAt: now + RATE_WINDOW_MS });
-        if (AUTH_RATE.size > 5000) {
-            for (const [k, v] of AUTH_RATE) if (v.resetAt <= now) AUTH_RATE.delete(k);
-        }
-        return;
-    }
-    entry.count += 1;
-    if (entry.count > max) fail(429, 'Too many attempts - please wait a few minutes and try again');
-}
-function rateLimitClear(key) { AUTH_RATE.delete(key); }
 function clientIp(request) {
     const forwarded = String(request.headers['x-forwarded-for'] || '');
     const parts = forwarded.split(',').map(v => v.trim()).filter(Boolean);
@@ -264,13 +252,7 @@ function clientIp(request) {
     if (candidate && candidate.length <= 64 && /^[0-9a-fA-F:.]+$/.test(candidate)) return candidate;
     return (request.socket && request.socket.remoteAddress) || 'unknown';
 }
-function rateLimitAuth(request, action, email, ipMax) {
-    rateLimitHit(action + ':ip:' + clientIp(request), ipMax || 30);
-    if (email) rateLimitHit(action + ':email:' + String(email).trim().toLowerCase(), 10);
-}
-function rateLimitAuthClear(action, email) {
-    if (email) rateLimitClear(action + ':email:' + String(email).trim().toLowerCase());
-}
+
 
 function publicUser(row, role) {
     return {
@@ -284,6 +266,12 @@ function publicUser(row, role) {
 
 function createOrgService(options) {
     const getPool = (options && options.getPool) || (() => null);
+    // Cache-aside layer (area 1/2/3/7/8): Redis when configured, memory otherwise.
+    const cache = (options && options.cache) || createCache({
+        url: options && (options.redisUrl || options.redisURL),
+        client: options && (options.redisClient || options.redis)
+    });
+    const SESSION_CACHE_TTL = 900; // seconds; sessions themselves live 30 days in Postgres
     let ddlReady = null;
 
     async function pool() {
@@ -319,6 +307,44 @@ function createOrgService(options) {
         const db = await pool();
         if (!db) fail(503, 'Organization services are currently unavailable. Please try again later.');
         return db.query(sql, params);
+    }
+
+    /* ── Cache helpers ──────────────────────────────────────────
+       Sessions are cached by token hash, with a per-user index set
+       so bulk revocations (password reset/change, removal, role
+       change) can bust every cached session for that user even
+       though the caller only knows the user id. */
+    async function cacheOrgSession(tokenHashValue, auth) {
+        await cache.set('session:' + tokenHashValue, auth, SESSION_CACHE_TTL);
+        await cache.sadd('sessionidx:user:' + auth.userId, tokenHashValue, SESSION_CACHE_TTL);
+    }
+    async function bustUserSessions(userId) {
+        if (!userId) return;
+        const tokens = await cache.smembers('sessionidx:user:' + userId);
+        if (tokens.length) await cache.del(...tokens.map(t => 'session:' + t));
+        await cache.del('sessionidx:user:' + userId);
+    }
+    async function bustOrgLists(orgId) {
+        if (orgId) await cache.delPrefix('org:' + orgId + ':');
+    }
+    async function bustBoardsList(orgId) {
+        if (orgId) await cache.delPrefix('org:' + orgId + ':boards:');
+    }
+    async function bustBoard(boardId) {
+        if (boardId) await cache.del('board:' + boardId + ':members');
+    }
+
+    /* Fixed-window rate limiting on cache counters (area 3). */
+    async function rateLimitHit(key, max) {
+        const count = await cache.incr('rl:' + key, RATE_WINDOW_MS / 1000);
+        if (count > max) fail(429, 'Too many attempts - please wait a few minutes and try again');
+    }
+    async function rateLimitAuth(request, action, email, ipMax) {
+        await rateLimitHit(action + ':ip:' + clientIp(request), ipMax || 30);
+        if (email) await rateLimitHit(action + ':email:' + String(email).trim().toLowerCase(), 10);
+    }
+    async function rateLimitAuthClear(action, email) {
+        if (email) await cache.del('rl:' + action + ':email:' + String(email).trim().toLowerCase());
     }
 
     /* Roles: admin = organization maintainer (manages members and all
@@ -432,34 +458,49 @@ function createOrgService(options) {
        before asking for the password. */
     async function lookupOrgByEmail(input) {
         const email = cleanEmail(input && input.email);
+        const cached = await cache.get('lookuporg:' + email);
+        if (cached) return cached;
         const found = await q(
             'SELECT o.id, o.name, o.slug FROM users u '
             + 'JOIN org_memberships m ON m.user_id = u.id JOIN organizations o ON o.id = m.org_id '
             + 'WHERE u.email = $1 ORDER BY m.created_at ASC LIMIT 1', [email]);
         const row = found.rows[0];
         if (!row) fail(404, 'No organization found for this email address');
-        return { org: { id: row.id, name: row.name, slug: row.slug } };
+        const result = { org: { id: row.id, name: row.name, slug: row.slug } };
+        await cache.set('lookuporg:' + email, result, 300);
+        return result;
     }
 
     async function authenticate(token) {
         if (!token) return null;
+        const th = tokenHash(token);
+        const cached = await cache.get('session:' + th);
+        if (cached) return cached;
         const found = await q(
             'SELECT u.id AS user_id, u.email, u.display_name, u.must_change_password, m.org_id, m.role, o.name AS org_name, o.slug AS org_slug '
             + 'FROM sessions s JOIN users u ON u.id = s.user_id '
             + 'JOIN org_memberships m ON m.user_id = u.id AND m.org_id = s.org_id '
             + 'JOIN organizations o ON o.id = s.org_id '
-            + 'WHERE s.token_hash = $1 AND s.expires_at > now()', [tokenHash(token)]);
+            + 'WHERE s.token_hash = $1 AND s.expires_at > now()', [th]);
         const row = found.rows[0];
         if (!row) return null;
-        return {
+        const auth = {
             userId: row.user_id, email: row.email, name: row.display_name,
             mustChangePassword: !!row.must_change_password,
             orgId: row.org_id, orgName: row.org_name, orgSlug: row.org_slug, role: row.role
         };
+        await cacheOrgSession(th, auth);
+        return auth;
     }
 
     async function logout(token) {
-        if (token) await q('DELETE FROM sessions WHERE token_hash = $1', [tokenHash(token)]);
+        if (token) {
+            await q('DELETE FROM sessions WHERE token_hash = $1', [tokenHash(token)]);
+            const th = tokenHash(token);
+            const hit = await cache.get('session:' + th);
+            await cache.del('session:' + th);
+            if (hit && hit.userId) await cache.srem('sessionidx:user:' + hit.userId, th);
+        }
         return { ok: true };
     }
 
@@ -469,36 +510,45 @@ function createOrgService(options) {
        himself plus co-members of his boards. Board-picker candidates are
        a separate, managers-only view (all members, minimal fields). */
     async function listMembers(auth, candidates) {
+        // Permission check first: it is pure (no DB) and must hold even on a cache hit.
+        if (candidates && auth.role !== 'admin' && auth.role !== 'owner') fail(403, 'Only admins and owners can add board members');
+        const key = 'org:' + auth.orgId + ':members:' + auth.userId + ':' + auth.role + ':' + (candidates ? 'c' : 'v');
+        const cached = await cache.get(key);
+        if (cached) return cached;
         const found = await q(
             'SELECT u.id, u.email, u.display_name, m.role, u.must_change_password FROM org_memberships m '
             + 'JOIN users u ON u.id = m.user_id WHERE m.org_id = $1 ORDER BY m.created_at, u.display_name',
             [auth.orgId]);
         const all = found.rows.map(row => publicUser(row, row.role));
+        let result;
         if (candidates) {
-            if (auth.role !== 'admin' && auth.role !== 'owner') fail(403, 'Only admins and owners can add board members');
-            return { members: all };
+            result = { members: all };
+        } else if (auth.role === 'admin') {
+            result = { members: all };
+        } else {
+            const boards = (await q(
+                'SELECT id, name, created_by, created_at, updated_at FROM boards WHERE org_id = $1 ORDER BY created_at',
+                [auth.orgId])).rows;
+            const memberships = (await q(
+                'SELECT board_id, user_id FROM board_members WHERE board_id IN (SELECT id FROM boards WHERE org_id = $1)',
+                [auth.orgId])).rows;
+            const membersByBoard = {};
+            memberships.forEach(row => {
+                (membersByBoard[row.board_id] = membersByBoard[row.board_id] || []).push(row.user_id);
+            });
+            const visible = new Set([auth.userId]);
+            boards.forEach(board => {
+                const isMine = board.created_by === auth.userId;
+                const amMember = (membersByBoard[board.id] || []).includes(auth.userId);
+                if (isMine || amMember) {
+                    visible.add(board.created_by);
+                    (membersByBoard[board.id] || []).forEach(id => visible.add(id));
+                }
+            });
+            result = { members: all.filter(m => visible.has(m.id)) };
         }
-        if (auth.role === 'admin') return { members: all };
-        const boards = (await q(
-            'SELECT id, name, created_by, created_at, updated_at FROM boards WHERE org_id = $1 ORDER BY created_at',
-            [auth.orgId])).rows;
-        const memberships = (await q(
-            'SELECT board_id, user_id FROM board_members WHERE board_id IN (SELECT id FROM boards WHERE org_id = $1)',
-            [auth.orgId])).rows;
-        const membersByBoard = {};
-        memberships.forEach(row => {
-            (membersByBoard[row.board_id] = membersByBoard[row.board_id] || []).push(row.user_id);
-        });
-        const visible = new Set([auth.userId]);
-        boards.forEach(board => {
-            const isMine = board.created_by === auth.userId;
-            const amMember = (membersByBoard[board.id] || []).includes(auth.userId);
-            if (isMine || amMember) {
-                visible.add(board.created_by);
-                (membersByBoard[board.id] || []).forEach(id => visible.add(id));
-            }
-        });
-        return { members: all.filter(m => visible.has(m.id)) };
+        await cache.set(key, result, 60);
+        return result;
     }
 
     /* Admin maintainer action: set any member's password. The member is
@@ -520,6 +570,8 @@ function createOrgService(options) {
             [hash, targetUserId]);
         /* the reset is a credential change: kill every existing session */
         await q('DELETE FROM sessions WHERE user_id = $1', [targetUserId]);
+        await bustUserSessions(targetUserId);
+        await bustOrgLists(auth.orgId); // must_change_password flag is part of the member list
         return { ok: true };
     }
 
@@ -566,6 +618,7 @@ function createOrgService(options) {
             if (error && error.code === '23505') fail(409, 'An account with that email already exists');
             throw error;
         }
+        await bustOrgLists(auth.orgId);
         return created;
     }
 
@@ -593,6 +646,8 @@ function createOrgService(options) {
             await db.query('UPDATE org_memberships SET role = $1 WHERE org_id = $2 AND user_id = $3',
                 [clean, auth.orgId, targetUserId]);
         });
+        await bustUserSessions(targetUserId); // cached auth carries the old role
+        await bustOrgLists(auth.orgId);
         return { ok: true };
     }
 
@@ -614,6 +669,9 @@ function createOrgService(options) {
             await db.query('DELETE FROM sessions WHERE user_id = $1 AND org_id = $2', [targetUserId, auth.orgId]);
             await db.query('DELETE FROM org_memberships WHERE org_id = $1 AND user_id = $2', [auth.orgId, targetUserId]);
         });
+        await bustUserSessions(targetUserId);
+        await bustOrgLists(auth.orgId);
+        await cache.delPrefix('board:'); // board_members rows for this user were deleted above
         return { ok: true };
     }
 
@@ -634,6 +692,11 @@ function createOrgService(options) {
         } else {
             await q('DELETE FROM sessions WHERE user_id = $1', [auth.userId]);
         }
+        /* Bust every cached session for this user (cache only — the DB
+           rows above already revoked the others; the current session
+           row survives and simply re-authenticates fresh on next use,
+           picking up must_change_password=false). */
+        await bustUserSessions(auth.userId);
         return { ok: true };
     }
 
@@ -681,6 +744,7 @@ function createOrgService(options) {
                 [inserted.id, auth.userId, auth.userId]);
             return inserted;
         });
+        await bustOrgLists(auth.orgId);
         return {
             id: board.id, name: board.name, createdBy: auth.userId,
             memberIds: [auth.userId], version: 1, createdAt: board.created_at, updatedAt: board.updated_at
@@ -688,11 +752,21 @@ function createOrgService(options) {
     }
 
     async function boardMemberIds(db, boardId) {
+        // Only called with the pool (requireBoardAccess), never inside a
+        // transaction, so caching the read cannot observe uncommitted rows.
+        const key = 'board:' + boardId + ':members';
+        const cached = await cache.get(key);
+        if (cached) return cached;
         const found = await db.query('SELECT user_id FROM board_members WHERE board_id = $1', [boardId]);
-        return found.rows.map(row => row.user_id);
+        const ids = found.rows.map(row => row.user_id);
+        await cache.set(key, ids, 60);
+        return ids;
     }
 
     async function listBoards(auth) {
+        const key = 'org:' + auth.orgId + ':boards:' + auth.userId + ':' + auth.role;
+        const cached = await cache.get(key);
+        if (cached) return cached;
         const boards = (await q(
             'SELECT id, name, created_by, created_at, updated_at FROM boards WHERE org_id = $1 ORDER BY created_at',
             [auth.orgId])).rows;
@@ -709,7 +783,7 @@ function createOrgService(options) {
         const canSee = board => auth.role === 'admin'
             || board.created_by === auth.userId
             || (byBoard[board.id] || []).includes(auth.userId);
-        return {
+        const result = {
             boards: boards
                 .filter(canSee)
                 .map(board => ({
@@ -718,6 +792,8 @@ function createOrgService(options) {
                     createdAt: board.created_at, updatedAt: board.updated_at
                 }))
         };
+        await cache.set(key, result, 60);
+        return result;
     }
 
     async function fetchBoard(db, auth, boardId) {
@@ -776,6 +852,7 @@ function createOrgService(options) {
             if (hasVersion) fail(409, 'This board was changed by someone else - reload to get their changes');
             fail(404, 'Board not found');
         }
+        await bustBoardsList(auth.orgId); // updated_at is part of the board list payload
         return { ok: true, version: Number(saved.rows[0].version), updatedAt: saved.rows[0].updated_at };
     }
 
@@ -792,6 +869,8 @@ function createOrgService(options) {
                 [boardId, userId, auth.userId]);
             return inserted.rowCount > 0;
         });
+        await bustBoard(boardId);
+        await bustOrgLists(auth.orgId);
         return { ok: true, added };
     }
 
@@ -801,6 +880,8 @@ function createOrgService(options) {
         const board = await fetchBoard(db, auth, boardId);
         requireBoardManager(auth, board);
         await db.query('DELETE FROM board_members WHERE board_id = $1 AND user_id = $2', [boardId, userId]);
+        await bustBoard(boardId);
+        await bustOrgLists(auth.orgId);
         return { ok: true };
     }
 
@@ -810,6 +891,8 @@ function createOrgService(options) {
         const board = await fetchBoard(db, auth, boardId);
         requireBoardManager(auth, board);
         await db.query('DELETE FROM boards WHERE id = $1 AND org_id = $2', [boardId, auth.orgId]);
+        await bustBoard(boardId);
+        await bustOrgLists(auth.orgId);
         return { ok: true };
     }
 
@@ -890,18 +973,35 @@ function createOrgService(options) {
             requireBoardManager(auth, board);
         }
         await db.query('UPDATE share_tokens SET revoked_at = now() WHERE id = $1', [linkId]);
+        // Revocation is by link id, but shareInfo is cached by token hash:
+        // bust via the id->tokenHash index written when shareInfo was cached.
+        const indexedHash = await cache.get('shareidx:' + linkId);
+        if (indexedHash) {
+            await cache.del('shareinfo:' + indexedHash);
+            await cache.del('shareidx:' + linkId);
+        }
         return { ok: true };
     }
 
     async function shareInfo(input) {
+        // Public preview only (org/board names). The transactional
+        // resolveShare used by joins always re-reads Postgres, so
+        // revoked/exhausted links are still rejected at join time even
+        // if this 60s preview entry is briefly stale.
+        const key = 'shareinfo:' + tokenHash((input && input.token) || '');
+        const cached = await cache.get(key);
+        if (cached) return cached;
         const db = await pool();
         const row = await resolveShare(db, input && input.token);
-        return {
+        const result = {
             kind: row.kind,
             role: row.role || 'member',
             org: { id: row.org_id, name: row.org_name, slug: row.org_slug },
             board: row.board_id ? { id: row.board_id, name: row.board_name } : null
         };
+        await cache.set(key, result, 60);
+        if (row.share_id) await cache.set('shareidx:' + row.share_id, tokenHash((input && input.token) || ''), 60);
+        return result;
     }
 
     /* Joining by link: organization membership is granted FIRST (in the
@@ -962,6 +1062,8 @@ function createOrgService(options) {
             if (error && error.code === '23505') fail(409, 'An account with that email already exists');
             throw error;
         }
+        await bustOrgLists(joined.share.org_id);
+        if (joined.share.board_id) await bustBoard(joined.share.board_id);
         const db = await pool();
         const sessionToken = await createSession(db, joined.user.id, joined.share.org_id);
         const membership = (await q('SELECT role FROM org_memberships WHERE org_id = $1 AND user_id = $2',
@@ -983,6 +1085,8 @@ function createOrgService(options) {
             if (await applyShareJoin(db, share, auth.userId)) await consumeShareUse(db, share);
             return share;
         });
+        await bustOrgLists(result.org_id);
+        if (result.board_id) await bustBoard(result.board_id);
         const db = await pool();
         const sessionToken = await createSession(db, auth.userId, result.org_id);
         const me = await authenticate(sessionToken);
@@ -1040,17 +1144,28 @@ function createOrgService(options) {
 
     async function personalAuthenticate(token) {
         if (!token) return null;
+        const th = tokenHash(token);
+        const cached = await cache.get('psession:' + th);
+        if (cached) return cached;
         const row = (await q(
             'SELECT a.id, a.email, a.display_name FROM personal_sessions s '
             + 'JOIN personal_accounts a ON a.id = s.account_id '
-            + 'WHERE s.token_hash = $1 AND s.expires_at > now()', [tokenHash(token)])).rows[0];
-        return row
-            ? { accountId: row.id, email: row.email, name: row.display_name, accountKey: 'account:' + row.id }
-            : null;
+            + 'WHERE s.token_hash = $1 AND s.expires_at > now()', [th])).rows[0];
+        if (!row) return null;
+        const auth = { accountId: row.id, email: row.email, name: row.display_name, accountKey: 'account:' + row.id };
+        await cache.set('psession:' + th, auth, SESSION_CACHE_TTL);
+        await cache.sadd('sessionidx:account:' + row.id, th, SESSION_CACHE_TTL);
+        return auth;
     }
 
     async function personalLogout(token) {
-        if (token) await q('DELETE FROM personal_sessions WHERE token_hash = $1', [tokenHash(token)]);
+        if (token) {
+            await q('DELETE FROM personal_sessions WHERE token_hash = $1', [tokenHash(token)]);
+            const th = tokenHash(token);
+            const hit = await cache.get('psession:' + th);
+            await cache.del('psession:' + th);
+            if (hit && hit.accountId) await cache.srem('sessionidx:account:' + hit.accountId, th);
+        }
         return { ok: true };
     }
 
@@ -1186,7 +1301,8 @@ function createOrgService(options) {
         createShareLink, listShareLinks, revokeShareLink, shareInfo, joinByShare, joinByShareAuthed,
         getPersonalVault, savePersonalVault, createSplitGroup, getSplitGroup, saveSplitGroup,
         joinSplitGroup, listSplitGroups, deleteSplitGroup,
-        personalSignup, personalLogin, personalAuthenticate, personalLogout
+        personalSignup, personalLogin, personalAuthenticate, personalLogout,
+        rateLimitAuth, rateLimitAuthClear, cache
     };
 }
 
@@ -1272,6 +1388,12 @@ function handleOrgRequest(request, response, pathname, service) {
     const clearSessionCookie = () => {
         if (response.setHeader) response.setHeader('Set-Cookie', 'daily_org_token=; Path=/; HttpOnly; Max-Age=0; SameSite=Lax');
     };
+    const authRateLimit = async (action, email, ipMax) => {
+        if (service.rateLimitAuth) await service.rateLimitAuth(request, action, email, ipMax);
+    };
+    const authRateLimitClear = async (action, email) => {
+        if (service.rateLimitAuthClear) await service.rateLimitAuthClear(action, email);
+    };
     async function requireAuth() {
         const auth = await service.authenticate(authToken());
         if (!auth) fail(401, 'Sign in required');
@@ -1301,23 +1423,23 @@ function handleOrgRequest(request, response, pathname, service) {
             }
             if (pathname === '/api/org/signup' && request.method === 'POST') {
                 const body = await readBody();
-                rateLimitAuth(request, 'signup', body && body.email, 10);
+                await authRateLimit('signup', body && body.email, 10);
                 const result = await service.signup(body);
-                rateLimitAuthClear('signup', body && body.email);
+                await authRateLimitClear('signup', body && body.email);
                 setSessionCookie(result.token);
                 return replyJson(201, result), true;
             }
             if (pathname === '/api/org/login' && request.method === 'POST') {
                 const body = await readBody();
-                rateLimitAuth(request, 'login', body && body.email, 30);
+                await authRateLimit('login', body && body.email, 30);
                 const result = await service.login(body);
-                rateLimitAuthClear('login', body && body.email);
+                await authRateLimitClear('login', body && body.email);
                 setSessionCookie(result.token);
                 return replyJson(200, result), true;
             }
             if (pathname === '/api/org/lookup' && request.method === 'POST') {
                 const body = await readBody();
-                rateLimitAuth(request, 'lookup', body && body.email, 60);
+                await authRateLimit('lookup', body && body.email, 60);
                 return replyJson(200, await service.lookupOrgByEmail(body)), true;
             }
             if (pathname === '/api/org/logout' && request.method === 'POST') {
@@ -1342,7 +1464,7 @@ function handleOrgRequest(request, response, pathname, service) {
             }
             if (pathname === '/api/org/join' && request.method === 'POST') {
                 const body = await readBody();
-                rateLimitAuth(request, 'join', body && body.email, 30);
+                await authRateLimit('join', body && body.email, 30);
                 const result = await service.joinByShare(body);
                 setSessionCookie(result.token);
                 return replyJson(201, result), true;
@@ -1422,14 +1544,14 @@ function handleOrgRequest(request, response, pathname, service) {
                themselves the access key. */
             if (pathname === '/api/personal/signup' && request.method === 'POST') {
                 const body = await readBody();
-                rateLimitAuth(request, 'personal-signup', body && body.email, 10);
+                await authRateLimit('personal-signup', body && body.email, 10);
                 return replyJson(201, await service.personalSignup(body)), true;
             }
             if (pathname === '/api/personal/login' && request.method === 'POST') {
                 const body = await readBody();
-                rateLimitAuth(request, 'personal-login', body && body.email, 30);
+                await authRateLimit('personal-login', body && body.email, 30);
                 const result = await service.personalLogin(body);
-                rateLimitAuthClear('personal-login', body && body.email);
+                await authRateLimitClear('personal-login', body && body.email);
                 return replyJson(200, result), true;
             }
             if (pathname === '/api/personal/logout' && request.method === 'POST') {

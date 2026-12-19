@@ -16,54 +16,54 @@
     <link rel="manifest" id="manifest-link" />
     <link rel="icon" type="image/png" sizes="512x512" href="./daily-icon.png" />
     <link rel="apple-touch-icon" sizes="512x512" href="./daily-icon.png" />
-    <link rel="preconnect" href="https://unpkg.com" crossorigin />
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
 
     <script>
         /* ═══════════════════════════════════════════════════════════
            OFFLINE BOOTSTRAP
-           Every third-party asset (React, ReactDOM, Babel, KaTeX,
-           Lucide, Google Fonts + their font files) is fetched
-           once and stored in Cache Storage, with CSS url()s rewritten
-           to inline data: URIs. After the first successful online load
-           the whole app runs with zero network access.
+           All libraries ship locally under vendor/ (React, ReactDOM,
+           Babel, KaTeX, Lucide, fonts, optional dev/scanner libs), so
+           the app boots with zero network access — no first online
+           download needed. They are also kept in Cache Storage, with
+           CSS url()s rewritten to inline data: URIs.
 
-           Tesseract.js (OCR engine) is loaded as an OPTIONAL script —
-           a failure there never blocks the app from booting.
+           Tesseract.js (OCR engine + wasm core + language data) is too
+           large to vendor; it stays on CDN as an OPTIONAL script and
+           the app boots fine without it. Lazy editor libraries are
+           runtime-cached by sw.js after first use.
            ═══════════════════════════════════════════════════════════ */
         (function () {
             'use strict';
 
-            var CACHE_NAME = 'daily-offline-v11';
+            var CACHE_NAME = 'daily-offline-v12';
             var INLINE_MAX = 400 * 1024;   // skip inlining single files above this
 
             var STYLES = [
-                { id: 'katex-css', url: 'https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css' },
-                { id: 'gfonts-css', url: 'https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;1,400&family=DM+Mono:wght@400;500&family=Inter:ital,wght@0,400;0,500;0,600;1,400&display=swap' }
+                { id: 'katex-css', url: './vendor/katex/katex.min.css' },
+                { id: 'gfonts-css', url: './vendor/fonts/fonts.css' }
             ];
 
             var SCRIPTS = [
-                { id: 'react', url: 'https://unpkg.com/react@18.3.1/umd/react.production.min.js' },
-                { id: 'react-dom', url: 'https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js' },
-                { id: 'babel', url: 'https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js' },
-                { id: 'lucide', url: 'https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js' },
-                { id: 'jsdiff', url: 'https://cdn.jsdelivr.net/npm/diff@9.0.0/dist/diff.min.js' },
-                { id: 'katex', url: 'https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js' }
+                { id: 'react', url: './vendor/react.production.min.js' },
+                { id: 'react-dom', url: './vendor/react-dom.production.min.js' },
+                { id: 'babel', url: './vendor/babel.min.js' },
+                { id: 'lucide', url: './vendor/lucide.min.js' },
+                { id: 'jsdiff', url: './vendor/diff.min.js' },
+                { id: 'katex', url: './vendor/katex/katex.min.js' }
             ];
 
             /* optional — app boots fine even if these fail */
             var OPTIONAL_SCRIPTS = [
                 { id: 'tesseract', url: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js' },
-                { id: 'jsonrepair', url: 'https://cdn.jsdelivr.net/npm/jsonrepair@3.13.1/lib/umd/jsonrepair.min.js' },
-                { id: 'json5', url: 'https://cdn.jsdelivr.net/npm/json5@2.2.3/dist/index.min.js' },
-                { id: 'jsonlint', url: 'https://cdn.jsdelivr.net/npm/@jsonlint/core@0.1.1/src/index.js', module: true, global: 'JSONLint' },
-                { id: 'jsqr', url: 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js' },
-                { id: 'quagga', url: 'https://cdn.jsdelivr.net/npm/quagga@0.12.1/dist/quagga.min.js' },
-                { id: 'zxing', url: 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js' },
-                { id: 'xmlformatter', url: 'https://cdn.jsdelivr.net/npm/xml-formatter@3.6.4/dist/browser/xml-formatter-singleton.js' },
-                { id: 'jsyaml', url: 'https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js' },
-                { id: 'sqlformatter', url: 'https://cdn.jsdelivr.net/npm/sql-formatter@15.6.6/dist/sql-formatter.min.js' }
+                { id: 'jsonrepair', url: './vendor/jsonrepair.min.js' },
+                { id: 'json5', url: './vendor/json5.min.js' },
+                { id: 'jsonlint', url: './vendor/jsonlint.js', module: true, global: 'JSONLint' },
+                { id: 'jsqr', url: './vendor/jsQR.js' },
+                { id: 'quagga', url: './vendor/quagga.min.js' },
+                { id: 'zxing', url: './vendor/zxing.min.js' },
+                { id: 'xmlformatter', url: './vendor/xml-formatter.min.js' },
+                { id: 'jsyaml', url: './vendor/js-yaml.min.js' },
+                { id: 'sqlformatter', url: './vendor/sql-formatter.min.js' }
             ];
 
             /* ---------- cache plumbing ---------- */
@@ -207,11 +207,11 @@
                 if (!el) return;
                 el.classList.remove('hide');
                 el.innerHTML =
-                    '<div class="boot-msg">First run needs the internet</div>' +
+                    '<div class="boot-msg">Daily couldn’t load its local libraries</div>' +
                     '<div class="boot-sub" style="max-width:440px;line-height:1.7;font-size:13px;color:#9a9da6">' +
-                    'Daily. downloads React, Babel, KaTeX, Lucide icons and fonts once, then stores them on this device. ' +
-                    'After that single online load it runs <b style="color:#3ecf8e">100% offline</b>.' +
-                    '<br><br>Connect to the internet and reload the page.' +
+                    'React, Babel, KaTeX, Lucide icons and fonts now ship inside Daily (in the vendor folder) and need no internet. ' +
+                    'If you opened <b>index.html directly as a file</b>, browsers block those local files — serve Daily over http instead (the included backend on port 8080, or any static host), then it runs <b style="color:#3ecf8e">100% offline</b>.' +
+                    '<br><br>Fix the serving setup above and reload the page.' +
                     '<br><br><span style="font-family:monospace;font-size:11px;color:#5a5d66">' +
                     String((err && err.message) || err) + '</span></div>' +
                     '<button onclick="location.reload()" style="margin-top:10px;padding:10px 24px;border-radius:9px;border:none;background:#4f8ef7;color:#fff;font-weight:600;font-size:13px;cursor:pointer">Retry</button>';
@@ -220,29 +220,60 @@
             async function boot() {
                 try {
                     bootProgress(.08);
-                    await Promise.allSettled(STYLES.map(loadStylesheet));
-                    bootProgress(.25);
-
-                    /* Fetch everything in parallel (cache/network), then
-                       execute strictly in order. */
-                    var codes = await Promise.all(SCRIPTS.map(function (spec) {
+                    /* Styles and scripts fetch in parallel (cache/network),
+                       then scripts execute strictly in order. */
+                    var stylesPromise = Promise.allSettled(STYLES.map(loadStylesheet));
+                    var codesPromise = Promise.all(SCRIPTS.map(function (spec) {
                         return getResource(spec.url).then(function (res) { return res.text(); }).catch(function () { return null; });
                     }));
+                    await stylesPromise;
+                    bootProgress(.25);
+                    var codes = await codesPromise;
                     bootProgress(.55);
                     for (var i = 0; i < SCRIPTS.length; i++) {
                         await loadScript(SCRIPTS[i], codes[i]);
                     }
                     bootProgress(.78);
 
-                    /* optional extras — never block the boot */
-                    try {
-                        await Promise.allSettled(OPTIONAL_SCRIPTS.map(function (spec) { return loadScript(spec); }));
-                    } catch (e) { /* ignore */ }
+                    /* Optional extras load in the background — they must
+                       never delay the splash -> app handoff (a slow CDN
+                       here used to stall every cold start). Features
+                       check for these libraries at runtime. */
+                    Promise.allSettled(OPTIONAL_SCRIPTS.map(function (spec) { return loadScript(spec); })).catch(function () { });
                     bootProgress(.9);
 
                     if (typeof Babel === 'undefined') throw new Error('Babel standalone did not load');
 
                     Babel.transformScriptTags();
+
+                    /* Warm the basics cache once a day while online: the
+                       holiday/festival lists the calendar needs. Weather
+                       and the quote are fetched (and cached) by Home itself.
+                       sw.js runtime-caches these responses (network-first),
+                       so a first calendar open while offline still works.
+                       Big editor libraries are deliberately not warmed. */
+                    try {
+                        var todayStamp = new Date().toISOString().slice(0, 10);
+                        var warmed = null;
+                        try { warmed = localStorage.getItem('daily_prefetch_basics_at'); } catch (e) { }
+                        if (warmed !== todayStamp && navigator.onLine) {
+                            try { localStorage.setItem('daily_prefetch_basics_at', todayStamp); } catch (e) { }
+                            var yearNow = new Date().getFullYear();
+                            var warmUrls = [
+                                'https://tallyfy.com/national-holidays/api/index.json',
+                                'https://tallyfy.com/national-holidays/api/IN/' + yearNow + '.json',
+                                'https://date.nager.at/api/v3/PublicHolidays/' + yearNow + '/IN',
+                                'https://indian-festival-api.vercel.app/api/festivals',
+                                'https://caldays.com/api/holidays/in',
+                                'https://holidayexplore.com/api/v1/holidays?country=IN&year=' + yearNow
+                            ];
+                            setTimeout(function () {
+                                warmUrls.forEach(function (u) {
+                                    fetch(u, { credentials: 'omit' }).then(function (r) { return r && r.ok ? r.text() : null; }).catch(function () { });
+                                });
+                            }, 2500);
+                        }
+                    } catch (e) { /* prefetch is best-effort only */ }
 
                     setTimeout(function () {
                         bootProgress(1);
@@ -258,19 +289,16 @@
                 }
             }
 
-            /* best-effort offline shell (works where the platform permits) */
+            /* Offline shell: a real same-origin sw.js. The previous blob:-URL
+               registration was always rejected (scheme must be http/https)
+               and the failure was swallowed, so no service worker ever
+               controlled the page and offline navigations died before the
+               cached scripts could run. file:// has no service workers. */
             (function swAttempt() {
                 if (!('serviceWorker' in navigator)) return;
+                if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
                 try {
-                    var sw = "self.addEventListener('install',e=>self.skipWaiting());"
-                        + "self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!=='daily-shell-v12').map(k=>caches.delete(k)))).then(()=>self.clients.claim())));"
-                        + "self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).pathname==='/file-sharing-config')return;"
-                        + "if(e.request.mode==='navigate'){e.respondWith(fetch(e.request).then(res=>{if(res&&res.ok){var c=res.clone();caches.open('daily-shell-v12').then(x=>x.put(e.request,c)).catch(()=>{});}return res;}).catch(()=>caches.match(e.request).then(x=>x||Response.error())));return;}"
-                        + "e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{"
-                        + "if(res&&res.ok){var c=res.clone();caches.open('daily-shell-v12').then(x=>x.put(e.request,c)).catch(()=>{});}"
-                        + "return res;}).catch(()=>caches.match(e.request).then(x=>x||Response.error()))));});";
-                    var url = URL.createObjectURL(new Blob([sw], { type: 'application/javascript' }));
-                    navigator.serviceWorker.register(url).catch(function () { });
+                    navigator.serviceWorker.register('./sw.js').catch(function () { });
                 } catch (_) { }
             })();
 
@@ -3689,6 +3717,10 @@
             display: block;
         }
 
+        @media (max-width: 760px) {
+            .ocr-img-wrap, .ocr-img-wrap img { max-height: 36dvh; }
+        }
+
         .ocr-progress {
             height: 6px;
             background: var(--bg4);
@@ -3728,67 +3760,6 @@
             inset: 0;
             pointer-events: none;
             z-index: 1;
-        }
-
-        /* 1D barcode: laser band */
-        .scan-band {
-            position: absolute;
-            left: 50%;
-            top: 50%;
-            transform: translate(-50%, -50%);
-            width: 92%;
-            height: 26%;
-            border: 1px solid rgba(247, 111, 111, .55);
-            border-radius: 8px;
-            background: rgba(247, 111, 111, .07);
-            box-shadow: 0 0 0 9999px rgba(0, 0, 0, .42);
-            transition: border-color .15s, background .15s;
-        }
-
-        .scan-laser {
-            position: absolute;
-            left: -1px;
-            right: -1px;
-            top: 50%;
-            height: 2px;
-            transform: translateY(-50%);
-            border-radius: 2px;
-            background: #ff3b3b;
-            box-shadow: 0 0 6px 2px rgba(255, 59, 59, .9), 0 0 20px 7px rgba(255, 59, 59, .35);
-            animation: laserPulse 1.5s ease-in-out infinite;
-        }
-
-        .scan-laser::before,
-        .scan-laser::after {
-            content: '';
-            position: absolute;
-            top: 50%;
-            width: 5px;
-            height: 5px;
-            margin-top: -2.5px;
-            border-radius: 50%;
-            background: #ff3b3b;
-            box-shadow: 0 0 8px 3px rgba(255, 59, 59, .8);
-        }
-
-        .scan-laser::before {
-            left: -2px;
-        }
-
-        .scan-laser::after {
-            right: -2px;
-        }
-
-        @keyframes laserPulse {
-
-            0%,
-            100% {
-                opacity: .72;
-            }
-
-            50% {
-                opacity: 1;
-            }
         }
 
         /* QR: framed square */
@@ -3867,13 +3838,6 @@
             border-top: none;
         }
 
-        .scan-overlay.hit .scan-band {
-            border-color: var(--green);
-            background: rgba(62, 207, 142, .12);
-            box-shadow: 0 0 0 9999px rgba(0, 0, 0, .42), 0 0 22px rgba(62, 207, 142, .5);
-        }
-
-        .scan-overlay.hit .scan-laser,
         .scan-overlay.hit .scan-window::after {
             display: none;
         }
@@ -4291,10 +4255,12 @@
             pointer-events: none
         }
 
-        /* Faithful splash settle: the tile scales up flat onto the surface
-           with a slight overshoot, then rests. Transform/opacity only (no
-           blur filter): both run on the compositor and stay smooth even
-           while Babel is busy compiling on the main thread. */
+        /* Faithful splash settle: starts exactly where Chrome's PWA
+           splash leaves the icon (same size/place, already visible) and
+           settles with a slight overshoot, so the system splash hands
+           off seamlessly. Transform/opacity only (no blur filter): both
+           run on the compositor and stay smooth even while Babel is
+           busy compiling on the main thread. */
         .boot-icon-wrap {
             position: relative;
             z-index: 1;
@@ -4305,8 +4271,8 @@
 
         @keyframes bootIconReveal {
             0% {
-                opacity: 0;
-                transform: scale(.86) translate3d(0, 10px, 0)
+                opacity: 1;
+                transform: scale(1.03)
             }
             70% {
                 opacity: 1;
@@ -4532,6 +4498,47 @@
         .overflow-item .ui-icon {
             width: 18px;
             height: 18px;
+        }
+
+        /* Card ⋯ menu: every row exactly the same height, widget
+           buttons inside rows capped so Timer can't stretch its row */
+        .card-modal .overflow-item {
+            height: 44px;
+            font-size: 13.5px;
+        }
+
+        .card-modal .overflow-item button {
+            height: 32px;
+        }
+
+        /* Header timer controls: quiet ghost icon buttons, exactly like
+           the ✕ beside them — same 28px box and 14px icon as every other
+           header action, never a filled/colored or enlarged box. The
+           !important pins beat the global coarse-pointer (40px) and
+           modal-header (34px) .ibtn sizing that inflated the play button. */
+        .card-modal .timer-compact-btn {
+            width: 28px !important;
+            height: 28px !important;
+            min-width: 28px !important;
+            min-height: 28px !important;
+            padding: 0 !important;
+            border: none !important;
+            border-radius: 7px !important;
+            background: transparent !important;
+            box-shadow: none !important;
+            display: inline-flex !important;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .card-modal .timer-compact-btn:hover {
+            background: var(--bg3) !important;
+        }
+
+        .card-modal .timer-compact-btn .ui-icon {
+            width: 14px;
+            height: 14px;
         }
 
         .chbtn .ui-icon,
@@ -5985,6 +5992,8 @@
         .command-empty { padding: 30px 16px; text-align: center; color: var(--text3); font-size: 13.5px; line-height: 1.6; }
         .home-search-link { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 550; color: var(--text3); padding: 5px 8px; border-radius: 8px; flex-shrink: 0; }
         .home-search-link:hover { color: var(--text); background: var(--bg2); }
+        .home-search-kbd { font-size: 10px; border: 1px solid var(--border2); border-radius: 4px; padding: 1px 5px; color: var(--text3); line-height: 1.4; }
+        @media (pointer: coarse) { .home-search-kbd { display: none; } }
         @media (max-width: 640px) {
             .command-overlay { padding: 7vh 10px 10px; }
             .command-item { min-height: 46px; }
@@ -6290,7 +6299,7 @@
             .chbtn .ui-icon { width: 13px; height: 13px; }
 
             /* Text buttons */
-            .btn { min-height: 36px; font-size: 13px; padding: 7px 12px; }
+            .btn { min-height: 34px; font-size: 12.5px; padding: 6px 10px; }
 
             /* Drawer/menu rows: one height everywhere */
             .overflow-item,
@@ -6304,9 +6313,17 @@
             .col-count { font-size: 11px; }
             .stat-pill { font-size: 11px; padding: 3px 8px; }
 
-            /* Form fields */
+            /* Form fields — one compact scale everywhere on phones */
             .finput,
-            .fselect { min-height: 38px; font-size: 15px !important; }
+            .fselect { min-height: 36px; font-size: 13px !important; padding: 6px 9px !important; }
+            .feature-view-host .btn,
+            .modal .btn { min-height: 34px; font-size: 12.5px; padding: 6px 10px; }
+            .feature-view-host input,
+            .feature-view-host select,
+            .feature-view-host textarea,
+            .modal input,
+            .modal select,
+            .modal textarea { font-size: 13px !important; }
 
             /* Editor toolbar buttons (card modal + scratch share the scale) */
             .md-editor-toolbar button { min-height: 28px; }
@@ -6316,9 +6333,16 @@
             /* Same scale at small widths — no jumps (logo text hide stays as-is) */
             .header .ibtn,
             .header .header-tool { width: 36px; height: 36px; min-width: 36px; min-height: 36px; }
-            .btn { min-height: 36px; }
+            .btn { min-height: 34px; }
             .finput,
-            .fselect { min-height: 38px; }
+            .fselect { min-height: 36px; }
+        }
+
+        @media (max-width: 380px) {
+            /* Header scrolls sideways instead of squeezing every tool */
+            .header { overflow-x: auto; scrollbar-width: none; }
+            .header::-webkit-scrollbar { display: none; }
+            .header .brand-home, .header .ibtn, .header .header-tool { flex-shrink: 0; }
         }
 
         /* Calm bento mobile pass — last in the sheet so the older global home
@@ -6377,6 +6401,7 @@
     </div>
     <script defer src="./src/core/code-highlight.js"></script>
     <script defer src="./src/core/sync-engine.js"></script>
+    <script defer src="./src/core/ics.js"></script>
     <script defer src="./src/core/pill-select.js"></script>
     <script defer src="./src/core/voice-commands.js?v=3"></script>
     <link rel="stylesheet" href="./src/editors/pdf-editor.css" />
@@ -6430,7 +6455,7 @@
         };
         const FEATURE_ICONS = {
             'Search': 'Search', 'Scratch Pad': 'NotebookPen', 'Drawing Board': 'Paintbrush',
-            'Drawing': 'Paintbrush', 'AI Assistants': 'Bot', 'Image → Text': 'ScanText',
+            'Drawing': 'Paintbrush', 'AI Assistants': 'Bot', 'Scanner': 'ScanText',
             'Diff Checker': 'Files', 'Converter': 'Binary', 'Diagrams': 'Workflow',
             'JSON Prettifier': 'Braces', 'ZPL': 'Barcode', 'Label Preview': 'Barcode',
             'Calendar': 'CalendarDays', 'Refresh Ages': 'RefreshCw', 'Shortcuts': 'Keyboard',
@@ -6496,15 +6521,27 @@
                 short_name: 'Daily',
                 start_url: location.href,
                 display: 'standalone',
-                background_color: '#0e0f11',
+                background_color: '#050607',
                 theme_color: '#0e0f11',
                 description: 'Collaborate, organize, secure, and sync your work in real time',
                 icons: [
                     {
+                        src: new URL('./icon-192.png', location.href).href,
+                        sizes: '192x192',
+                        type: 'image/png',
+                        purpose: 'any'
+                    },
+                    {
                         src: new URL('./daily-icon.png', location.href).href,
                         sizes: '512x512',
                         type: 'image/png',
-                        purpose: 'any maskable'
+                        purpose: 'any'
+                    },
+                    {
+                        src: new URL('./icon-maskable-512.png', location.href).href,
+                        sizes: '512x512',
+                        type: 'image/png',
+                        purpose: 'maskable'
                     }
                 ]
             };
@@ -9323,8 +9360,8 @@
         }
 
         /* ── TIMER WIDGET ── */
-        function TimerWidgetInline({ timer, onSet, onClear, onStart, onStop }) {
-            const [showSet, setShowSet] = useState(false);
+        function TimerWidgetInline({ timer, onSet, onClear, onStart, onStop, textLabel, defaultOpen, compact }) {
+            const [showSet, setShowSet] = useState(!!defaultOpen);
             const [mins, setMins] = useState('25');
             if (showSet) return (<div style={{ display: 'flex', alignItems: 'center', gap: 4 }} onClick={e => e
                 .stopPropagation()}><input value={mins} onChange={e => setMins(e.target.value.replace(/\D/g,
@@ -9349,15 +9386,28 @@
                         color: 'var(--text3)', background: 'none', border: 'none', cursor: 'pointer'
                     }}
                         onClick={() => setShowSet(false)} aria-label="Close" title="Close"><Icon name="X" size="1em" /></button></div>);
-            if (!timer) return (<button onClick={e => {
+            if (!timer) return (<button type="button" className={compact ? 'ibtn timer-compact-btn' : undefined} onClick={e => {
                 e.stopPropagation();
                 setShowSet(true);
             }} style={{
-                fontSize: 11, padding: '3px 9px', borderRadius: 5,
-                border: '1px solid var(--border)', background: 'var(--bg3)', color: 'var(--text3)',
-                cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3
-            }} title="Set Timer" aria-label="Set Timer"><Icon name="Timer" size="1em" /></button>);
+                fontSize: textLabel ? 12 : 11, padding: textLabel ? '4px 9px' : '3px 9px', borderRadius: 5,
+                border: '1px solid var(--border)', background: 'var(--bg3)', color: textLabel ? 'var(--text2)' : 'var(--text3)',
+                cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3,
+                ...(compact ? { width: 28, height: 28, padding: 0, justifyContent: 'center', borderRadius: 7, flexShrink: 0, background: 'transparent', border: 'none', color: 'var(--text2)' } : null)
+            }} title="Set Timer" aria-label="Set Timer">{textLabel || <Icon name="Timer" size="1em" />}</button>);
             const expired = timer.remaining <= 0;
+            if (compact) return (<div style={{ display: 'flex', alignItems: 'center', gap: 2, height: 28, flexShrink: 0 }} onClick={e => e
+                .stopPropagation()}><span className={`timer-badge ${expired ? 'expired' : timer.running ? 'running' : 'paused'}`}><Icon name="Timer" size="1em" /> {fmtSecs(Math
+                    .max(0, timer.remaining))}</span>{!expired && (timer.running ? <button type="button" className="ibtn timer-compact-btn" style={{
+                        width: 28, height: 28, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 7, border: 'none',
+                        background: 'transparent', color: 'var(--amber)', cursor: 'pointer', flexShrink: 0
+                    }}
+                        onClick={onStop} aria-label="Pause timer" title="Pause timer"><Icon name="Pause" size={14} /></button> : <button type="button" className="ibtn timer-compact-btn" style={{
+                            width: 28, height: 28, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 7, border: 'none', background: 'transparent',
+                            color: 'var(--text2)', cursor: 'pointer', flexShrink: 0
+                        }} onClick={onStart} aria-label="Start timer" title="Start timer"><Icon name="Play" size={14} /></button>)}<button type="button" className="ibtn timer-compact-btn" style={{
+                            width: 28, height: 28, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 7, border: 'none', background: 'transparent', color: 'var(--text3)', cursor: 'pointer', flexShrink: 0
+                        }} onClick={onClear} title="Clear" aria-label="Clear"><Icon name="X" size={14} /></button></div>);
             return (<div style={{ display: 'flex', alignItems: 'center', gap: 3 }} onClick={e => e
                 .stopPropagation()}><span className={`timer-badge ${expired ? 'expired' : timer.running ? 'running' : 'paused'}`}><Icon name="Timer" size="1em" /> {fmtSecs(Math
                     .max(0, timer.remaining))}</span>{!expired && (timer.running ? <button style={{
@@ -9501,6 +9551,7 @@
             const [showBlockAdd, setShowBlockAdd] = useState(false);
             const [showSubtasks, setShowSubtasks] = useState(false);
             const [showDeps, setShowDeps] = useState(false);
+            const [showProps, setShowProps] = useState(false); /* mobile: Properties starts collapsed */
             const [descFocus, setDescFocus] = useState(false);
             const descFocusRef = useRef(null);
             const [color, setColor] = useState(card.color || '');
@@ -9563,9 +9614,11 @@
             const timer = timers[card.id] || null;
             const mobile = useIsMobile();
             const modalRef = useRef();
+            const savedRef = useRef(false);
             const dragRef = useRef(null);
             const [pos, setPos] = useState(null);
             const [hdrMenuOpen, setHdrMenuOpen] = useState(false);
+            const [timerRowOpen, setTimerRowOpen] = useState(false);
 
             useEffect(() => {
                 if (editing && !onLiveChange) return;
@@ -9611,6 +9664,7 @@
 
             function saveCard() {
                 if (isNew && !task.trim()) return;
+                savedRef.current = true;
                 if (!onLiveChange) onSave({
                     ...card, task: isNew ? task.trim() : task, priority, content, expiryDays, color,
                     points: points ?? undefined,
@@ -9759,6 +9813,19 @@
                 })
             };
 
+            /* A timer set while adding a card is keyed to the draft id:
+               if the draft is abandoned without saving, drop its timer. */
+            useEffect(() => {
+                return () => {
+                    if (isNew && !savedRef.current) {
+                        setTimers(t => {
+                            if (!t[card.id]) return t;
+                            const n = { ...t }; delete n[card.id]; saveTimers(n); return n;
+                        });
+                    }
+                };
+            }, []);
+
             async function deleteThisCard() {
                 const ok = await confirm({
                     title: 'Delete this card?',
@@ -9813,7 +9880,7 @@
                                     fontSize: 10, color: 'var(--text3)',
                                     marginRight: 2
                                 }}><Icon name="Clock" size="1em" /> {age}</span>}
-                                {!mobile && !isNew && <TimerWidgetInline {...timerProps} />}
+                                {!mobile && <TimerWidgetInline {...timerProps} compact />}
                                 {!mobile && !editing && priority !== 'None' && <span className={`priority p${priority[1]}`}>
                                     {priority}</span>}
                                 {!mobile && !editing && <button className="ibtn" title="Edit" onClick={() => setEditing(true)}
@@ -9829,7 +9896,7 @@
                                 {mobile && !isNew && (
                                     <div style={{ position: 'relative' }}>
                                         <button className="ibtn" title="More actions" aria-label="More actions" aria-expanded={hdrMenuOpen}
-                                            onClick={() => setHdrMenuOpen(v => !v)}
+                                            onClick={() => { setHdrMenuOpen(v => !v); setTimerRowOpen(false); }}
                                             style={{ width: 28, height: 28, border: 'none', fontSize: 14 }}><Icon name="MoreHorizontal" size="1em" /></button>
                                         {hdrMenuOpen && (
                                             <div style={{
@@ -9839,26 +9906,31 @@
                                                 padding: 6, boxShadow: 'var(--shadow)',
                                                 display: 'flex', flexDirection: 'column', gap: 2
                                             }}>
-                                                <div className="overflow-item" style={{ cursor: 'default' }}>
-                                                    <span style={{ flex: 1 }}>Timer</span><TimerWidgetInline {...timerProps} />
-                                                </div>
+                                                <button type="button" className="overflow-item" style={{ height: 44 }} aria-expanded={timerRowOpen} aria-label="Timer"
+                                                    onClick={() => setTimerRowOpen(v => !v)}><Icon name="Timer" size={15} />Timer{timer ? ' · ' + fmtSecs(Math.max(0, timer.remaining)) : ''}</button>
+                                                {timerRowOpen && (
+                                                    <div style={{ display: 'flex', alignItems: 'center', padding: '2px 10px 8px' }}>
+                                                        <TimerWidgetInline {...timerProps} defaultOpen={!timer} />
+                                                    </div>
+                                                )}
                                                 {!editing && priority !== 'None' && (
-                                                    <div className="overflow-item" style={{ cursor: 'default' }}>
+                                                    <div className="overflow-item" style={{ cursor: 'default', height: 44 }}>
                                                         <span style={{ flex: 1 }}>Priority</span><span className={`priority p${priority[1]}`}>{priority}</span>
                                                     </div>
                                                 )}
-                                                {!editing && <button type="button" className="overflow-item" aria-label="Edit"
+                                                {!editing && <button type="button" className="overflow-item" style={{ height: 44 }} aria-label="Edit"
                                                     onClick={() => { setHdrMenuOpen(false); setEditing(true); }}><Icon name="Pencil" size={15} />Edit</button>}
-                                                {onDuplicate && <button type="button" className="overflow-item" aria-label="Duplicate card"
+                                                {onDuplicate && <button type="button" className="overflow-item" style={{ height: 44 }} aria-label="Duplicate card"
                                                     onClick={() => { setHdrMenuOpen(false); onDuplicate(card); }}><Icon name="Copy" size={15} />Duplicate</button>}
-                                                {pos && <button type="button" className="overflow-item" aria-label="Reset position"
+                                                {pos && <button type="button" className="overflow-item" style={{ height: 44 }} aria-label="Reset position"
                                                     onClick={() => { setHdrMenuOpen(false); setPos(null); }}><Icon name="Focus" size={15} />Reset position</button>}
-                                                <button type="button" className="overflow-item" aria-label="Delete" style={{ color: 'var(--red)' }}
+                                                <button type="button" className="overflow-item" aria-label="Delete" style={{ color: 'var(--red)', height: 44 }}
                                                     onClick={async () => { setHdrMenuOpen(false); await deleteThisCard(); }}><Icon name="Trash2" size={15} />Delete</button>
                                             </div>
                                         )}
                                     </div>
                                 )}
+                                {mobile && isNew && <TimerWidgetInline {...timerProps} compact />}
                                 <button className="ibtn" title="Close" onClick={onClose} style={{
                                     width: 28,
                                     height: 28, border: 'none', fontSize: 14
@@ -9871,8 +9943,13 @@
                         }}>
                             {editing ? (
                                 <>
-                                    <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 12 }}>Properties</div>
-                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px 24px' }}>
+                                    <button type="button" className="card-props-toggle" aria-expanded={mobile ? showProps : true} onClick={() => setShowProps(v => !v)}
+                                        style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', background: 'transparent', border: 'none', padding: 0, marginBottom: 12, fontSize: 15, fontWeight: 600, fontFamily: 'inherit', color: 'inherit', textAlign: 'left', cursor: mobile ? 'pointer' : 'default' }}>
+                                        Properties
+                                        {mobile && <Icon name={showProps ? 'ChevronUp' : 'ChevronDown'} size={16} style={{ color: 'var(--text3)', flexShrink: 0 }} />}
+                                        {mobile && <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{statusColData.label} · {priority !== 'None' ? priority : 'No priority'}{points != null ? ' · ' + points + ' pts' : ''}{labels.length ? ' · ' + labels.length + (labels.length === 1 ? ' label' : ' labels') : ''}</span>}
+                                    </button>
+                                    <div style={{ display: (!mobile || showProps) ? 'grid' : 'none', gridTemplateColumns: mobile ? '1fr' : '1fr 1fr', gap: '14px 24px' }}>
                                         <div>
                                             <label className="flabel">Status</label>
                                             <PillSelect ariaLabel="Status" value={isNew ? draftStatus : col} dotColor={statusColData.color || 'var(--blue)'}
@@ -9974,7 +10051,7 @@
                                         </div>
                                     </div>
 <div style={{ borderTop: '1px solid var(--border)', margin: '18px 0' }} />
-                                                                        {showSubtasks && (<>
+                                                                        {showSubtasks && (!mobile || showProps) && (<>
 <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 8 }}>
                                         <span style={{ fontSize: 15, fontWeight: 600 }}>Subtasks</span>
                                         <span style={{ fontSize: 11, color: 'var(--text3)' }}>{subtasks.filter(s => s.done).length} of {subtasks.length} completed</span>
@@ -10016,7 +10093,7 @@
                                             }} />
                                     </div>
                                                                         </>)}
-                                    {showDeps && (<>
+                                    {showDeps && (!mobile || showProps) && (<>
 <div style={{ borderTop: '1px solid var(--border)', margin: '18px 0' }} />
                                     <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 10 }}>Dependencies</div>
                                     <div style={{ background: 'var(--bg3)', borderRadius: 12, padding: '10px 12px 12px' }}>
@@ -11972,6 +12049,92 @@
             { code: 'ita', label: 'Italian (Italiano)' },
         ];
 
+        /* Super-resolution style preprocessing for blurry uploads:
+           smoothed upscale → grayscale autocontrast → unsharp sharpen.
+           Pure pixel core plus a canvas wrapper; used by all three
+           Scanner tabs (OCR, QR, barcode) on uploaded images. */
+        function enhanceScanPixels(data, w, h) {
+            const n = w * h;
+            const lum = new Float32Array(n);
+            for (let i = 0, p = 0; i < n; i++, p += 4) lum[i] = (data[p] * 299 + data[p + 1] * 587 + data[p + 2] * 114) / 1000;
+            const stride = Math.max(1, Math.floor(n / 20000));
+            const sample = [];
+            for (let i = 0; i < n; i += stride) sample.push(lum[i]);
+            sample.sort((a, b) => a - b);
+            const lo = sample.length ? sample[Math.floor(sample.length * 0.02)] : 0;
+            const hi = sample.length ? sample[Math.floor(sample.length * 0.98)] : 255;
+            const range = Math.max(1, hi - lo);
+            const gray = new Float32Array(n);
+            for (let i = 0; i < n; i++) {
+                const v = (lum[i] - lo) * 255 / range;
+                gray[i] = v < 0 ? 0 : v > 255 ? 255 : v;
+            }
+            const out = new Uint8ClampedArray(data.length);
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    const i = y * w + x, p = i * 4;
+                    const l = gray[y * w + Math.max(0, x - 1)];
+                    const r = gray[y * w + Math.min(w - 1, x + 1)];
+                    const u = gray[Math.max(0, y - 1) * w + x];
+                    const d = gray[Math.min(h - 1, y + 1) * w + x];
+                    let v = gray[i] + 0.9 * (gray[i] - (l + r + u + d) / 4);
+                    v = v < 0 ? 0 : v > 255 ? 255 : v;
+                    out[p] = v; out[p + 1] = v; out[p + 2] = v; out[p + 3] = data[p + 3];
+                }
+            }
+            return out;
+        }
+
+        function enhanceScanCanvas(img, maxDim) {
+            const cap = maxDim || 2000;
+            const scale = Math.min(4, Math.max(1, cap / Math.max(img.width, img.height)));
+            const c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(img.width * scale));
+            c.height = Math.max(1, Math.round(img.height * scale));
+            const ctx = c.getContext('2d', { willReadFrequently: true });
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(img, 0, 0, c.width, c.height);
+            try {
+                const id = ctx.getImageData(0, 0, c.width, c.height);
+                id.data.set(enhanceScanPixels(id.data, c.width, c.height));
+                ctx.putImageData(id, 0, 0);
+            } catch (e) { /* keep smoothed upscale */ }
+            return c;
+        }
+
+        function loadScanImage(src) {
+            return new Promise((resolve, reject) => {
+                const img = new Image();
+                img.onload = () => resolve(img);
+                img.onerror = reject;
+                img.src = src;
+            });
+        }
+
+        async function enhanceScanDataUrl(src, maxDim) {
+            const img = await loadScanImage(src);
+            return enhanceScanCanvas(img, maxDim).toDataURL('image/png');
+        }
+
+        /* Overlapping regions so every code in a multi-code image gets
+           decoded by at least one tile (whole, quadrants, halves). */
+        function scanTileRegions() {
+            return [
+                { x: 0, y: 0, w: 1, h: 1 },
+                { x: 0, y: 0, w: 0.62, h: 0.62 }, { x: 0.38, y: 0, w: 0.62, h: 0.62 },
+                { x: 0, y: 0.38, w: 0.62, h: 0.62 }, { x: 0.38, y: 0.38, w: 0.62, h: 0.62 },
+                { x: 0, y: 0, w: 1, h: 0.62 }, { x: 0, y: 0.38, w: 1, h: 0.62 },
+                { x: 0, y: 0, w: 0.62, h: 1 }, { x: 0.38, y: 0, w: 0.62, h: 1 }
+            ];
+        }
+
+        function dedupeScanCodes(found) {
+            const seen = new Map();
+            (found || []).forEach(f => { if (f && f.data && !seen.has(f.data)) seen.set(f.data, f); });
+            return [...seen.values()].sort((a, b) => (a.y - b.y) || (a.x - b.x)).map(f => f.data);
+        }
+
         /* Downscale very large images so OCR doesn't crawl. */
         function prepOcrImage(dataUrl) {
             return new Promise(resolve => {
@@ -12102,10 +12265,18 @@
                 const padX = (x1 - x0) * 0.22, padY = best.len * 0.9;
                 const sx = Math.max(0, x0 - padX) / scale;
                 const sy = Math.max(0, best.y0 - padY) / scale;
+                /* Tight highlight rect hugging the bars themselves; the
+                   padded rect above remains the decode region. */
+                const hPadX = (x1 - x0) * 0.06, hPadY = best.len * 0.18;
+                const hx = Math.max(0, x0 - hPadX) / scale;
+                const hy = Math.max(0, best.y0 - hPadY) / scale;
                 return {
                     sx: Math.round(sx), sy: Math.round(sy),
                     sw: Math.round(Math.min(vw - sx, (x1 - x0 + padX * 2) / scale)),
-                    sh: Math.round(Math.min(vh - sy, (best.len + padY * 2) / scale))
+                    sh: Math.round(Math.min(vh - sy, (best.len + padY * 2) / scale)),
+                    hx: Math.round(hx), hy: Math.round(hy),
+                    hw: Math.round(Math.min(vw - hx, (x1 - x0 + hPadX * 2) / scale)),
+                    hh: Math.round(Math.min(vh - hy, (best.len + hPadY * 2) / scale))
                 };
             }
             /* QR: modules make dense edges in BOTH directions. Take the
@@ -12176,6 +12347,8 @@
                 const results = await detector.detect(canvas);
                 const sw = canvas.videoWidth || canvas.width || 0;
                 const sh = canvas.videoHeight || canvas.height || 0;
+                let first = null;
+                const boxes = [];
                 for (const result of results) {
                     const format = String((result && result.format) || '');
                     if (mode === 'qr' && !/qr/i.test(format)) continue;
@@ -12195,9 +12368,12 @@
                             }
                             box = { x: x0 / sw, y: y0 / sh, w: (x1 - x0) / sw, h: (y1 - y0) / sh };
                         }
-                        return { text: result.rawValue, format: format.toUpperCase(), source: 'native', box };
+                        if (box) boxes.push(box);
+                        if (!first) first = { text: result.rawValue, format: format.toUpperCase(), source: 'native', box };
                     }
                 }
+                if (first) first.boxes = boxes;
+                return first;
             } catch (e) { /* detector unavailable for this frame */ }
             return null;
         }
@@ -12275,8 +12451,15 @@
                         w: native.box.w * crop.sw / video.videoWidth,
                         h: native.box.h * crop.sh / video.videoHeight
                     };
+                    if (native.boxes) native.boxes = native.boxes.map(b => ({
+                        x: (crop.sx + b.x * crop.sw) / video.videoWidth,
+                        y: (crop.sy + b.y * crop.sh) / video.videoHeight,
+                        w: b.w * crop.sw / video.videoWidth,
+                        h: b.h * crop.sh / video.videoHeight
+                    }));
                 } else if (rotated) {
                     native.box = cropFrac();
+                    native.boxes = [cropFrac()];
                 }
                 return native;
             }
@@ -12538,7 +12721,7 @@
                 setScanFocus(null);
                 setScannedData('');
                 setError('');
-                setLiveStatus(mode === 'qr' ? 'Point the camera at a QR code' : 'Align the barcode with the red line');
+                setLiveStatus(mode === 'qr' ? 'Point the camera at a QR code' : 'Point the camera at a barcode');
                 try { videoRef.current?.play?.(); } catch (e) { }
                 setLiveScanning(true);
             }, [cameraOpen, cameraReady, mode]);
@@ -12563,21 +12746,30 @@
                 let lastFocusAt = 0, lastFocusCx = -1, lastFocusCy = -1;
                 const canvas = scanCanvasRef.current || (scanCanvasRef.current = document.createElement('canvas'));
                 const shapeCanvas = document.createElement('canvas');
-                const aimHint = mode === 'qr' ? 'Point the camera at a QR code' : 'Align the barcode with the red line';
+                const aimHint = mode === 'qr' ? 'Point the camera at a QR code' : 'Point the camera at a barcode';
 
                 const schedule = delay => { if (!cancelled) timer = setTimeout(run, delay); };
 
-                function showFocus(frac) {
-                    if (!frac) return;
+                function showFocus(frac) { if (frac) showFocuses([frac]); }
+
+                /* Blue highlight frames: one tight box per detected code,
+                   so two barcodes in frame each get their own frame. A
+                   single box is smoothed (shape hint should not jitter);
+                   detected boxes snap straight onto their codes. */
+                function showFocuses(fracs) {
+                    if (!fracs || !fracs.length) return;
                     setScanFocus(prev => {
-                        if (!prev) return frac;
-                        const k = 0.45;
-                        return {
-                            x: prev.x + (frac.x - prev.x) * k,
-                            y: prev.y + (frac.y - prev.y) * k,
-                            w: prev.w + (frac.w - prev.w) * k,
-                            h: prev.h + (frac.h - prev.h) * k
-                        };
+                        const list = Array.isArray(prev) ? prev : (prev ? [prev] : []);
+                        if (list.length === 1 && fracs.length === 1) {
+                            const p = list[0], f = fracs[0], k = 0.45;
+                            return [{
+                                x: p.x + (f.x - p.x) * k,
+                                y: p.y + (f.y - p.y) * k,
+                                w: p.w + (f.w - p.w) * k,
+                                h: p.h + (f.h - p.h) * k
+                            }];
+                        }
+                        return fracs;
                     });
                 }
 
@@ -12608,14 +12800,14 @@
                     /* 1) Native detector directly on the video frame. */
                     found = await nativeScanDetect(video, mode);
                     if (cancelled) return;
-                    if (found && found.box) showFocus(found.box);
+                    if (found) showFocuses(found.boxes && found.boxes.length ? found.boxes : (found.box ? [found.box] : null));
 
                     /* 2) Shape hint: where is the code-shaped region? */
                     let shape = null;
                     if (!found) {
                         shape = scanFindShape(video, mode, shapeCanvas);
                         if (shape) {
-                            showFocus({ x: shape.sx / vw, y: shape.sy / vh, w: shape.sw / vw, h: shape.sh / vh });
+                            showFocus({ x: (shape.hx !== undefined ? shape.hx : shape.sx) / vw, y: (shape.hy !== undefined ? shape.hy : shape.sy) / vh, w: (shape.hw !== undefined ? shape.hw : shape.sw) / vw, h: (shape.hh !== undefined ? shape.hh : shape.sh) / vh });
                             focusOnPoint((shape.sx + shape.sw / 2) / vw, (shape.sy + shape.sh / 2) / vh);
                         }
                     }
@@ -12643,7 +12835,7 @@
 
                     if (cancelled) return;
                     if (found) {
-                        if (found.box) showFocus(found.box);
+                        if (found.box) showFocuses(found.boxes && found.boxes.length ? found.boxes : [found.box]);
                         if (mode === 'qr') { accept(found); return; }
                         /* Accept at once when the read is trustworthy: the OS
                            detector, or a valid EAN/UPC check digit. Reads
@@ -12672,7 +12864,7 @@
                     clearTimeout(timer);
                     setLiveScanning(false);
                     setScanHit(hit);
-                    if (hit.box) setScanFocus(hit.box);
+                    if (hit.box) setScanFocus([hit.box]);
                     setScannedData(hit.text);
                     setError('');
                     setLiveStatus('');
@@ -12697,7 +12889,7 @@
                 setScanFocus(null);
                 setError('');
                 setScannedData('');
-                setLiveStatus(mode === 'qr' ? 'Point the camera at a QR code' : 'Align the barcode with the red line');
+                setLiveStatus(mode === 'qr' ? 'Point the camera at a QR code' : 'Point the camera at a barcode');
                 try { videoRef.current?.play?.(); } catch (e) { }
                 setLiveScanning(true);
             }
@@ -12804,12 +12996,24 @@
                 };
 
                 try {
-                    const prepared = await prepOcrImage(image);
                     const worker = await getWorker(lang);
-                    const { data } = await worker.recognize(prepared);
-                    const out = (data && data.text) ? data.text : '';
+                    /* Blurry uploads: enhanced (super-resolution style)
+                       pass first; fall back to the plain image and keep
+                       whichever reads better when confidence is low. */
+                    const candidates = [];
+                    try { candidates.push(await enhanceScanDataUrl(image, 2400)); } catch (e) { }
+                    candidates.push(await prepOcrImage(image));
+                    let best = null;
+                    for (const cand of candidates) {
+                        const { data } = await worker.recognize(cand);
+                        const out = (data && data.text) ? data.text : '';
+                        const conf = data && typeof data.confidence === 'number' ? data.confidence : -1;
+                        if (!best || conf > best.conf) best = { out, conf };
+                        if (best.conf >= 60 && best.out.trim()) break;
+                    }
+                    const out = best ? best.out : '';
                     setText(out);
-                    setConfidence(data && typeof data.confidence === 'number' ? data.confidence : null);
+                    setConfidence(best && best.conf >= 0 ? best.conf : null);
                     if (!out.trim()) addToast('No readable text found in that image');
                     else addToast('OCR complete ✓', 'success');
                 } catch (e) {
@@ -12825,7 +13029,7 @@
                     addToast('Load an image first', 'error');
                     return;
                 }
-                if (typeof jsQR === 'undefined') {
+                if (typeof jsQR === 'undefined' && typeof BarcodeDetector === 'undefined' && typeof ZXing === 'undefined') {
                     setError('QR Code scanner not loaded. Connect to the internet once so it can be cached, then reload.');
                     return;
                 }
@@ -12834,36 +13038,119 @@
                 setScannedData('');
 
                 try {
-                    const img = new Image();
-                    img.onload = () => {
-                        const canvas = canvasRef.current || document.createElement('canvas');
-                        canvas.width = img.width;
-                        canvas.height = img.height;
-                        const ctx = canvas.getContext('2d');
-                        ctx.drawImage(img, 0, 0);
-                        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-                        const code = jsQR(imageData.data, imageData.width, imageData.height);
-                        
-                        if (code) {
-                            setScannedData(code.data);
-                            try { if (typeof scanBeep === 'function') scanBeep(); } catch (e) { }
-                            try { if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(60); } catch (e) { }
-                            addToast('QR Code scanned successfully ✓', 'success');
-                        } else {
-                            setError('No QR code found in the image. Try a clearer image.');
+                    const img = await loadScanImage(image);
+                    const seen = new Set();
+                    const found = [];
+                    const tryCanvas = (canvas, cx, cy) => {
+                        try {
+                            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                            const id = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                            const code = jsQR(id.data, id.width, id.height, { inversionAttempts: 'attemptBoth' });
+                            if (code && code.data && !seen.has(code.data)) {
+                                seen.add(code.data);
+                                found.push({ data: code.data, x: cx, y: cy });
+                            }
+                        } catch (e) { }
+                    };
+                    const tryZXing = (canvas, cx, cy) => {
+                        try {
+                            if (typeof zxingScanDecode !== 'function') return;
+                            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                            const hit = zxingScanDecode(ctx.getImageData(0, 0, canvas.width, canvas.height), 'qr');
+                            if (hit && hit.text && !seen.has(hit.text)) {
+                                seen.add(hit.text);
+                                found.push({ data: hit.text, x: cx, y: cy });
+                            }
+                        } catch (e) { }
+                    };
+                    let nativeQrDetector = null;
+                    const tryNative = async (canvas, cx, cy) => {
+                        try {
+                            if (typeof BarcodeDetector === 'undefined') return;
+                            if (!nativeQrDetector) {
+                                try { nativeQrDetector = new BarcodeDetector({ formats: ['qr_code'] }); }
+                                catch (e) { nativeQrDetector = new BarcodeDetector(); }
+                            }
+                            const results = await nativeQrDetector.detect(canvas);
+                            (results || []).forEach(r => {
+                                const data = r && r.rawValue;
+                                if (data && !seen.has(data)) { seen.add(data); found.push({ data, x: cx, y: cy }); }
+                            });
+                        } catch (e) { }
+                    };
+                    /* Every code in the image: tiled decode on the
+                       enhanced (upscaled/sharpened) image first. */
+                    const tryTiled = (srcCanvas, opts) => {
+                        const o = opts || {};
+                        scanTileRegions().forEach(r => {
+                            const upscale = o.upscale || 1;
+                            let tw = Math.max(1, Math.round(srcCanvas.width * r.w * upscale));
+                            let th = Math.max(1, Math.round(srcCanvas.height * r.h * upscale));
+                            const maxDim = 2200;
+                            if (Math.max(tw, th) > maxDim) { const s = maxDim / Math.max(tw, th); tw = Math.round(tw * s); th = Math.round(th * s); }
+                            const tc = document.createElement('canvas');
+                            tc.width = tw; tc.height = th;
+                            const tctx = tc.getContext('2d', { willReadFrequently: true });
+                            tctx.imageSmoothingEnabled = true;
+                            tctx.imageSmoothingQuality = 'high';
+                            tctx.drawImage(srcCanvas, srcCanvas.width * r.x, srcCanvas.height * r.y, Math.round(srcCanvas.width * r.w), Math.round(srcCanvas.height * r.h), 0, 0, tw, th);
+                            if (o.local) {
+                                try {
+                                    const id = tctx.getImageData(0, 0, tw, th);
+                                    id.data.set(enhanceScanPixels(id.data, tw, th));
+                                    tctx.putImageData(id, 0, 0);
+                                } catch (e) { }
+                            }
+                            tryCanvas(tc, r.x + r.w / 2, r.y + r.h / 2);
+                            if (o.zxing) tryZXing(tc, r.x + r.w / 2, r.y + r.h / 2);
+                        });
+                    };
+                    let enhanced = null;
+                    try { enhanced = enhanceScanCanvas(img); } catch (e) { }
+                    if (enhanced) tryTiled(enhanced);
+                    /* Glare/skew/damage (e.g. laminated ID cards): ZXing
+                       TRY_HARDER often finds codes jsQR misses. */
+                    if (!found.length && enhanced) tryTiled(enhanced, { zxing: true });
+                    /* Native detector (ML Kit on Android Chrome) is very
+                       robust on glare/skew photos — try whole + quadrants. */
+                    if (!found.length && enhanced) {
+                        await tryNative(enhanced, 0.5, 0.5);
+                        if (!found.length) {
+                            const regs = [{ x: 0, y: 0, w: .62, h: .62 }, { x: .38, y: 0, w: .62, h: .62 }, { x: 0, y: .38, w: .62, h: .62 }, { x: .38, y: .38, w: .62, h: .62 }];
+                            for (const r of regs) {
+                                if (found.length) break;
+                                const tw = Math.max(1, Math.round(enhanced.width * r.w));
+                                const th = Math.max(1, Math.round(enhanced.height * r.h));
+                                const tc = document.createElement('canvas');
+                                tc.width = tw; tc.height = th;
+                                tc.getContext('2d').drawImage(enhanced, enhanced.width * r.x, enhanced.height * r.y, tw, th, 0, 0, tw, th);
+                                await tryNative(tc, r.x + r.w / 2, r.y + r.h / 2);
+                            }
                         }
-                        setBusy(false);
-                    };
-                    img.onerror = () => {
-                        setError('Failed to load image');
-                        setBusy(false);
-                    };
-                    img.src = image;
+                    }
+                    if (!found.length) {
+                        const oc = document.createElement('canvas');
+                        oc.width = img.width; oc.height = img.height;
+                        oc.getContext('2d').drawImage(img, 0, 0);
+                        await tryNative(oc, 0.5, 0.5);
+                        /* Tile-local contrast + 2x upscale from the original */
+                        tryTiled(oc, { local: true, upscale: 2, zxing: true });
+                        if (!found.length) tryTiled(oc);
+                    }
+                    const codes = dedupeScanCodes(found);
+                    if (codes.length) {
+                        setScannedData(codes.join('\n'));
+                        try { if (typeof scanBeep === 'function') scanBeep(); } catch (e) { }
+                        try { if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(60); } catch (e) { }
+                        addToast(codes.length > 1 ? codes.length + ' QR codes scanned ✓' : 'QR Code scanned successfully ✓', 'success');
+                    } else {
+                        setError('No QR code found in the image. Try a clearer image.');
+                    }
                 } catch (e) {
                     console.error('[QR Scan]', e);
                     setError('QR scan failed: ' + ((e && e.message) || e));
-                    setBusy(false);
                 }
+                setBusy(false);
             }
 
             async function scanBarcode(image = imgSrc) {
@@ -12880,33 +13167,111 @@
                         throw new Error('Barcode decoder not loaded. Connect to the internet once and reload so it can be cached.');
                     }
 
-                    const result = await new Promise((resolve, reject) => {
-                        const timer = setTimeout(() => reject(new Error('Barcode scan timed out. Try a smaller or clearer image.')), 15000);
+                    const decodeOnce = (src, timeoutMs, required, patchSize) => new Promise((resolve, reject) => {
+                        let done = false;
+                        const finish = value => { if (!done) { done = true; resolve(value); } };
+                        const fail = err => { if (!done) { done = true; if (required) reject(err); else resolve(null); } };
+                        const timer = setTimeout(() => fail(new Error('Barcode scan timed out. Try a smaller or clearer image.')), timeoutMs || 15000);
                         try {
                             Quagga.decodeSingle({
-                                src: image,
+                                src: src,
                                 numOfWorkers: 0,
                                 inputStream: { size: 2000 },
-                                locator: { halfSample: false, patchSize: 'medium' },
+                                locator: { halfSample: false, patchSize: patchSize || 'medium' },
                                 decoder: {
                                     readers: ['code_128_reader', 'ean_reader', 'ean_8_reader', 'upc_reader', 'upc_e_reader', 'codabar_reader', 'code_39_reader', 'code_39_vin_reader', '2of5_reader', 'i2of5_reader', 'code_93_reader']
                                 }
                             }, decoded => {
                                 clearTimeout(timer);
-                                resolve(decoded);
+                                finish(decoded && decoded.codeResult && decoded.codeResult.code ? { code: decoded.codeResult.code, format: decoded.codeResult.format || '' } : null);
                             });
                         } catch (e) {
                             clearTimeout(timer);
-                            reject(e);
+                            fail(e);
                         }
                     });
-                    if (!result || !result.codeResult || !result.codeResult.code) {
+
+                    /* Blurry/multi-code uploads: decode overlapping tiles
+                       of the enhanced image so every barcode is read.
+                       (Helpers are typeof-guarded for test harnesses.) */
+                    const seen = new Set();
+                    const found = [];
+                    const add = (code, x, y) => { if (code && !seen.has(code)) { seen.add(code); found.push({ data: code, x, y }); } };
+                    /* Reject EAN/UPC reads whose check digit fails — a
+                       blurred barcode misread is worse than no read. */
+                    const addResult = (res, x, y) => {
+                        if (!res) return;
+                        const code = typeof res === 'string' ? res : res.code;
+                        const fmt = typeof res === 'string' ? '' : (res.format || '');
+                        if (code && typeof scanCodeChecksumOk === 'function' && scanCodeChecksumOk(code, fmt) === false) return;
+                        add(code, x, y);
+                    };
+                    const tileSources = [];
+                    let enhancedCanvas = null;
+                    try {
+                        if (typeof enhanceScanCanvas === 'function' && typeof loadScanImage === 'function' && typeof scanTileRegions === 'function') {
+                            const img = await loadScanImage(image);
+                            const enhanced = enhanceScanCanvas(img);
+                            enhancedCanvas = enhanced;
+                            scanTileRegions().forEach((r, i) => {
+                                if (i === 7 || i === 8) return;
+                                const tw = Math.max(1, Math.round(enhanced.width * r.w));
+                                const th = Math.max(1, Math.round(enhanced.height * r.h));
+                                const tc = document.createElement('canvas');
+                                tc.width = tw; tc.height = th;
+                                tc.getContext('2d').drawImage(enhanced, enhanced.width * r.x, enhanced.height * r.y, tw, th, 0, 0, tw, th);
+                                tileSources.push({ src: tc.toDataURL('image/png'), x: r.x + r.w / 2, y: r.y + r.h / 2 });
+                            });
+                        }
+                    } catch (e) { tileSources.length = 0; }
+                    /* ZXing TRY_HARDER first on the enhanced image: it is
+                       more accurate than Quagga on blurry/small codes
+                       (Quagga can misread blurred bars into wrong digits). */
+                    if (enhancedCanvas && typeof zxingScanDecode === 'function') {
+                        const regions = [{ x: 0, y: 0, w: 1, h: 1 }, { x: 0, y: 0, w: .62, h: .62 }, { x: .38, y: 0, w: .62, h: .62 }, { x: 0, y: .38, w: .62, h: .62 }, { x: .38, y: .38, w: .62, h: .62 }];
+                        for (const r of regions) {
+                            try {
+                                const tw = Math.max(1, Math.round(enhancedCanvas.width * r.w));
+                                const th = Math.max(1, Math.round(enhancedCanvas.height * r.h));
+                                const tc = document.createElement('canvas');
+                                tc.width = tw; tc.height = th;
+                                const tctx = tc.getContext('2d', { willReadFrequently: true });
+                                tctx.drawImage(enhancedCanvas, enhancedCanvas.width * r.x, enhancedCanvas.height * r.y, tw, th, 0, 0, tw, th);
+                                const hit = zxingScanDecode(tctx.getImageData(0, 0, tw, th), 'barcode');
+                                if (hit && hit.text) addResult({ code: hit.text, format: hit.format || '' }, r.x + r.w / 2, r.y + r.h / 2);
+                            } catch (e) { }
+                        }
+                    }
+                    if (!found.length) for (const t of tileSources) addResult(await decodeOnce(t.src, 7000), t.x, t.y);
+                    let fallbackError = null;
+                    if (!found.length) {
+                        try { addResult(await decodeOnce(image, 15000, true), 0.5, 0.5); }
+                        catch (e) { fallbackError = e; }
+                    }
+                    /* Last resort for small/corner codes (e.g. on ID cards):
+                       fine 3x3 tiles with Quagga's small-patch locator. */
+                    if (!found.length && enhancedCanvas) {
+                        for (let gy = 0; gy < 3; gy++) {
+                            for (let gx = 0; gx < 3; gx++) {
+                                const fx = gx * 0.29, fy = gy * 0.29, fw = 0.42, fh = 0.42;
+                                const tw = Math.max(1, Math.round(enhancedCanvas.width * fw));
+                                const th = Math.max(1, Math.round(enhancedCanvas.height * fh));
+                                const tc = document.createElement('canvas');
+                                tc.width = tw; tc.height = th;
+                                tc.getContext('2d').drawImage(enhancedCanvas, enhancedCanvas.width * fx, enhancedCanvas.height * fy, tw, th, 0, 0, tw, th);
+                                addResult(await decodeOnce(tc.toDataURL('image/png'), 7000, false, 'small'), fx + fw / 2, fy + fh / 2);
+                            }
+                        }
+                    }
+                    const codes = found.sort((a, b) => (a.y - b.y) || (a.x - b.x)).map(f => f.data);
+                    if (!codes.length) {
+                        if (fallbackError) throw fallbackError;
                         throw new Error('No barcode detected. Try a clearer image or crop closely around the barcode.');
                     }
-                    setScannedData(result.codeResult.code);
+                    setScannedData(codes.join('\n'));
                     try { if (typeof scanBeep === 'function') scanBeep(); } catch (e) { }
                     try { if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(60); } catch (e) { }
-                    addToast('Barcode decoded successfully', 'success');
+                    addToast(codes.length > 1 ? codes.length + ' barcodes decoded ✓' : 'Barcode decoded successfully', 'success');
                 } catch (e) {
                     console.error('[Barcode Scan]', e);
                     setError('Barcode scan failed: ' + ((e && e.message) || e));
@@ -12976,7 +13341,7 @@
             const pct = Math.round(progress * 100);
 
             return (
-                <FloatingPanel title="Image → Text" icon="🔎" onClose={onClose}
+                <FloatingPanel title="Scanner" icon="🔎" onClose={onClose}
                     initW={880} initH={620} storageKey="ocr" panelRef={panelRef}>
 
                     {/* Tab selector */}
@@ -12986,38 +13351,38 @@
                     }}>
                         <button disabled={busy} onClick={() => { setMode('ocr'); setText(''); setScannedData(''); setError(''); setImgSrc(''); }}
                             style={{
-                                flex: 1, padding: '10px 16px', background: mode === 'ocr' ? 'var(--bg2)' : 'transparent',
+                                flex: 1, padding: mobile ? '7px 8px' : '10px 16px', background: mode === 'ocr' ? 'var(--bg2)' : 'transparent',
                                 border: 'none', borderBottom: mode === 'ocr' ? '3px solid var(--blue)' : 'none',
                                 color: mode === 'ocr' ? 'var(--text)' : 'var(--text2)', cursor: 'pointer',
-                                fontSize: 13, fontWeight: mode === 'ocr' ? 600 : 500, transition: 'all .2s'
+                                fontSize: mobile ? 12 : 13, fontWeight: mode === 'ocr' ? 600 : 500, transition: 'all .2s'
                             }}>
-                            <Icon name="ScanText" size="1em" style={{ marginRight: 6 }} /> Extract Text
+                            <Icon name="ScanText" size="1em" style={{ marginRight: mobile ? 3 : 6 }} /> Extract Text
                         </button>
                         <button disabled={busy} onClick={() => { setMode('qr'); setScannedData(''); setText(''); setError(''); setImgSrc(''); }}
                             style={{
-                                flex: 1, padding: '10px 16px', background: mode === 'qr' ? 'var(--bg2)' : 'transparent',
+                                flex: 1, padding: mobile ? '7px 8px' : '10px 16px', background: mode === 'qr' ? 'var(--bg2)' : 'transparent',
                                 border: 'none', borderBottom: mode === 'qr' ? '3px solid var(--blue)' : 'none',
                                 color: mode === 'qr' ? 'var(--text)' : 'var(--text2)', cursor: 'pointer',
-                                fontSize: 13, fontWeight: mode === 'qr' ? 600 : 500, transition: 'all .2s'
+                                fontSize: mobile ? 12 : 13, fontWeight: mode === 'qr' ? 600 : 500, transition: 'all .2s'
                             }}>
-                            <Icon name="QrCode" size="1em" style={{ marginRight: 6 }} /> QR Code
+                            <Icon name="QrCode" size="1em" style={{ marginRight: mobile ? 3 : 6 }} /> QR Code
                         </button>
                         <button disabled={busy} onClick={() => { setMode('barcode'); setScannedData(''); setText(''); setError(''); setImgSrc(''); }}
                             style={{
-                                flex: 1, padding: '10px 16px', background: mode === 'barcode' ? 'var(--bg2)' : 'transparent',
+                                flex: 1, padding: mobile ? '7px 8px' : '10px 16px', background: mode === 'barcode' ? 'var(--bg2)' : 'transparent',
                                 border: 'none', borderBottom: mode === 'barcode' ? '3px solid var(--blue)' : 'none',
                                 color: mode === 'barcode' ? 'var(--text)' : 'var(--text2)', cursor: 'pointer',
-                                fontSize: 13, fontWeight: mode === 'barcode' ? 600 : 500, transition: 'all .2s'
+                                fontSize: mobile ? 12 : 13, fontWeight: mode === 'barcode' ? 600 : 500, transition: 'all .2s'
                             }}>
-                            <Icon name="Barcode" size="1em" style={{ marginRight: 6 }} /> Barcode
+                            <Icon name="Barcode" size="1em" style={{ marginRight: mobile ? 3 : 6 }} /> Barcode
                         </button>
                     </div>
 
                     {/* toolbar */}
                     <div style={{
-                        display: 'flex', alignItems: 'center', gap: 6, padding: '7px 10px',
+                        display: 'flex', alignItems: 'center', gap: 6, padding: mobile ? '6px 8px' : '7px 10px',
                         background: 'var(--bg4)', borderBottom: '1px solid var(--border)',
-                        flexWrap: 'wrap', rowGap: 5, flexShrink: 0
+                        flexWrap: mobile ? 'nowrap' : 'wrap', overflowX: mobile ? 'auto' : 'visible', rowGap: 5, flexShrink: 0
                     }}>
                         {mode === 'ocr' && (
                             <PillSelect ariaLabel="OCR language" value={lang}
@@ -13025,12 +13390,12 @@
                                 onChange={setLang} />
                         )}
 
-                        <button className="btn primary" style={{ padding: '5px 16px', fontSize: 12 }}
+                        <button className="btn primary" style={{ padding: mobile ? '4px 10px' : '5px 16px', fontSize: 12, minHeight: mobile ? 34 : undefined }}
                             onClick={() => mode === 'ocr' ? run() : mode === 'qr' ? scanQRCode() : scanBarcode()} disabled={busy || !imgSrc}>
                             {busy ? <IconLabel text={"⏳ Working…"} /> : <IconLabel text={"▶ " + (mode === 'ocr' ? 'Extract text' : mode === 'qr' ? 'Scan QR' : 'Scan Barcode')} />}
                         </button>
 
-                        <button className="btn" style={{ padding: '5px 12px', fontSize: 12 }}
+                        <button className="btn" style={{ padding: mobile ? '4px 10px' : '5px 12px', fontSize: 12, minHeight: mobile ? 34 : undefined }}
                             onClick={() => fileRef.current && fileRef.current.click()}>
                             <Icon name="FolderOpen" size="1em" /> Choose image
                         </button>
@@ -13040,7 +13405,7 @@
                         </button>
 
                         {imgSrc && (
-                            <button className="btn" style={{ padding: '5px 12px', fontSize: 12, color: 'var(--red)' }}
+                            <button className="btn" style={{ padding: mobile ? '4px 10px' : '5px 12px', fontSize: 12, minHeight: mobile ? 34 : undefined, color: 'var(--red)' }}
                                 onClick={() => { setImgSrc(''); setImgName(''); setText(''); setError(''); setConfidence(null); setScannedData(''); }}>
                                 <Icon name="X" size="1em" /> Clear
                             </button>
@@ -13121,22 +13486,20 @@
                                             onLoadedData={() => setCameraReady(true)} />
                                         {mode !== 'ocr' && (
                                             <div className={'scan-overlay' + (scanHit ? ' hit' : '')}>
-                                                {mode === 'barcode' ? (
-                                                    <div className="scan-band"><span className="scan-laser" /></div>
-                                                ) : (
+                                                {mode !== 'barcode' && (
                                                     <div className="scan-window">
                                                         <i className="scan-corner tl" /><i className="scan-corner tr" />
                                                         <i className="scan-corner bl" /><i className="scan-corner br" />
                                                     </div>
                                                 )}
-                                                {scanFocus && (
-                                                    <div className="scan-focus" aria-hidden="true" style={{
-                                                        left: (scanFocus.x * 100) + '%',
-                                                        top: (scanFocus.y * 100) + '%',
-                                                        width: (scanFocus.w * 100) + '%',
-                                                        height: (scanFocus.h * 100) + '%'
+                                                {(Array.isArray(scanFocus) ? scanFocus : []).map((box, index) => (
+                                                    <div key={index} className="scan-focus" aria-hidden="true" style={{
+                                                        left: (box.x * 100) + '%',
+                                                        top: (box.y * 100) + '%',
+                                                        width: (box.w * 100) + '%',
+                                                        height: (box.h * 100) + '%'
                                                     }} />
-                                                )}
+                                                ))}
                                                 {scanHit && <div className="scan-flash" aria-hidden="true">✓</div>}
                                             </div>
                                         )}
@@ -13150,7 +13513,7 @@
                                             </div>
                                         )}
                                     </div>
-                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8, alignItems: 'center' }}>
+                                    <div style={{ display: 'flex', flexWrap: mobile ? 'nowrap' : 'wrap', overflowX: mobile ? 'auto' : 'visible', gap: 6, marginTop: 8, alignItems: 'center' }}>
                                         <PillSelect ariaLabel="Camera direction" value={cameraFacing}
                                             style={{ flex: '1 1 120px' }}
                                             options={[{ value: 'environment', label: 'Back camera' }, { value: 'user', label: 'Front camera' }]}
@@ -14252,7 +14615,7 @@
             { id: 'scratch', key: 'e', label: 'Scratch Pad', icon: 'NotebookPen', body: 'Keep notes in multiple editor-style tabs. Use + for a new tab, double-click a tab name (or its pencil) to rename it, and × to close it. The sidebar button switches to vertical tabs; the numbered-list button shows line numbers. Markdown, checkboxes, images and math are supported.' },
             { id: 'drawing', key: 'd', label: 'Drawing Board', icon: 'Paintbrush', body: 'Open the full-screen drawing workspace for sketches and visual thinking. Close it or press Escape to return to the previous view.' },
             { id: 'ai', key: 'a', label: 'AI Assistants', icon: 'Bot', body: 'Open the assistant directory to visit external AI tools. These links leave Daily; check a provider before sharing any private information.' },
-            { id: 'ocr', key: 'o', label: 'Image → Text', icon: 'ScanText', body: 'Extract text from an image and copy the result instead of typing it again.' },
+            { id: 'ocr', key: 'o', label: 'Scanner', icon: 'ScanText', body: 'Scan text, QR codes and barcodes from images and copy the result instead of typing it again.' },
             { id: 'diff', key: 'f', label: 'Diff Checker', icon: 'Files', body: 'Compare two texts or files and inspect additions and removals. Use F7 and Shift+F7 inside the checker to navigate changes.' },
             { id: 'base64', key: 'b', label: 'Converter', icon: 'Binary', body: 'Convert Base64 to images, PDF or files, decode Base64 to ZPL, and render Base64 or ZPL labels in one tabbed workspace.' },
             { id: 'pdf', key: 't', label: 'PDF Editor', icon: 'FilePenLine', body: 'Annotate PDFs locally, manage pages, merge documents, extract text, run OCR and export a new PDF. Annotations do not rewrite original text or securely redact it.' },
@@ -19764,16 +20127,29 @@
                this device so it never needs re-uploading — just edit and re-add. */
             const [calCsvOpen, setCalCsvOpen] = useState(() => { try { return localStorage.getItem('daily_calendar_csv_expanded') === '1'; } catch { return false; } });
             const [calCsvText, setCalCsvText] = useState(() => { try { return localStorage.getItem('daily_calendar_csv_v1') || ''; } catch { return ''; } });
-            /* Connected calendars (Google Calendar sync + Slack). Settings and
-               tokens live only on this device; Google uses a read-only OAuth
-               token obtained in the browser, so no client secret is involved. */
+            /* Connected calendars (ICS links/files). Link secrets live only
+               on this device; imported events are read-only snapshots. */
             const [calSyncOpen, setCalSyncOpen] = useState(() => { try { return localStorage.getItem('daily_cal_sync_expanded') === '1'; } catch { return false; } });
-            const [gcalClientId, setGcalClientId] = useState(() => { try { return localStorage.getItem('daily_gcal_client_id') || ''; } catch { return ''; } });
-            const [gcalBusy, setGcalBusy] = useState(false);
-            const [gcalLastSync, setGcalLastSync] = useState(() => { try { return JSON.parse(localStorage.getItem('daily_gcal_last_sync') || 'null'); } catch { return null; } });
-            const [slackToken, setSlackToken] = useState(() => { try { return localStorage.getItem('daily_slack_token') || ''; } catch { return ''; } });
-            const [slackWebhook, setSlackWebhook] = useState(() => { try { return localStorage.getItem('daily_slack_webhook') || ''; } catch { return ''; } });
-            const [slackBusy, setSlackBusy] = useState(false);
+            /* ICS calendar links/files (Google secret iCal + Outlook/Teams
+               publish links). Links are secrets: stored only on this device,
+               never sent anywhere except the feed host itself (directly, or
+               via the relay proxy when the browser blocks the fetch). */
+            const [icsSources, setIcsSources] = useState(() => { try { const v = JSON.parse(localStorage.getItem('daily_calendar_ics_sources_v1') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } });
+            const [icsUrl, setIcsUrl] = useState('');
+            const [icsBusy, setIcsBusy] = useState('');
+            const icsFileRef = useRef(null);
+            function loadIcsSources() {
+                try { const v = JSON.parse(localStorage.getItem('daily_calendar_ics_sources_v1') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+            }
+            function saveIcsSources(list) {
+                setIcsSources(list);
+                try { localStorage.setItem('daily_calendar_ics_sources_v1', JSON.stringify(list)); } catch { }
+            }
+            function patchIcsSource(id, patch) {
+                const next = loadIcsSources().map(s => s.id === id ? { ...s, ...patch } : s);
+                saveIcsSources(next);
+                return next;
+            }
             useEffect(() => { try { localStorage.setItem('daily_cal_sync_expanded', calSyncOpen ? '1' : '0'); } catch { } }, [calSyncOpen]);
             function saveCalSetting(key, value) {
                 try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch { }
@@ -19787,7 +20163,7 @@
                         if (!holidayRefreshNonce) {
                             try {
                                 const w = JSON.parse(localStorage.getItem('daily_holiday_countries_v1') || 'null');
-                                if (w && Array.isArray(w.list) && w.list.length && w.fetchedAt && Date.now() - w.fetchedAt < 30 * 864e5) {
+                                if (w && Array.isArray(w.list) && w.list.length) {
                                     if (!cancelled) setHolidayCountries(w.list);
                                     return;
                                 }
@@ -19816,9 +20192,14 @@
                 const years = [...yearsSet];
                 const missing = years.filter(y => {
                     const entry = holidayCache[holidayCountry + ':' + y];
-                    if (!entry) return true;
+                    if (!entry || !Array.isArray(entry.items) || !entry.items.length) return true;
                     if (holidayCountry === 'IN' && entry.v !== 2) return true;
-                    return !entry.fetchedAt || Date.now() - entry.fetchedAt > 30 * 864e5;
+                    // Holiday lists for a year never change once published, so a
+                    // live-sourced entry is cached permanently (the manual
+                    // refresh button still clears it). Fallback 'Saved list'
+                    // entries stay retryable so an offline first visit cannot
+                    // lock in stub dates forever.
+                    return !entry.source || entry.source === 'Saved list';
                 });
                 if (!missing.length) return;
                 let cancelled = false;
@@ -19833,7 +20214,7 @@
                             if (raw) {
                                 const parsed = JSON.parse(raw);
                                 const at = Number(localStorage.getItem('daily_india_festivals_at') || 0);
-                                if (Array.isArray(parsed) && (!at || Date.now() - at < 30 * 864e5)) {
+                                if (Array.isArray(parsed) && parsed.length) {
                                     festivalItems = parsed;
                                     if (!at) { try { localStorage.setItem('daily_india_festivals_at', String(Date.now())); } catch { } }
                                     return parsed;
@@ -19853,7 +20234,7 @@
                             const raw = localStorage.getItem('daily_caldays_in_v1');
                             if (raw) {
                                 const w = JSON.parse(raw);
-                                if (w && Array.isArray(w.holidays) && (!w.fetchedAt || Date.now() - w.fetchedAt < 30 * 864e5)) { caldaysData = w; return w; }
+                                if (w && Array.isArray(w.holidays) && w.holidays.length) { caldaysData = w; return w; }
                             }
                         } catch { }
                         const data = await calFetchJson('https://caldays.com/api/holidays/in', 8000);
@@ -19870,7 +20251,7 @@
                             const raw = localStorage.getItem(key);
                             if (raw) {
                                 const w = JSON.parse(raw);
-                                if (w && Array.isArray(w.holidays) && w.fetchedAt && Date.now() - w.fetchedAt < 30 * 864e5) { exploreCache[y] = w.holidays; return w.holidays; }
+                                if (w && Array.isArray(w.holidays) && w.holidays.length) { exploreCache[y] = w.holidays; return w.holidays; }
                             }
                         } catch { }
                         const data = await calFetchJson('https://holidayexplore.com/api/v1/holidays?country=IN&year=' + y, 8000);
@@ -19881,7 +20262,7 @@
                     }
                     for (const y of missing) {
                         const freshEntry = calLoadHolidayCache()[holidayCountry + ':' + y];
-                        if (freshEntry && (holidayCountry !== 'IN' || freshEntry.v === 2) && freshEntry.fetchedAt && Date.now() - freshEntry.fetchedAt < 30 * 864e5) {
+                        if (freshEntry && Array.isArray(freshEntry.items) && freshEntry.items.length && freshEntry.source && freshEntry.source !== 'Saved list' && (holidayCountry !== 'IN' || freshEntry.v === 2)) {
                             if (!cancelled) setHolidayCache(prev => (prev[holidayCountry + ':' + y] ? prev : { ...prev, [holidayCountry + ':' + y]: freshEntry }));
                             continue;
                         }
@@ -20828,141 +21209,134 @@
                     </div>
                 );
             }
-            function loadGoogleGis() {
-                return new Promise((resolve, reject) => {
-                    if (window.google && window.google.accounts && window.google.accounts.oauth2) { resolve(); return; }
-                    const existing = document.querySelector('script[data-daily-gis]');
-                    if (existing) { existing.addEventListener('load', resolve, { once: true }); existing.addEventListener('error', reject, { once: true }); return; }
-                    const s = document.createElement('script');
-                    s.src = 'https://accounts.google.com/gsi/client';
-                    s.async = true;
-                    s.dataset.dailyGis = '1';
-                    s.onload = resolve;
-                    s.onerror = () => reject(new Error('Could not load Google sign-in.'));
-                    document.head.appendChild(s);
-                    setTimeout(() => reject(new Error('Google sign-in timed out. Check your connection.')), 15000);
-                });
+            function icsRelayBase() {
+                const raw = window.DAILY_RELAY
+                    || (/^https?:$/.test(location.protocol) && ['localhost', '127.0.0.1'].includes(location.hostname)
+                        ? location.origin.replace(/^http/, 'ws') : 'wss://daily-2.onrender.com');
+                return orgApiBase(raw);
             }
-            async function googleApiFetch(url, token) {
-                const res = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
-                if (!res.ok) throw new Error('Google Calendar request failed (' + res.status + ').');
-                return res.json();
-            }
-            function googleAuthErrorMessage(resp) {
-                const code = (resp && (resp.error || resp.type)) || '';
-                const desc = (resp && (resp.error_description || resp.message || resp.details)) || '';
-                if (code === 'invalid_client') return 'Google rejected the Client ID (invalid_client). Create a Web application OAuth client in Google Cloud Console, enable the Google Calendar API, add this site under Authorized JavaScript origins, then paste the full Client ID again.' + (desc ? ' ' + desc : '');
-                if (code === 'origin_mismatch') return 'This site origin (' + location.origin + ') is not authorized for that Client ID. Add it under Authorized JavaScript origins in Google Cloud Console.' + (desc ? ' ' + desc : '');
-                if (code === 'access_denied') return 'Google sign-in was denied. If the app is still in Testing mode, add your Google account as a Test user on the OAuth consent screen.';
-                return 'Google sign-in failed' + (code ? ' (' + code + ')' : '') + (desc ? ' — ' + desc : '') + '.';
-            }
-            function syncGoogleCalendar() {
-                const clientId = gcalClientId.trim();
-                if (!clientId) { if (addToast) addToast('Paste your Google Client ID first.', 'error'); return; }
-                if (!/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/i.test(clientId)) {
-                    if (addToast) addToast('That does not look like a Google Client ID — it should end with .apps.googleusercontent.com. Copy the full Client ID from APIs & Services → Credentials.', 'error');
-                    return;
-                }
-                if (gcalBusy) return;
-                saveCalSetting('daily_gcal_client_id', clientId);
-                setGcalBusy(true);
-                (async () => {
+            async function fetchIcsText(rawUrl) {
+                const url = String(rawUrl || '').trim().replace(/^webcal:\/\//i, 'https://');
+                try {
+                    const ctrl = new AbortController();
+                    const timer = setTimeout(() => ctrl.abort(), 12000);
                     try {
-                        await loadGoogleGis();
-                        const tokenClient = window.google.accounts.oauth2.initTokenClient({
-                            client_id: clientId,
-                            scope: 'https://www.googleapis.com/auth/calendar.readonly',
-                            error_callback: err => {
-                                setGcalBusy(false);
-                                if (addToast) addToast(googleAuthErrorMessage(err), 'error');
-                            },
-                            callback: async resp => {
-                                try {
-                                    if (!resp || resp.error || !resp.access_token) throw new Error(googleAuthErrorMessage(resp));
-                                    const token = resp.access_token;
-                                    const calList = await googleApiFetch('https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=50', token);
-                                    const calendars = (calList && calList.items) || [];
-                                    const now = new Date();
-                                    const timeMin = new Date(now.getTime() - 30 * 864e5).toISOString();
-                                    const timeMax = new Date(now.getTime() + 90 * 864e5).toISOString();
-                                    const imported = [];
-                                    for (const cal of calendars) {
-                                        const q = new URLSearchParams({ timeMin: timeMin, timeMax: timeMax, singleEvents: 'true', orderBy: 'startTime', maxResults: '250' });
-                                        const data = await googleApiFetch('https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(cal.id) + '/events?' + q.toString(), token);
-                                        ((data && data.items) || []).forEach(ev => {
-                                            const mapped = mapGoogleCalendarEvent(ev, cal.id, uid);
-                                            if (mapped) imported.push(mapped);
-                                        });
-                                    }
-                                    const merged = mergeExternalCalendarEvents(loadEvents(), imported);
-                                    saveEvents(merged.events);
-                                    setEvents(loadEvents());
-                                    const info = { at: Date.now(), count: imported.length };
-                                    saveCalSetting('daily_gcal_last_sync', JSON.stringify(info));
-                                    setGcalLastSync(info);
-                                    if (addToast) addToast('Google Calendar: synced ' + imported.length + ' events from ' + calendars.length + ' calendars (' + merged.added + ' new, ' + merged.updated + ' updated).', 'success');
-                                } catch (err) {
-                                    if (addToast) addToast(err.message || 'Google Calendar sync failed.', 'error');
-                                } finally {
-                                    setGcalBusy(false);
-                                }
-                            }
-                        });
-                        tokenClient.requestAccessToken({ prompt: '' });
-                    } catch (err) {
-                        setGcalBusy(false);
-                        if (addToast) addToast(err.message || 'Google Calendar sync failed.', 'error');
-                    }
-                })();
-            }
-            function disconnectGoogleCalendar() {
-                setGcalClientId('');
-                saveCalSetting('daily_gcal_client_id', '');
-                saveCalSetting('daily_gcal_last_sync', '');
-                setGcalLastSync(null);
-                if (addToast) addToast('Google Calendar settings cleared on this device.', 'info');
-            }
-            async function importSlackScheduled() {
-                const token = slackToken.trim();
-                if (!token) { if (addToast) addToast('Paste your Slack bot token first.', 'error'); return; }
-                saveCalSetting('daily_slack_token', token);
-                setSlackBusy(true);
+                        const res = await fetch(url, { signal: ctrl.signal });
+                        if (res.ok) {
+                            const text = await res.text();
+                            if (text.includes('BEGIN:VCALENDAR')) return text;
+                        }
+                    } finally { clearTimeout(timer); }
+                } catch { /* browser blocked (CORS) — fall through to the relay proxy */ }
+                const base = icsRelayBase();
+                if (!base) throw new Error('Calendar link fetch failed and no relay server is available for the proxy fallback.');
+                const ctrl = new AbortController();
+                const timer = setTimeout(() => ctrl.abort(), 20000);
+                let res;
                 try {
-                    const res = await fetch('https://slack.com/api/chat.scheduledMessages.list?limit=100', { headers: { Authorization: 'Bearer ' + token } });
-                    const data = await res.json().catch(() => null);
-                    if (!res.ok || !data || data.ok !== true) throw new Error('Slack request failed' + (data && data.error ? ' (' + data.error + ')' : '') + '. Check the bot token scopes (chat:write).');
-                    const imported = ((data.scheduled_messages) || []).map(m => mapSlackScheduledMessage(m, uid)).filter(Boolean);
-                    const merged = mergeExternalCalendarEvents(loadEvents(), imported);
-                    saveEvents(merged.events);
-                    setEvents(loadEvents());
-                    if (addToast) addToast('Slack: imported ' + imported.length + ' scheduled messages (' + merged.added + ' new, ' + merged.updated + ' updated).', 'success');
+                    res = await fetch(base + '/calendar-feed', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ url: url }),
+                        signal: ctrl.signal
+                    });
+                } finally { clearTimeout(timer); }
+                const data = await res.json().catch(() => null);
+                if (!res.ok || !data || !data.ok || typeof data.ics !== 'string') {
+                    throw new Error((data && data.error) || ('Calendar proxy failed (' + res.status + ').'));
+                }
+                return data.ics;
+            }
+            function importIcsText(text, source) {
+                const api = window.DailyICS;
+                if (!api) throw new Error('Calendar parser failed to load — reload the page and try again.');
+                const now = Date.now();
+                const from = new Date(now - 31 * 864e5);
+                const to = new Date(now + 366 * 864e5);
+                const mapped = api.toDailyEvents(text, source, uid, { from: from, to: to }).events;
+                const prefix = 'ics:' + source.id + ':';
+                const fromStr = calDateStr(from), toStr = calDateStr(to);
+                const kept = loadEvents().filter(e => !(e.externalId && e.externalId.startsWith(prefix) && e.date >= fromStr && e.date < toStr));
+                const merged = mergeExternalCalendarEvents(kept, mapped);
+                saveEvents(merged.events);
+                setEvents(loadEvents());
+                patchIcsSource(source.id, { lastSyncAt: Date.now(), lastCount: mapped.length });
+                return { count: mapped.length, added: merged.added, updated: merged.updated };
+            }
+            async function syncIcsSource(source) {
+                if (icsBusy) return;
+                setIcsBusy(source.id);
+                try {
+                    const text = await fetchIcsText(source.url);
+                    const info = importIcsText(text, source);
+                    if (addToast) addToast(source.label + ': synced ' + info.count + ' events (' + info.added + ' new, ' + info.updated + ' updated).', 'success');
                 } catch (err) {
-                    if (addToast) addToast(err.message || 'Slack import failed — your browser may be blocked by CORS; use the webhook digest instead.', 'error');
+                    if (addToast) addToast(err.message || 'Calendar link sync failed.', 'error');
                 } finally {
-                    setSlackBusy(false);
+                    setIcsBusy('');
                 }
             }
-            async function sendSlackDigest() {
-                const webhook = slackWebhook.trim();
-                if (!/^https:\/\/hooks\.slack\.com\//.test(webhook)) { if (addToast) addToast('Paste a Slack incoming webhook URL (https://hooks.slack.com/…) first.', 'error'); return; }
-                saveCalSetting('daily_slack_webhook', webhook);
-                setSlackBusy(true);
+            function addIcsSource() {
+                const url = icsUrl.trim().replace(/^webcal:\/\//i, 'https://');
+                if (!url) { if (addToast) addToast('Paste an ICS calendar link first.', 'error'); return; }
+                let parsed;
+                try { parsed = new URL(url); } catch { if (addToast) addToast('That does not look like a valid link.', 'error'); return; }
+                if (parsed.protocol !== 'https:') { if (addToast) addToast('ICS links must start with https:// (webcal:// links are converted automatically).', 'error'); return; }
+                const existing = loadIcsSources().find(s => s.kind === 'link' && s.url === url);
+                if (existing) { setIcsUrl(''); syncIcsSource(existing); return; }
+                const host = parsed.hostname.toLowerCase();
+                const isGoogle = host.endsWith('google.com');
+                const isMicrosoft = /outlook|office365|live\.com/.test(host);
+                const source = {
+                    id: uid(),
+                    label: isGoogle ? 'Google Calendar (link)' : isMicrosoft ? 'Microsoft / Teams calendar (link)' : 'Calendar link',
+                    url: url,
+                    kind: 'link',
+                    color: isGoogle ? '#4f8ef7' : isMicrosoft ? '#6264a7' : '#38bdf8',
+                    lastSyncAt: 0,
+                    lastCount: 0
+                };
+                saveIcsSources([...loadIcsSources(), source]);
+                setIcsUrl('');
+                syncIcsSource(source);
+            }
+            async function removeIcsSource(source) {
+                const ok = await confirm({
+                    title: 'Remove calendar link?',
+                    message: '"' + source.label + '" will be removed and its imported events deleted from this calendar.',
+                    confirmText: 'Remove',
+                    icon: '🗑️',
+                });
+                if (!ok) return;
+                const prefix = 'ics:' + source.id + ':';
+                saveEvents(loadEvents().filter(e => !(e.externalId || '').startsWith(prefix)));
+                setEvents(loadEvents());
+                saveIcsSources(loadIcsSources().filter(s => s.id !== source.id));
+                if (addToast) addToast(source.label + ' removed.', 'info');
+            }
+            async function onIcsFileSelected(e) {
+                const file = e.target.files && e.target.files[0];
+                e.target.value = '';
+                if (!file) return;
+                setIcsBusy('file');
                 try {
-                    const today = todayStr();
-                    const upcoming = loadEvents()
-                        .filter(e => e.date >= today)
-                        .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
-                        .slice(0, 12);
-                    const lines = upcoming.length
-                        ? upcoming.map(e => '• ' + e.date + (e.time ? ' ' + e.time : '') + ' — ' + e.title)
-                        : ['No upcoming events in Daily right now.'];
-                    const res = await fetch(webhook, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: '*Daily — upcoming events*\n' + lines.join('\n') }) });
-                    if (!res.ok) throw new Error('Slack webhook failed (' + res.status + ').');
-                    if (addToast) addToast('Posted ' + upcoming.length + ' upcoming events to Slack.', 'success');
+                    const text = await file.text();
+                    if (!text.includes('BEGIN:VCALENDAR')) throw new Error('That file is not a calendar (.ics) file.');
+                    const source = {
+                        id: uid(),
+                        label: file.name.replace(/\.ics$/i, '').slice(0, 60) || 'Calendar file',
+                        kind: 'file',
+                        color: '#38bdf8',
+                        lastSyncAt: 0,
+                        lastCount: 0
+                    };
+                    saveIcsSources([...loadIcsSources(), source]);
+                    const info = importIcsText(text, source);
+                    if (addToast) addToast(source.label + ': imported ' + info.count + ' events (' + info.added + ' new, ' + info.updated + ' updated).', 'success');
                 } catch (err) {
-                    if (addToast) addToast(err.message || 'Could not post to Slack.', 'error');
+                    if (addToast) addToast(err.message || 'Calendar file import failed.', 'error');
                 } finally {
-                    setSlackBusy(false);
+                    setIcsBusy('');
                 }
             }
             function renderCalIntegrations() {
@@ -20970,43 +21344,41 @@
                     <div>
                         <button type="button" className="cal2-holiday-head" aria-expanded={calSyncOpen} aria-label="Connected calendars" onClick={() => setCalSyncOpen(v => !v)}>
                             <span className="cal2-holiday-head-title"><Icon name="CalendarDays" size={13} /> Connected calendars</span>
-                            {!calSyncOpen && <span className="cal2-holiday-next">{gcalLastSync ? 'Google synced · ' + gcalLastSync.count + ' events' : 'Google Calendar · Slack'}</span>}
+                            {!calSyncOpen && <span className="cal2-holiday-next">{icsSources.length ? icsSources.length + ' link calendar' + (icsSources.length > 1 ? 's' : '') + ' connected' : 'Calendar links (.ics)'}</span>}
                             <Icon name={calSyncOpen ? 'ChevronDown' : 'ChevronRight'} size={14} />
                         </button>
                         {calSyncOpen && (
                             <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 14 }}>
                                 <div>
-                                    <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>Google Calendar</div>
+                                    <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>Calendar links (.ics) — Google & Teams</div>
                                     <div className="cal2-side-note" style={{ marginTop: 0, marginBottom: 8 }}>
-                                        Syncs all your Google calendars (read-only) into this calendar. Create a free OAuth Client ID in Google Cloud Console (Web application; add this site's origin as an authorized origin) and paste it here — it is stored only on this device.
+                                        Paste a secret ICS link (Google: Settings → Integrate calendar · Outlook/Teams: Settings → Publish calendar) or upload a .ics file. Stored on this device only; read-only.
                                     </div>
-                                    <input className="finput" value={gcalClientId} onChange={e => setGcalClientId(e.target.value)} placeholder="Google Client ID (…apps.googleusercontent.com)" aria-label="Google Client ID" style={{ width: '100%', fontSize: 12, marginBottom: 8 }} />
+                                    <input className="finput" value={icsUrl} onChange={e => setIcsUrl(e.target.value)} placeholder="Paste ICS link (calendar.google.com… or outlook…)" aria-label="Calendar ICS link" style={{ width: '100%', fontSize: 12, marginBottom: 8 }} />
                                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                                        <button type="button" className="btn primary" style={{ fontSize: 12, padding: '5px 12px' }} disabled={gcalBusy || !gcalClientId.trim()} onClick={syncGoogleCalendar}>
-                                            <Icon name="RefreshCw" size={12} /> {gcalBusy ? 'Syncing…' : 'Connect & sync Google Calendar'}
+                                        <button type="button" className="btn primary" style={{ fontSize: 12 }} disabled={!!icsBusy || !icsUrl.trim()} onClick={addIcsSource}>
+                                            <Icon name="RefreshCw" size={12} /> {icsBusy === 'add' ? 'Adding…' : 'Add & sync link'}
                                         </button>
-                                        {gcalClientId && (
-                                            <button type="button" className="btn" style={{ fontSize: 12, padding: '5px 12px' }} disabled={gcalBusy} onClick={disconnectGoogleCalendar}>Disconnect</button>
-                                        )}
-                                    </div>
-                                    {gcalLastSync && <div className="cal2-side-note" style={{ marginTop: 6 }}>Last synced {new Date(gcalLastSync.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · {gcalLastSync.count} events imported.</div>}
-                                </div>
-                                <div>
-                                    <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>Slack (team)</div>
-                                    <div className="cal2-side-note" style={{ marginTop: 0, marginBottom: 8 }}>
-                                        Slack has no calendar feed, so Daily imports Slack <b>scheduled messages</b> as events (bot token with chat:write), and can post your upcoming Daily events to a channel via incoming webhook.
-                                    </div>
-                                    <input className="finput" type="password" value={slackToken} onChange={e => { setSlackToken(e.target.value); saveCalSetting('daily_slack_token', e.target.value.trim()); }} placeholder="Slack bot token xoxb-… (optional)" aria-label="Slack bot token" style={{ width: '100%', fontSize: 12, marginBottom: 8 }} />
-                                    <input className="finput" value={slackWebhook} onChange={e => { setSlackWebhook(e.target.value); saveCalSetting('daily_slack_webhook', e.target.value.trim()); }} placeholder="Slack incoming webhook URL (optional)" aria-label="Slack webhook URL" style={{ width: '100%', fontSize: 12, marginBottom: 8 }} />
-                                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                                        <button type="button" className="btn primary" style={{ fontSize: 12, padding: '5px 12px' }} disabled={slackBusy || !slackToken.trim()} onClick={importSlackScheduled}>
-                                            <Icon name="RefreshCw" size={12} /> Import Slack scheduled
+                                        <button type="button" className="btn" style={{ fontSize: 12 }} disabled={!!icsBusy} onClick={() => icsFileRef.current && icsFileRef.current.click()}>
+                                            <Icon name="Upload" size={12} /> Upload .ics file
                                         </button>
-                                        <button type="button" className="btn" style={{ fontSize: 12, padding: '5px 12px' }} disabled={slackBusy || !slackWebhook.trim()} onClick={sendSlackDigest}>
-                                            <Icon name="Send" size={12} /> Send upcoming to Slack
-                                        </button>
+                                        <input ref={icsFileRef} type="file" accept=".ics,text/calendar,text/plain" style={{ display: 'none' }} aria-label="Upload ICS calendar file" onChange={onIcsFileSelected} />
                                     </div>
-                                    <div className="cal2-side-note" style={{ marginTop: 6 }}>Token and webhook are stored only on this device.</div>
+                                    {icsSources.length > 0 && (
+                                        <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                            {icsSources.map(src => (
+                                                <div key={src.id} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                                    <span className="cal2-dot" style={{ background: src.color || '#38bdf8' }} />
+                                                    <span style={{ fontSize: 12, fontWeight: 600 }}>{src.label}</span>
+                                                    <span style={{ fontSize: 11, color: 'var(--text3)' }}>{src.kind === 'file' ? 'file import' : 'link'} · {src.lastSyncAt ? ('synced ' + new Date(src.lastSyncAt).toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' · ' + src.lastCount + ' events') : 'not synced yet'}</span>
+                                                    {src.kind === 'link' && (
+                                                        <button type="button" className="btn" style={{ fontSize: 11 }} disabled={!!icsBusy} onClick={() => syncIcsSource(src)}>Sync</button>
+                                                    )}
+                                                    <button type="button" className="btn" style={{ fontSize: 11 }} disabled={!!icsBusy} onClick={() => removeIcsSource(src)}>Remove</button>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                         )}
@@ -21995,56 +22367,6 @@
             return {
                 date: dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate()),
                 time: pad(dt.getHours()) + ':' + pad(dt.getMinutes())
-            };
-        }
-        function mapGoogleCalendarEvent(ev, calendarId, makeId) {
-            if (!ev || !ev.id || ev.status === 'cancelled' || !ev.start) return null;
-            const allDay = !ev.start.dateTime;
-            const startRaw = allDay ? ev.start.date : ev.start.dateTime;
-            const endRaw = ev.end ? (allDay ? ev.end.date : ev.end.dateTime) : startRaw;
-            const start = new Date(allDay ? String(startRaw) + 'T00:00:00' : startRaw);
-            const end = new Date(allDay ? String(endRaw) + 'T00:00:00' : endRaw);
-            if (isNaN(start.getTime())) return null;
-            const s = calIntegrationDateTime(start);
-            const e = isNaN(end.getTime()) ? s : calIntegrationDateTime(end);
-            const notes = [ev.location ? 'Location: ' + ev.location : '', ev.description || '', ev.htmlLink ? 'Google Calendar: ' + ev.htmlLink : ''].filter(Boolean).join('\n\n').slice(0, 2000);
-            return {
-                id: makeId(),
-                title: String(ev.summary || '(No title)').trim().slice(0, 200),
-                date: s.date,
-                time: allDay ? '' : s.time,
-                endTime: allDay ? '' : e.time,
-                allDay: allDay,
-                notes: notes,
-                repeat: 'none',
-                notifyBefore: 0,
-                category: (ev.attendees && ev.attendees.length > 1) ? 'Meeting' : 'Work',
-                source: 'Google Calendar',
-                externalId: 'google:' + calendarId + ':' + ev.id
-            };
-        }
-        function mapSlackScheduledMessage(msg, makeId) {
-            if (!msg) return null;
-            const postAt = Number(msg.post_at || msg.scheduled_time || 0);
-            if (!postAt) return null;
-            const dt = new Date(postAt * 1000);
-            if (isNaN(dt.getTime())) return null;
-            const text = String(msg.text || '').trim();
-            const title = (text.split('\n').find(l => l.trim()) || 'Slack scheduled message').trim().slice(0, 90);
-            const s = calIntegrationDateTime(dt);
-            return {
-                id: makeId(),
-                title: title,
-                date: s.date,
-                time: s.time,
-                endTime: '',
-                notes: text.slice(0, 2000),
-                repeat: 'none',
-                notifyBefore: 0,
-                category: 'General',
-                color: '#b07cc6',
-                source: 'Slack',
-                externalId: 'slack:' + (msg.scheduled_message_id || msg.id || (postAt + ':' + text.slice(0, 40)))
             };
         }
         function mergeExternalCalendarEvents(existing, imported) {
@@ -23526,8 +23848,11 @@
             const [capture, setCapture] = useState('');
             const [added, setAdded] = useState(false);
             const [weather, setWeather] = useState(() => {
+                /* Stale is fine offline: show the last cached weather even
+                   from an earlier slot/day; loadHomeWeather refreshes it
+                   when a connection is available. */
                 const cached = homeReadWeatherCache();
-                return cached && cached.slotKey === homeWeatherSlot().key ? cached.weather : null;
+                return cached ? cached.weather : null;
             });
             const [geoBlocked, setGeoBlocked] = useState(false);
             const [visitStreak, setVisitStreak] = useState(0);
@@ -23542,7 +23867,10 @@
                     const raw = localStorage.getItem('daily_quote_cache');
                     if (raw) {
                         const parsed = JSON.parse(raw);
-                        if (parsed && parsed.date === homeTodayKey() && parsed.text) {
+                        if (parsed && parsed.text) {
+                            /* Any-date cache is the offline fallback; the
+                               effect below refreshes it when a new day
+                               starts and a connection is available. */
                             return { text: parsed.text, author: parsed.author || '', source: parsed.source || 'cached' };
                         }
                     }
@@ -23607,7 +23935,13 @@
                         }
                         let attemptedSlot = '';
                         try { attemptedSlot = localStorage.getItem('daily_home_weather_attempt') || ''; } catch (e) { }
-                        if (attemptedSlot === slot.key) return; /* already tried this slot (e.g. offline) — no repeat call */
+                        if (attemptedSlot === slot.key) {
+                            /* already tried this slot (e.g. offline) — no repeat
+                               call, but keep showing the last cached weather */
+                            const stale = homeReadWeatherCache();
+                            if (stale) setWeather(stale.weather);
+                            return;
+                        }
                     }
                     let coords = null;
                     try {
@@ -23665,7 +23999,11 @@
                     }
                     const data = await homeFetchJson('https://api.open-meteo.com/v1/forecast?latitude=' + coords.lat + '&longitude=' + coords.lon + '&current_weather=true', 6000);
                     const current = data && data.current_weather;
-                    if (!current) return;
+                    if (!current) {
+                        const staleWeather = homeReadWeatherCache();
+                        if (staleWeather) setWeather(staleWeather.weather);
+                        return;
+                    }
                     let place = coords.place || '';
                     if (!place) {
                         try {
@@ -23683,7 +24021,12 @@
                     setWeather(nextWeather);
                     setGeoBlocked(false);
                     try { localStorage.setItem('daily_home_weather_cache', JSON.stringify({ slotKey: slot.key, ts: Date.now(), weather: nextWeather })); } catch (e) { }
-                } catch (e) { /* offline: weather line stays hidden, coords stay cached */ }
+                } catch (e) {
+                    /* offline: fall back to the last cached weather (any slot) —
+                       coords and the previous reading stay on this device */
+                    const staleWeather = homeReadWeatherCache();
+                    if (staleWeather) { setWeather(staleWeather.weather); setGeoBlocked(false); }
+                }
             }
             useEffect(() => { loadHomeWeather(false); }, []);
             function enableLocation() {
@@ -23971,6 +24314,9 @@
                                             {visitStreak}-day streak
                                         </span>
                                     )}
+                                    <button type="button" className="home-search-link" onClick={() => props.onOpenPalette && props.onOpenPalette()} aria-label="Search everything" title="Search everything (Ctrl/Cmd+K)">
+                                        <Icon name="Search" size={14} /> Search <span className="home-search-kbd">Ctrl K</span>
+                                    </button>
                                 </div>
                             </section>
 
@@ -26546,6 +26892,20 @@
                 voiceRecRef.current = null;
             }
 
+            function openSubfeature(sub) {
+                if (!sub) return;
+                if (sub.special === 'calendar-events') { closeFeaturePanels(); setCalendarInitialTab('events'); runFeature('calendar'); return; }
+                if (sub.special === 'calendar-timemachine') { closeFeaturePanels(); setCalendarInitialTab('timemachine'); runFeature('history'); return; }
+                try { sessionStorage.setItem('daily_subfeature_request', JSON.stringify({ parent: sub.parent, tab: sub.tab, mode: sub.mode })); } catch (e) { }
+                closeFeaturePanels();
+                runFeature(sub.parent);
+                [150, 600, 1200, 2200, 3500].forEach(delay => {
+                    setTimeout(() => {
+                        window.dispatchEvent(new CustomEvent('daily:open-subfeature', { detail: { parent: sub.parent, tab: sub.tab, mode: sub.mode } }));
+                    }, delay);
+                });
+            }
+
             function executeVoiceCommand(transcript, alternatives) {
                 /* Never let a voice failure break the dashboard: any throw
                    here is caught and reported through Daily's own toast
@@ -26562,7 +26922,10 @@
                 const spoken = VC.stripWakeAndPoliteness(String(transcript).trim()) || String(transcript).trim();
                 const openChoice = (choice) => {
                     if (!choice) { addToast('Nothing to pick yet — say a command first.', 'info'); return; }
-                    if (choice.featureId) {
+                    if (choice.subfeature) {
+                        openSubfeature(choice.subfeature);
+                        addToast('Opening ' + (choice.label || choice.featureId), 'success');
+                    } else if (choice.featureId) {
                         closeFeaturePanels(); runFeature(choice.featureId);
                         addToast('Opening ' + (choice.label || choice.featureId), 'success');
                     } else if (choice.cardId) {
@@ -26573,7 +26936,7 @@
                     }
                 };
                 const cmdCtx = {
-                    cols: colsRef.current, cards: cardsRef.current, features: APP_FEATURES,
+                    cols: colsRef.current, cards: cardsRef.current, features: APP_FEATURES, subfeatures: COMMAND_SUBFEATURES,
                     openCard: openCardRef.current, openCardCol: openCardRef.current ? (Object.keys(cardsRef.current).find(k => (cardsRef.current[k] || []).some(x => x.id === openCardRef.current.id)) || '') : ''
                 };
                 let cmd = VC.parseVoiceCommand(spoken, cmdCtx);
@@ -26598,7 +26961,8 @@
                         setTimeout(() => searchRef.current?.focus(), 80);
                         return;
                     case 'open-feature':
-                        closeFeaturePanels(); runFeature(cmd.feature);
+                        if (cmd.subfeature) openSubfeature(cmd.subfeature);
+                        else { closeFeaturePanels(); runFeature(cmd.feature); }
                         addToast(cmd.message || 'Opening ' + (cmd.label || cmd.feature), 'success');
                         return;
                     case 'create-card': {
@@ -26726,7 +27090,7 @@
                         return true;
                     }
                     if (!navigator.mediaDevices?.getUserMedia) return true; /* let SpeechRecognition prompt itself */
-                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
                     stream.getTracks().forEach(t => t.stop());
                     remember();
                     return true;
@@ -26785,7 +27149,8 @@
                     scheduleRestart(delay);
                     return;
                 }
-                rec.lang = navigator.language || 'en-US';
+                const navLang = navigator.language || 'en-IN';
+                rec.lang = navLang.toLowerCase() === 'en-us' ? 'en-IN' : navLang;
                 rec.continuous = true;
                 rec.interimResults = true;
                 rec.maxAlternatives = 5; /* more alternatives let us pick a parseable hearing over the first guess */
@@ -27066,7 +27431,7 @@
                 { icon: '✏️', label: 'Drawing Board', action: () => setShowDraw(true) },
                 { icon: '🤖', label: 'AI Assistants', action: () => setShowAi(o => !o) },
                 null,
-                { icon: '🔎', label: 'Image → Text', action: () => setShowOcr(true) },
+                { icon: '🔎', label: 'Scanner', action: () => setShowOcr(true) },
                 { icon: '⚖️', label: 'Diff Checker', action: () => setShowDiff(true) },
                 { icon: 'Binary', label: 'Converter', action: () => setShowBase64(true) },
                 { icon: 'FilePenLine', label: 'PDF Editor', action: () => setShowPdf(true) },
@@ -27594,21 +27959,7 @@
                         onRecordRecent={recordPaletteRecent}
                         cols={cols} cards={cards} scratchTabs={scratchTabs}
                         onRunFeature={id => { setShowCommandPalette(false); closeFeaturePanels(); runFeature(id); }}
-                        onOpenSubfeature={sub => {
-                            setShowCommandPalette(false);
-                            if (sub.special === 'calendar-events') { closeFeaturePanels(); setCalendarInitialTab('events'); runFeature('calendar'); return; }
-                            if (sub.special === 'calendar-timemachine') { closeFeaturePanels(); setCalendarInitialTab('timemachine'); runFeature('history'); return; }
-                            try { sessionStorage.setItem('daily_subfeature_request', JSON.stringify({ parent: sub.parent, tab: sub.tab, mode: sub.mode })); } catch (e) { }
-                            closeFeaturePanels();
-                            runFeature(sub.parent);
-                            /* Panels also consume the pending request on mount (sessionStorage above);
-                               dispatching a few times covers panels that are already mounted. */
-                            [150, 600, 1200, 2200, 3500].forEach(delay => {
-                                setTimeout(() => {
-                                    window.dispatchEvent(new CustomEvent('daily:open-subfeature', { detail: { parent: sub.parent, tab: sub.tab, mode: sub.mode } }));
-                                }, delay);
-                            });
-                        }}
+                        onOpenSubfeature={sub => { setShowCommandPalette(false); openSubfeature(sub); }}
                         onOpenCard={(card, colId) => { setShowCommandPalette(false); rememberLastCard(card, colId); setBaseView('board'); setOpenCard(card); setOpenCardCol(colId); }}
                         onOpenScratchTab={(tabId, matchLine) => {
                             setShowCommandPalette(false);

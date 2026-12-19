@@ -405,4 +405,8 @@
     .ds-preview-grid { grid-template-columns: 1fr; }
     .ds-phone { max-width: 100%; }
     .ds-pad { padding: 12px; }
+    .ds-tabs { scrollbar-width: none; }
+    .ds-tabs::-webkit-scrollbar { display: none; }
+    .ds-tab { padding: 8px 10px; font-size: 12px; }
+    .ds-root .btn { min-height: 34px; }
 }

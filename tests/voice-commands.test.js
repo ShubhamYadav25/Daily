@@ -41,7 +41,7 @@ const FEATURES = [
     { id: 'scratch', label: 'Scratch Pad' },
     { id: 'drawing', label: 'Drawing Board' },
     { id: 'ai', label: 'AI Assistants' },
-    { id: 'ocr', label: 'Image → Text' },
+    { id: 'ocr', label: 'Scanner' },
     { id: 'diff', label: 'Diff Checker' },
     { id: 'base64', label: 'Converter' },
     { id: 'pdf', label: 'PDF Editor' },
@@ -268,6 +268,65 @@ test('loose spoken names and typos still open the right tool', () => {
     assert.equal(parse('json formatter').feature, 'json');         // bare, no verb
     assert.equal(parse('open survey builder').feature, 'hr-survey');
     assert.equal(parse('open anonymous poll').feature, 'hr-poll');
+});
+
+test('hinglish verbs, fillers and phonetic variants open features', () => {
+    assert.equal(parse('open scanner').feature, 'ocr');
+    assert.equal(parse('scanner kholo').feature, 'ocr');              // verb-last Hinglish
+    assert.equal(parse('please open the barcode scanner').feature, 'ocr');
+    assert.equal(parse('hey daily scanner kholo please').feature, 'ocr');
+    assert.equal(parse('arre yaar pdf khol do').feature, 'pdf');      // filler + verb-last
+    assert.equal(parse('open foto editor').feature, 'image');         // ph/f mis-hearing
+    assert.equal(parse('scan or').feature, 'ocr');                    // recogniser word split
+    assert.equal(parse('open qr').feature, 'ocr');
+    assert.equal(parse('chalao splitwise').feature, 'personal-split');
+});
+
+test('keyword inside a longer sentence opens the best-matching feature', () => {
+    assert.equal(parse('json wala kholo').feature, 'json');
+    assert.equal(parse('mujhe json tool chahiye').feature, 'json');
+    assert.equal(parse('open json formatter and make it pretty').feature, 'json');
+    assert.equal(parse('scanner ke baare mein kuch dikhao').feature, 'ocr');
+    assert.equal(parse('kuch aur batao units ke baare mein').feature, 'personal-units');
+    assert.equal(parse('arre yaar ye pdf wala khol ke dikhao').feature, 'pdf');
+});
+
+test('first matching word wins, then the next word (differ json -> diff checker)', () => {
+    assert.equal(parse('differ').feature, 'diff');
+    assert.equal(parse('open differ').feature, 'diff');
+    assert.equal(parse('differ json').feature, 'diff');   // first word matches Diff, so it wins
+    assert.equal(parse('json differ').feature, 'json');   // first word matches JSON, so it wins
+    assert.equal(parse('differ checker').feature, 'diff');
+    assert.equal(parse('open write rep').type, 'open-card'); // card names are not hijacked
+});
+
+test('one spoken word opens the matching tab inside a feature', () => {
+    const SUBS = [
+        { parent: 'ocr', tab: 'barcode', label: 'Barcode Scanner', keywords: 'barcode scan ean upc code128 camera' },
+        { parent: 'ocr', tab: 'qr', label: 'QR Code Scanner', keywords: 'qr scan camera decode' },
+        { parent: 'encoding', tab: 'encode', label: 'Encode / Decode', keywords: 'base64 url html entities encode decode' },
+        { parent: 'base64', tab: 'files', label: 'Base64 to File Converter', keywords: 'base64 decode file image pdf download' },
+        { parent: 'base64', tab: 'zpl', label: 'ZPL Label Preview', keywords: 'zpl label render preview printer' },
+        { parent: 'devtoolkit', tab: 'cron', label: 'Cron Parser & Next Runs', keywords: 'cron schedule next runs expression' }
+    ];
+    const at = { subfeatures: SUBS };
+    const bc = parse('barcode', at);
+    assert.equal(bc.type, 'open-feature');
+    assert.equal(bc.feature, 'ocr');
+    assert.equal(bc.subfeature && bc.subfeature.tab, 'barcode');
+    assert.equal(parse('open barcode', at).subfeature.tab, 'barcode');
+    assert.equal(parse('barecode', at).subfeature.tab, 'barcode'); // mis-heard
+    const zpl = parse('zpl', at);
+    assert.equal(zpl.feature, 'base64');
+    assert.equal(zpl.subfeature && zpl.subfeature.tab, 'zpl');
+    assert.equal(parse('open zpl', at).subfeature.tab, 'zpl');
+    assert.equal(parse('zpl json', at).subfeature.tab, 'zpl'); // first word wins
+    assert.equal(parse('cron', at).subfeature.tab, 'cron');
+    assert.equal(parse('cron', at).feature, 'devtoolkit');
+    const b64 = parse('base64', at);
+    assert.equal(b64.feature, 'base64');
+    assert.ok(!b64.subfeature, 'bare "base64" opens the Base64 feature itself, not a nested tab');
+    assert.equal(parse('json zpl', at).feature, 'json'); // first-word top-level feature wins
 });
 
 test('bare generic tool words ask which tool instead of guessing', () => {

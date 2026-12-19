@@ -404,7 +404,7 @@
     gap: 5px;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 820px) {
     .tt-pad {
         padding: 12px;
         gap: 11px;
@@ -430,4 +430,10 @@
     .tt-sample-heading {
         font-size: 23px;
     }
+
+    .tt-tabs { scrollbar-width: none; }
+    .tt-tabs::-webkit-scrollbar { display: none; }
+    .tt-tab { padding: 8px 10px; font-size: 12px; }
+    .tt-root .btn { min-height: 34px; }
+    .tt-toast { left: 50%; right: auto; transform: translateX(-50%); bottom: calc(12px + var(--safe-bottom, 0px)); max-width: 92vw; text-align: center; }
 }

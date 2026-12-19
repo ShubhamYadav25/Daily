@@ -80,6 +80,18 @@
     .message.err { background: rgba(247,111,111,.12); border: 1px solid rgba(247,111,111,.4); color: var(--text); }
     footer { color: var(--text3); font-size: 12px; text-align: center; margin-top: 20px; line-height: 1.6; }
     footer b { color: var(--text2); }
+    @media (max-width: 640px) {
+        body { padding: 14px 10px calc(14px + env(safe-area-inset-bottom, 0px)); justify-content: flex-start; }
+        .brand { gap: 9px; }
+        .brand img { width: 34px; height: 34px; border-radius: 9px; }
+        .brand .name { font-size: 23px; }
+        .tagline { font-size: 12.5px; margin-bottom: 14px; }
+        .card { padding: 18px 16px 16px; border-radius: 14px; }
+        h1 { font-size: 21px; }
+        .option { min-height: 52px; padding: 13px 14px; }
+        .vote { position: sticky; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); padding: 13px 18px; }
+        footer { font-size: 11px; margin-top: 14px; }
+    }
 </style>
 </head>
 <body>
@@ -87,7 +99,7 @@
         <img src="../../daily-icon.png" alt="Daily logo">
         <div class="name">Daily<span>.</span></div>
     </div>
-    <p class="tagline">Plan beautifully. Create fearlessly. Ship together.</p>
+    <p class="tagline">Make Every Move Count.</p>
 
     <main class="card">
         <span class="chip" id="statusChip"><span class="dot"></span><span id="statusText">Loading</span><span class="count" id="countText"></span></span>

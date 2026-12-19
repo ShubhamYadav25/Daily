@@ -153,28 +153,122 @@
 .pdf-text { min-height: 200px; resize: vertical; font-size: 12px; }
 .pdf-signature { position: absolute; top: 100px; left: 16px; right: 16px; max-width: 540px; margin: auto; padding: 12px; border: 1px solid var(--border2); border-radius: 8px; background: var(--bg2); box-shadow: 0 10px 32px #20293030; z-index: 40; }
 .pdf-signature-stage { background: white; width: 100%; height: 180px; touch-action: none; margin-bottom: 8px; }
+/* ── Narrow panel / mobile (≤800px container): one-row scrollable
+   toolbars, compact 36px touch targets and one type scale, popovers and
+   pill menus become bottom sheets, the page list becomes a horizontal
+   strip and the inspector collapses to a tab-strip drawer (tap a tab to
+   open it, tap the same tab again to close). Nothing here applies
+   above 800px, so the desktop layout is untouched. ── */
 @container (max-width: 800px) {
-	.pdf-layout { grid-template-columns: 95px minmax(0, 1fr); grid-template-rows: minmax(150px, 1fr) 230px; }
-	.pdf-inspector { grid-column: 1 / -1; border-top: 1px solid var(--border); border-left: 0; }
-	.pdf-status { order: 2; flex-basis: 100%; font-size: 10px; }
-	.pdf-pages { padding: 6px; }
-	.pdf-page { padding: 8px; }
-}
-@container (max-width: 450px) {
-	.pdf-markdown-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(120px, 1fr) minmax(120px, 1fr); }
-	.pdf-toolbar { padding: 6px 8px; gap: 3px; }
-	.pdf-ribbon-tabs { gap: 0; padding: 0 4px; }
-	.pdf-ribbon-tabs button { padding: 9px 8px; font-size: 11px; gap: 4px; }
-	.pdf-document-name { max-width: 70px; }
-	.pdf-layout { grid-template-columns: 76px minmax(0, 1fr); grid-template-rows: minmax(130px, 1fr) 230px; }
+	/* One type scale + touch targets (the app-wide ≤760px pass otherwise
+	   forces 15–16px form text and 36px buttons inside this 12px UI) */
+	/* Tools ribbon and page strip start collapsed; tap to open below */
+	.pdf-window .btn { font-size: 13px; }
+	.pdf-window input, .pdf-window select, .pdf-window textarea { font-size: 13px !important; }
+	.pdf-window label, .pdf-numeric { font-size: 12px; }
+	.pdf-toolbar .btn, .pdf-page-actions .btn, .pdf-format-actions .btn, .pdf-font-picker .btn,
+	.pdf-error .btn, .pdf-signature .btn, .pdf-merge-list .btn { width: 34px; height: 34px; min-height: 34px; padding: 0; justify-content: center; }
+	.pdf-toolbar .btn .ui-icon { width: 17px; height: 17px; }
+	.pdf-manual-replacement .btn { width: auto; min-width: 34px; padding: 0 12px; }
+	.pdf-dialog .btn { min-height: 36px; }
+	.pdf-window .finput, .pdf-window .fselect { min-height: 36px; padding: 6px 10px; }
+	.pdf-window span:has(> button[aria-haspopup="listbox"]) > button { min-height: 34px; font-size: 13px !important; }
+
+	/* Document bar: one slim swipeable row; Export stays pinned right */
+	.pdf-document-bar { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; padding: 5px 8px; gap: 4px; scrollbar-width: none; }
+	.pdf-document-bar::-webkit-scrollbar { display: none; }
+	.pdf-toolbar .btn.pdf-toolbar-label { width: 34px; padding: 0; font-size: 0; gap: 0; }
+	.pdf-toolbar .btn.pdf-toolbar-label .ui-icon { width: 17px; height: 17px; }
+	.pdf-export { position: sticky; right: 0; z-index: 3; margin-left: auto; background: var(--bg2); padding-left: 4px; box-shadow: -8px 0 8px -6px #00000040; }
+	.pdf-export summary { height: 30px; padding: 0 8px; font-size: 11px; gap: 4px; }
+	.pdf-export summary .ui-icon { width: 15px; height: 15px; }
+	.pdf-document-name { flex: 1 1 48px; min-width: 48px; font-size: 12px; }
+	.pdf-status { flex: 0 0 auto; font-size: 11px; }
+
+	/* Ribbon tabs + tools: single swipeable rows instead of wrapped rows
+	   of mixed heights (popovers/menus drop out as bottom sheets below) */
+	.pdf-ribbon-tabs { overflow-x: auto; scrollbar-width: none; padding: 0 6px; }
+	.pdf-ribbon-tabs::-webkit-scrollbar { display: none; }
+	.pdf-ribbon-tabs button { flex: 1 0 auto; min-height: 34px; padding: 7px 8px; font-size: 12px; gap: 5px; white-space: nowrap; }
+	.pdf-ribbon-tabs .ui-icon { width: 15px; height: 15px; }
+	/* Tools ribbon collapsed until a tab is tapped (tap active tab again to close) */
+	.pdf-ribbon { display: none; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; padding: 5px 8px; gap: 6px; min-height: 44px; scrollbar-width: none; }
+	.pdf-ribbon-tabs.pdf-tools-open + .pdf-ribbon { display: flex; }
+	.pdf-ribbon-tabs [aria-selected="true"]::after { content: '▾'; font-size: 9px; }
+	.pdf-ribbon-tabs.pdf-tools-open [aria-selected="true"]::after { content: '▴'; }
+	.pdf-ribbon::-webkit-scrollbar { display: none; }
+	.pdf-ribbon > * { flex-shrink: 0; }
+	.pdf-popover > summary { height: 34px; padding: 0 6px; }
+	.pdf-ribbon .pdf-numeric { flex-direction: row; align-items: center; gap: 6px; width: auto; }
+	.pdf-ribbon .pdf-numeric .finput { width: 62px; }
+	.pdf-ribbon .pdf-watermark { width: 150px; }
+	.pdf-ribbon .pdf-redact-query { width: 160px; }
+	.pdf-ribbon-divider { height: 28px; margin: 0 2px; }
+	.pdf-view-controls { margin-left: 0; border-left: 1px solid var(--border2); padding-left: 8px; gap: 6px; }
+	.pdf-swatches button { width: 28px; height: 28px; }
+
+	/* Popovers, export and pill menus: bottom sheets that cannot be
+	   clipped by the scrollable ribbon or run off the right edge */
+	.pdf-popover-menu, .pdf-export-menu { position: fixed; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); top: auto; width: auto; max-width: none; max-height: 62dvh; overflow-y: auto; z-index: 60; }
+	.pdf-window span:has(> button[aria-haspopup="listbox"]) > div[role="listbox"] { position: fixed !important; left: 8px !important; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); top: auto !important; width: auto !important; min-width: 0 !important; max-width: none !important; max-height: 55dvh; z-index: 400; }
+	.pdf-popover-menu h4 { text-align: center; font-size: 13px; }
+	.pdf-shape-grid { grid-template-columns: repeat(6, 40px); justify-content: center; margin: 4px auto; }
+	.pdf-table-grid { grid-template-columns: repeat(10, minmax(0, 1fr)); width: min(340px, 100%); margin: 4px auto; gap: 4px; }
+	.pdf-table-grid button { width: 100%; height: 36px; }
+	.pdf-watermark-menu { width: auto; }
+
+	/* Layout: page strip on top, workspace fills the rest, inspector is
+	   a bottom drawer collapsed to its tab strip until opened */
+	.pdf-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+	.pdf-pages { display: flex; flex-direction: row; gap: 6px; overflow-x: auto; overflow-y: hidden; padding: 4px 8px; border-right: 0; border-bottom: 1px solid var(--border); scrollbar-width: none; }
+	.pdf-pages::-webkit-scrollbar { display: none; }
+	.pdf-pages:empty { padding: 0; border-bottom: 0; }
+	.pdf-page { flex-direction: row; align-items: center; gap: 5px; width: auto; min-height: 0; margin: 0; padding: 8px 10px; }
+	.pdf-page .ui-icon { width: 16px; height: 16px; }
+	.pdf-page strong { font-size: 12px; white-space: nowrap; }
 	.pdf-page small { display: none; }
-	.pdf-viewport { padding: 8px; }
-	.pdf-ribbon .btn { width: 30px; height: 32px; }
-	.pdf-ribbon .fselect { width: 65px; }
-	.pdf-ribbon .pdf-selection-scope { width: 100px; }
-	.pdf-ribbon .pdf-stamp-choice { width: 105px; }
-	.pdf-ribbon .pdf-numeric { width: 65px; }
-	.pdf-watermark { width: 130px; }
-	.pdf-shape-grid { grid-template-columns: repeat(5, 40px); }
-	.pdf-popover-menu { position: fixed; left: 8px; right: 8px; top: auto; max-width: calc(100vw - 16px); }
+	.pdf-page.active { box-shadow: inset 0 -3px var(--blue); }
+	/* Page strip collapsed to a slim current-page chip; tap it to pick
+	   another page (expanded chips get comfortable touch padding) */
+	.pdf-pages:not(.pdf-pages-open) .pdf-page:not(.active) { display: none; }
+	.pdf-pages:not(.pdf-pages-open) .pdf-page.active { padding: 4px 8px; }
+	.pdf-pages:not(.pdf-pages-open) .pdf-page .ui-icon { width: 14px; height: 14px; }
+	.pdf-page.active::after { content: '▾'; font-size: 10px; margin-left: 1px; }
+	.pdf-pages-open .pdf-page.active::after { content: '▴'; }
+	.pdf-viewport { padding: 12px; }
+	.pdf-empty { min-height: 200px; }
+	.pdf-inspector { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--border); }
+	.pdf-inspector:not(.pdf-inspector-open) .pdf-format-panel,
+	.pdf-inspector:not(.pdf-inspector-open) .pdf-form-fields { display: none; }
+	.pdf-inspector-open { max-height: 54dvh; }
+	.pdf-inspector-tabs button { min-height: 38px; padding: 8px 4px; font-size: 12px; white-space: nowrap; }
+	.pdf-inspector h3 { font-size: 13px !important; margin: 2px 0; }
+	.pdf-format-panel, .pdf-form-fields { padding: 12px; gap: 12px; }
+	.pdf-color-control input[type="color"] { width: 44px; height: 40px; }
+	.pdf-form-fields input[type="checkbox"] { width: 22px; height: 22px; }
+
+	/* Dialogs and overlays fit one-handed use */
+	.pdf-dialog-backdrop { padding: 8px; }
+	.pdf-markdown-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(130px, 1fr) minmax(130px, 1fr); }
+	.pdf-merge-list li { display: flex; align-items: center; gap: 6px; }
+	.pdf-merge-list li span { flex: 1; width: auto; font-size: 13px; }
+	.pdf-signature { top: 8px; left: 8px; right: 8px; }
+	.pdf-signature-stage { height: 160px; }
+}
+@container (max-width: 480px) {
+	/* Edit-page-in-Markdown is duplicated in the Pages ribbon tab.
+	   Phones get a compact two-row bar: actions (36px) on row 1, a slim
+	   filename/status strip on row 2 instead of overlapping a sticky
+	   Export button. */
+	.pdf-document-bar .btn[aria-label="Edit page in Markdown"] { display: none; }
+	.pdf-document-bar { flex-wrap: wrap; overflow: visible; padding: 5px 8px 3px; row-gap: 3px; }
+	.pdf-document-bar .btn { width: 32px; height: 32px; min-height: 32px; }
+	.pdf-export { position: static; box-shadow: none; padding-left: 0; }
+	.pdf-document-name { order: 20; flex: 1 1 55%; line-height: 18px; }
+	.pdf-status { display: block; order: 21; line-height: 18px; }
+}
+@container (max-width: 380px) {
+	.pdf-page { padding: 7px 9px; }
+	.pdf-ribbon-tabs button { padding: 8px 6px; font-size: 12px; }
+	.pdf-status { display: none; }
 }

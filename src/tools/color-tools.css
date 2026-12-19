@@ -583,7 +583,7 @@
     gap: 5px;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 820px) {
     .ct-pad {
         padding: 12px;
         gap: 11px;
@@ -608,4 +608,10 @@
     .ct-sim-row .ct-swatch {
         min-height: 48px;
     }
+
+    .ct-tabs { scrollbar-width: none; }
+    .ct-tabs::-webkit-scrollbar { display: none; }
+    .ct-tab { padding: 8px 10px; font-size: 12px; }
+    .ct-root .btn { min-height: 34px; }
+    .ct-toast { left: 50%; right: auto; transform: translateX(-50%); bottom: calc(12px + var(--safe-bottom, 0px)); max-width: 92vw; text-align: center; }
 }

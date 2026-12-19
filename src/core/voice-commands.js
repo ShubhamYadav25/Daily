@@ -45,7 +45,9 @@
     }
 
     var STOPWORDS = {};
-    ['the', 'a', 'an', 'tool', 'tools', 'panel', 'please', 'open', 'show', 'launch', 'go', 'to', 'window', 'app', 'page', 'feature', 'utility', 'utilities'].forEach(function (w) { STOPWORDS[w] = true; });
+    ['the', 'a', 'an', 'tool', 'tools', 'panel', 'please', 'open', 'show', 'launch', 'go', 'to', 'window', 'app', 'page', 'feature', 'utility', 'utilities',
+        /* Hinglish connectors/fillers + ASR split artefacts ("scan or") */
+        'or', 'ji', 'ka', 'ki', 'ke', 'hai', 'do', 'arre', 'yaar', 'bhai'].forEach(function (w) { STOPWORDS[w] = true; });
 
     function contentTokens(text) {
         return tokens(text).filter(function (t) { return !STOPWORDS[t]; });
@@ -103,6 +105,11 @@
     function tokenMatchScore(q, t) {
         if (!q || !t) return 0;
         q = String(q).toLowerCase(); t = String(t).toLowerCase();
+        /* phonetic folds for common mis-hearings ("foto"==photo,
+           "wideo"==video) — scorer-local only, never in normalize()
+           (which would corrupt keywords like "move" -> "mowe") */
+        q = q.replace(/ph/g, 'f').replace(/v/g, 'w');
+        t = t.replace(/ph/g, 'f').replace(/v/g, 'w');
         if (q === t) return 1;
         var minLen = Math.min(q.length, t.length);
         var cp = commonPrefixLen(q, t);
@@ -290,7 +297,7 @@
         scratch: ['scratch pad', 'scratchpad', 'scratch', 'notes', 'notepad'],
         drawing: ['drawing board', 'drawing', 'draw board', 'draw', 'sketch board'],
         ai: ['ai assistants', 'ai assistant', 'ai tools', 'ai'],
-        ocr: ['image to text', 'ocr', 'scan text', 'text from image', 'image text extractor'],
+        ocr: ['scanner', 'image to text', 'ocr', 'scan text', 'text from image', 'image text extractor', 'qr scanner', 'barcode scanner', 'qr code scanner', 'scan qr', 'scan barcode', 'scan karo', 'qr', 'barcode'],
         diff: ['diff checker', 'diff tool', 'difference checker', 'compare'],
         base64: ['base64 converter', 'converter tool', 'label converter', 'converter', 'base64'],
         pdf: ['pdf editor', 'pdf annotator', 'pdf tool', 'pdf'],
@@ -360,25 +367,39 @@
         Object.keys(FEATURE_ALIASES).forEach(function (id) { ids[id] = true; });
 
         var qContent = contentTokens(q);
-        var qDistinctive = qContent.filter(function (t) { return !GENERIC_TOKENS[t]; });
+        var qDistinctive = qContent.filter(function (t) { return !GENERIC_TOKENS[t] && t.length > 1; });
         var candidates = [];
 
         Object.keys(ids).forEach(function (id) {
             var phrases = featurePhrases(id, byId[id]);
-            var exact = false, contains = false, phraseTokens = [];
+            var exact = false, contains = false, phraseTokens = [], singleTokens = [];
             var bestPhraseLen = 0;
             phrases.forEach(function (p) {
                 var np = normalize(p);
                 if (np === q) { exact = true; bestPhraseLen = Math.max(bestPhraseLen, np.length); }
                 /* whole-word containment only, so "dev" does not match "device" */
                 else if (np.length >= 3 && ((' ' + q + ' ').indexOf(' ' + np + ' ') !== -1 || (' ' + np + ' ').indexOf(' ' + q + ' ') !== -1)) { contains = true; bestPhraseLen = Math.max(bestPhraseLen, np.length); }
-                phraseTokens = phraseTokens.concat(contentTokens(p));
+                var ctoks = contentTokens(p);
+                phraseTokens = phraseTokens.concat(ctoks);
+                if (ctoks.length === 1) singleTokens.push(ctoks[0]);
             });
+            singleTokens = singleTokens.filter(function (v, i, arr) { return arr.indexOf(v) === i; });
             var universe = phraseTokens.filter(function (v, i, arr) { return arr.indexOf(v) === i; });
             var distinctiveUniverse = universe.filter(function (t) { return !GENERIC_TOKENS[t]; });
             var cov = qDistinctive.length ? tokenCoverage(qDistinctive, distinctiveUniverse) : 0;
             var distinctiveHit = qDistinctive.some(function (qt) {
                 return distinctiveUniverse.some(function (ut) { return tokenMatchScore(qt, ut) >= 0.75; });
+            });
+            /* strongest single-word hit: one clear keyword inside a longer
+               sentence ("mujhe json tool chahiye") still names the tool */
+            var bestToken = 0;
+            qDistinctive.forEach(function (qt) {
+                distinctiveUniverse.forEach(function (ut) {
+                    var s = tokenMatchScore(qt, ut);
+                    /* a 3-letter prefix hit ("rep"->"replay") must not rescue:
+                       keyword match needs a substantial token, or an exact one */
+                    if (s >= 0.8 && (qt.length >= 4 || s === 1) && s > bestToken) bestToken = s;
+                });
             });
             /* best whole-phrase fit incl. generic words: "jason formatter"
                fits the phrase "json formatter" (0.9) far better than any
@@ -393,8 +414,8 @@
                 : Math.round(cov * 60 + phraseCov * 25 + (distinctiveHit ? 15 : 0));
             candidates.push({
                 featureId: id, label: featureLabel(id, byId), score: score,
-                exact: exact, contains: contains, cov: cov, distinctiveHit: distinctiveHit,
-                universe: universe
+                exact: exact, contains: contains, cov: cov, distinctiveHit: distinctiveHit, bestToken: bestToken,
+                universe: universe, distinctiveUniverse: distinctiveUniverse, singleTokens: singleTokens
             });
         });
 
@@ -417,9 +438,9 @@
         if (top.exact) {
             var exacts = candidates.filter(function (c) { return c.exact; });
             if (exacts.length > 1 && exacts[1].score >= top.score - 4) {
-                return { featureId: null, score: top.score, ambiguous: true, matches: exacts.slice(0, 5) };
+                return { featureId: null, score: top.score, ambiguous: true, exact: true, matches: exacts.slice(0, 5) };
             }
-            return { featureId: top.featureId, score: top.score };
+            return { featureId: top.featureId, score: top.score, exact: true };
         }
 
         /* only generic words spoken ("formatter", "editor", "tool"):
@@ -435,12 +456,65 @@
             return { featureId: null, score: genericHits[0].score, ambiguous: true, matches: genericHits.slice(0, 5) };
         }
 
-        if (!top.distinctiveHit || top.cov < 0.5) return null;
+        /* First-word priority: scan spoken words left-to-right; the first
+           word with a confident feature match wins ("differ json" ->
+           Diff Checker via "differ"~"diff"; only if that word matches
+           nothing do we move on to the next word). A word that IS a
+           feature's standalone name ("json", "diff", "qr") outranks the
+           same token buried inside a longer alias (YAML's "json"). */
+        function firstKeywordMatch() {
+            for (var ti = 0; ti < qDistinctive.length; ti++) {
+                var qt = qDistinctive[ti];
+                var hits = [];
+                candidates.forEach(function (c) {
+                    var tokenHit = 0, singleHit = 0;
+                    (c.distinctiveUniverse || []).forEach(function (ut) { var s = tokenMatchScore(qt, ut); if (s > tokenHit) tokenHit = s; });
+                    (c.singleTokens || []).forEach(function (st) { var s = tokenMatchScore(qt, st); if (s > singleHit) singleHit = s; });
+                    var quality = Math.max(singleHit, tokenHit * 0.85);
+                    var qualified = singleHit >= 0.8 || (tokenHit >= 0.8 && (qt.length >= 4 || tokenHit === 1));
+                    if (qualified && quality >= 0.8) hits.push({ c: c, quality: quality });
+                });
+                if (!hits.length) continue;
+                hits.sort(function (a, b) { return (b.quality - a.quality) || (b.c.score - a.c.score); });
+                if (hits.length > 1 && hits[1].quality >= hits[0].quality - 0.1 && hits[1].c.score >= hits[0].c.score - 6) {
+                    return { featureId: null, score: hits[0].c.score, ambiguous: true, matches: hits.slice(0, 5).map(function (h) { return h.c; }) };
+                }
+                return { featureId: hits[0].c.featureId, score: Math.max(hits[0].c.score, 85) };
+            }
+            return null;
+        }
+
+        /* Keyword rescue: extra words around one strong feature keyword
+           dilute whole-sentence coverage below threshold — open the
+           feature owning the best-matching distinctive word instead of
+           failing the whole sentence. Ambiguous only on a real tie. */
+        function keywordRescue() {
+            var hits = candidates.filter(function (c) { return c.bestToken >= 0.8; })
+                .sort(function (a, b) { return (b.bestToken - a.bestToken) || (b.score - a.score); });
+            if (!hits.length) return null;
+            if (hits.length > 1 && hits[1].bestToken >= hits[0].bestToken - 0.1 && hits[1].score >= hits[0].score - 6) {
+                return { featureId: null, score: hits[0].score, ambiguous: true, matches: hits.slice(0, 5) };
+            }
+            return { featureId: hits[0].featureId, score: Math.max(hits[0].score, 85) };
+        }
+
+        var firstHit = firstKeywordMatch();
+        if (firstHit) return firstHit;
+        if (!top.distinctiveHit || top.cov < 0.5) return keywordRescue();
         var tied = candidates.filter(function (c) {
             return c !== top && c.distinctiveHit && c.cov >= 0.5 && c.score >= top.score - 6;
         });
         if (tied.length) {
             return { featureId: null, score: top.score, ambiguous: true, matches: [top].concat(tied).slice(0, 5) };
+        }
+        if (top.bestToken >= 0.8) {
+            var kwTies = candidates.filter(function (c) {
+                return c !== top && c.bestToken >= top.bestToken - 0.1 && c.score >= top.score - 6;
+            });
+            if (kwTies.length) {
+                return { featureId: null, score: top.score, ambiguous: true, matches: [top].concat(kwTies).slice(0, 5) };
+            }
+            return { featureId: top.featureId, score: Math.max(top.score, 85) };
         }
         return { featureId: top.featureId, score: top.score };
     }
@@ -453,6 +527,136 @@
         return ranked.candidates.filter(function (c) {
             return c.score >= 40 && (c.distinctiveHit || c.contains || c.exact || c.cov >= 0.5);
         }).slice(0, limit || 3);
+    }
+
+    /* ── Nested tabs/sub-features ("tools inside tools") ──────
+       Same scoring/first-word rules as findFeature, over entries
+       {parent, tab, label, keywords}: saying one word like "zpl",
+       "barcode" or "cron" opens the matching tab inside its parent. */
+    function rankSubfeatureCandidates(subfeatures, features, phrase) {
+        var q = normalize(phrase);
+        if (!q || !subfeatures || !subfeatures.length) return null;
+        var byId = {};
+        (features || []).forEach(function (f) { if (f && f.id) byId[f.id] = f; });
+        var qContent = contentTokens(q);
+        var qDistinctive = qContent.filter(function (t) { return !GENERIC_TOKENS[t] && t.length > 1; });
+        var candidates = [];
+        subfeatures.forEach(function (sub) {
+            if (!sub || !sub.parent || !sub.tab) return;
+            var parent = byId[sub.parent];
+            var phrases = [sub.label || '', spacedId(sub.tab), sub.keywords || ''];
+            if (parent && parent.label) phrases.push(parent.label);
+            var exact = false, contains = false, phraseTokens = [], singleTokens = [];
+            var bestPhraseLen = 0;
+            phrases.forEach(function (p) {
+                var np = normalize(p);
+                if (!np) return;
+                if (np === q) { exact = true; bestPhraseLen = Math.max(bestPhraseLen, np.length); }
+                else if (np.length >= 3 && ((' ' + q + ' ').indexOf(' ' + np + ' ') !== -1 || (' ' + np + ' ').indexOf(' ' + q + ' ') !== -1)) { contains = true; bestPhraseLen = Math.max(bestPhraseLen, np.length); }
+                var ctoks = contentTokens(p);
+                phraseTokens = phraseTokens.concat(ctoks);
+                if (ctoks.length === 1) singleTokens.push(ctoks[0]);
+            });
+            singleTokens = singleTokens.filter(function (v, i, arr) { return arr.indexOf(v) === i; });
+            var universe = phraseTokens.filter(function (v, i, arr) { return arr.indexOf(v) === i; });
+            var distinctiveUniverse = universe.filter(function (t) { return !GENERIC_TOKENS[t]; });
+            var cov = qDistinctive.length ? tokenCoverage(qDistinctive, distinctiveUniverse) : 0;
+            var distinctiveHit = qDistinctive.some(function (qt) {
+                return distinctiveUniverse.some(function (ut) { return tokenMatchScore(qt, ut) >= 0.75; });
+            });
+            var bestToken = 0;
+            qDistinctive.forEach(function (qt) {
+                distinctiveUniverse.forEach(function (ut) {
+                    var s = tokenMatchScore(qt, ut);
+                    if (s >= 0.8 && (qt.length >= 4 || s === 1) && s > bestToken) bestToken = s;
+                });
+            });
+            var phraseCov = 0;
+            phrases.forEach(function (p) {
+                var c = tokenCoverage(qContent, contentTokens(p));
+                if (c > phraseCov) phraseCov = c;
+            });
+            var score = exact ? 120 + bestPhraseLen
+                : contains ? 95 + Math.min(20, bestPhraseLen)
+                : Math.round(cov * 60 + phraseCov * 25 + (distinctiveHit ? 15 : 0));
+            candidates.push({
+                featureId: sub.parent, subfeature: sub, label: sub.label || sub.tab, score: score,
+                exact: exact, contains: contains, cov: cov, distinctiveHit: distinctiveHit, bestToken: bestToken,
+                universe: universe, distinctiveUniverse: distinctiveUniverse, singleTokens: singleTokens
+            });
+        });
+        candidates.sort(function (a, b) { return b.score - a.score; });
+        return { q: q, qContent: qContent, qDistinctive: qDistinctive, candidates: candidates };
+    }
+
+    function findSubfeature(subfeatures, features, phrase) {
+        var ranked = rankSubfeatureCandidates(subfeatures, features, phrase);
+        if (!ranked || !ranked.candidates.length) return null;
+        var qDistinctive = ranked.qDistinctive, candidates = ranked.candidates;
+        var top = candidates[0];
+        if (!top) return null;
+
+        if (top.exact) {
+            var exacts = candidates.filter(function (c) { return c.exact; });
+            if (exacts.length > 1 && exacts[1].score >= top.score - 4) {
+                return { featureId: null, score: top.score, ambiguous: true, exact: true, tokenIndex: -1, matches: exacts.slice(0, 5) };
+            }
+            return { featureId: top.featureId, subfeature: top.subfeature, score: top.score, exact: true, tokenIndex: -1, singleQuality: 1 };
+        }
+        if (!qDistinctive.length) return null;
+
+        function firstKeywordMatch() {
+            for (var ti = 0; ti < qDistinctive.length; ti++) {
+                var qt = qDistinctive[ti];
+                var hits = [];
+                candidates.forEach(function (c) {
+                    var tokenHit = 0, singleHit = 0;
+                    (c.distinctiveUniverse || []).forEach(function (ut) { var s = tokenMatchScore(qt, ut); if (s > tokenHit) tokenHit = s; });
+                    (c.singleTokens || []).forEach(function (st) { var s = tokenMatchScore(qt, st); if (s > singleHit) singleHit = s; });
+                    var quality = Math.max(singleHit, tokenHit * 0.85);
+                    var qualified = singleHit >= 0.8 || (tokenHit >= 0.8 && (qt.length >= 4 || tokenHit === 1));
+                    if (qualified && quality >= 0.8) hits.push({ c: c, quality: quality, singleHit: singleHit });
+                });
+                if (!hits.length) continue;
+                hits.sort(function (a, b) { return (b.quality - a.quality) || (b.c.score - a.c.score); });
+                if (hits.length > 1 && hits[1].quality >= hits[0].quality - 0.1 && hits[1].c.score >= hits[0].c.score - 6) {
+                    return { featureId: null, score: hits[0].c.score, ambiguous: true, tokenIndex: ti, matches: hits.slice(0, 5).map(function (h) { return h.c; }) };
+                }
+                return { featureId: hits[0].c.featureId, subfeature: hits[0].c.subfeature, score: Math.max(hits[0].c.score, 85), tokenIndex: ti, singleQuality: hits[0].singleHit };
+            }
+            return null;
+        }
+
+        var firstHit = firstKeywordMatch();
+        if (firstHit) return firstHit;
+
+        function keywordRescue() {
+            var hits = candidates.filter(function (c) { return c.bestToken >= 0.8; })
+                .sort(function (a, b) { return (b.bestToken - a.bestToken) || (b.score - a.score); });
+            if (!hits.length) return null;
+            if (hits.length > 1 && hits[1].bestToken >= hits[0].bestToken - 0.1 && hits[1].score >= hits[0].score - 6) {
+                return { featureId: null, score: hits[0].score, ambiguous: true, tokenIndex: -1, matches: hits.slice(0, 5) };
+            }
+            return { featureId: hits[0].featureId, subfeature: hits[0].subfeature, score: Math.max(hits[0].score, 85), tokenIndex: -1 };
+        }
+
+        if (!top.distinctiveHit || top.cov < 0.5) return keywordRescue();
+        var tied = candidates.filter(function (c) {
+            return c !== top && c.distinctiveHit && c.cov >= 0.5 && c.score >= top.score - 6;
+        });
+        if (tied.length) {
+            return { featureId: null, score: top.score, ambiguous: true, tokenIndex: -1, matches: [top].concat(tied).slice(0, 5) };
+        }
+        if (top.bestToken >= 0.8) {
+            var kwTies = candidates.filter(function (c) {
+                return c !== top && c.bestToken >= top.bestToken - 0.1 && c.score >= top.score - 6;
+            });
+            if (kwTies.length) {
+                return { featureId: null, score: top.score, ambiguous: true, tokenIndex: -1, matches: [top].concat(kwTies).slice(0, 5) };
+            }
+            return { featureId: top.featureId, subfeature: top.subfeature, score: Math.max(top.score, 85), tokenIndex: -1 };
+        }
+        return { featureId: top.featureId, subfeature: top.subfeature, score: top.score, tokenIndex: -1 };
     }
 
     /* ── Sentence parsing ──────────────────────────────────── */
@@ -508,11 +712,11 @@
         return t.trim();
     }
 
-    var OPEN_VERB = /^(?:open|show|view|launch|start|bring up|go to|switch to)\s+(.+)$/;
+    var OPEN_VERB = /^(?:open|show|view|launch|start|bring up|go to|switch to|kholo|khol|chalao|chalana|chalu karo|dikhao|le jao)\s+(.+)$/;
 
     /* Siri/Google-style wake phrase + politeness, stripped before parsing:
        "Hey Daily, can you open units please" -> "open units". */
-    var WAKE_PREFIX = /^(?:(?:hey|hi|hello|ok|okay)\s+daily|daily(?=\s+(?:open|show|move|create|add|make|new|search|find|go|close|stop|delete|remove|rename|mark|set|launch|start|switch|put|send|help)\b))\s*[,!.]?\s*/i;
+    var WAKE_PREFIX = /^(?:(?:hey|hi|hello|ok|okay)\s+daily|daily(?=\s+(?:open|show|move|create|add|make|new|search|find|go|close|stop|delete|remove|rename|mark|set|launch|start|switch|put|send|help|kholo|khol|chalao|dikhao)\b))\s*[,!.]?\s*/i;
 
     function stripWakeAndPoliteness(text) {
         var t = String(text == null ? '' : text).trim(), prev;
@@ -522,9 +726,10 @@
                 .replace(/^(?:please|kindly)[\s,]+/i, '')
                 .replace(/^(?:can|could|would)\s+you\s+/i, '')
                 .replace(/^i\s+(?:want|need|would\s+like)\s+to\s+/i, '')
+                .replace(/^(?:arre|yaar|bhai)(?:\s+|,\s*)+/i, '')
                 .replace(/^(?:let'?s|lets)\s+/i, '');
         } while (t !== prev);
-        return t.replace(/[\s,]+(?:please|for me)\.?$/i, '').trim();
+        return t.replace(/[\s,]+(?:please|for me|yaar)\.?$/i, '').trim();
     }
 
     function priorityFromPhrase(phrase) {
@@ -713,9 +918,18 @@
         }
 
         /* open a tool / feature ---------------------------------------------- */
-        var featurePhrase = openM ? openM[1] : n;
+        /* Hinglish verb-last phrasing: "scanner kholo", "pdf khol do" */
+        var featurePhrase = (openM ? openM[1] : n).replace(/\s+(?:kholo|khol do|khol|chalao|chalana|chalu karo|dikhao|le jao|karo)$/, '').trim();
         var featureHit = findFeature(ctx.features, featurePhrase);
-        if (featureHit && featureHit.ambiguous) {
+        var subHit = ctx.subfeatures ? findSubfeature(ctx.subfeatures, ctx.features, featurePhrase) : null;
+        function subResult(hit) {
+            return {
+                type: 'open-feature', feature: hit.featureId, subfeature: hit.subfeature,
+                label: hit.subfeature.label || hit.featureId,
+                message: 'Opening ' + (hit.subfeature.label || hit.featureId)
+            };
+        }
+        if (featureHit && featureHit.ambiguous && !featureHit.exact) {
             var names = featureHit.matches.map(function (m) { return '“' + m.label + '”'; });
             return {
                 type: 'ambiguous', action: 'open-feature', query: featurePhrase,
@@ -723,6 +937,32 @@
                 message: 'Which tool did you mean? Say e.g. ' + names.slice(0, 3).join(', ') + '.'
             };
         }
+        if (subHit && subHit.ambiguous && !(featureHit && featureHit.exact)) {
+            var subNames = subHit.matches.map(function (m) { return '“' + m.label + '”'; });
+            return {
+                type: 'ambiguous', action: 'open-feature', query: featurePhrase,
+                matches: subHit.matches,
+                message: 'Which tool did you mean? Say e.g. ' + subNames.slice(0, 3).join(', ') + '.'
+            };
+        }
+        /* exact top-level name ("base64") beats a nested-tab contains hit;
+           a first-word nested-tab hit ("zpl …") beats the whole-sentence
+           feature score; otherwise the higher score wins, ties go to the
+           more specific nested tab */
+        /* …unless the exact feature owns a tab the user named outright
+           ("barcode" -> Scanner's Barcode tab, not generic Scanner) */
+        var subBeatsExact = subHit && subHit.featureId && featureHit && featureHit.featureId === subHit.featureId
+            && (subHit.tokenIndex === 0 || subHit.exact) && (subHit.singleQuality || 0) >= 0.8;
+        if (featureHit && featureHit.featureId && featureHit.exact && !subBeatsExact && (openM || featureHit.score >= 80)) {
+            var feat0 = (ctx.features || []).filter(function (f) { return f.id === featureHit.featureId; })[0];
+            return {
+                type: 'open-feature', feature: featureHit.featureId,
+                label: feat0 ? feat0.label : featureLabel(featureHit.featureId, {}),
+                message: 'Opening ' + (feat0 ? feat0.label : featureHit.featureId)
+            };
+        }
+        if (subHit && subHit.featureId && subHit.tokenIndex === 0) return subResult(subHit);
+        if (subHit && subHit.featureId && featureHit && featureHit.featureId && (openM || featureHit.score >= 80) && subHit.score >= featureHit.score) return subResult(subHit);
         if (featureHit && featureHit.featureId && (openM || featureHit.score >= 80)) {
             var feat = (ctx.features || []).filter(function (f) { return f.id === featureHit.featureId; })[0];
             return {
@@ -731,6 +971,7 @@
                 message: 'Opening ' + (feat ? feat.label : featureHit.featureId)
             };
         }
+        if (subHit && subHit.featureId) return subResult(subHit);
 
         /* "open <card name>" with no word "card", or bare card name ------ */
         var cardPhrase = openM ? openM[1].replace(/^(?:the\s+)/, '').trim() : n;
@@ -773,6 +1014,8 @@
         scoreCardTitle: scoreCardTitle,
         findFeature: findFeature,
         rankFeatureCandidates: rankFeatureCandidates,
+        findSubfeature: findSubfeature,
+        rankSubfeatureCandidates: rankSubfeatureCandidates,
         suggestFeatures: suggestFeatures,
         stripWakeAndPoliteness: stripWakeAndPoliteness,
         priorityFromPhrase: priorityFromPhrase,

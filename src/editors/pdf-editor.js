@@ -1169,10 +1169,12 @@
         const [fontWeight, setFontWeight] = useState('normal');
         const [fontStyle, setFontStyle] = useState('normal');
         const [toolsTab, setToolsTab] = useState('edit');
+        const [toolsOpen, setToolsOpen] = useState(false);
+        const [pagesOpen, setPagesOpen] = useState(false);
         useEffect(() => {
             function applySubfeature(detail) {
                 if (!detail || detail.parent !== 'pdf') return;
-                if (['edit', 'annotate', 'pages', 'review'].includes(detail.tab)) setToolsTab(detail.tab);
+                if (['edit', 'annotate', 'pages', 'review'].includes(detail.tab)) { setToolsTab(detail.tab); setToolsOpen(true); }
                 if (['select', 'replace', 'draw', 'erase', 'highlight', 'blackout'].includes(detail.mode)) setMode(detail.mode);
             }
             function onSubfeature(event) { applySubfeature(event.detail || {}); }
@@ -1180,7 +1182,17 @@
             try { applySubfeature(JSON.parse(sessionStorage.getItem('daily_subfeature_request') || 'null')); } catch (e) { }
             return () => window.removeEventListener('daily:open-subfeature', onSubfeature);
         }, []);
+        /* Popovers (shapes/table/watermark/export) close on outside tap */
+        useEffect(() => {
+            function closePopovers(event) {
+                if (event.target.closest && event.target.closest('.pdf-popover, .pdf-export')) return;
+                document.querySelectorAll('details.pdf-popover[open], details.pdf-export[open]').forEach(node => { node.open = false; });
+            }
+            document.addEventListener('pointerdown', closePopovers);
+            return () => document.removeEventListener('pointerdown', closePopovers);
+        }, []);
         const [inspectorTab, setInspectorTab] = useState('format');
+        const [inspectorOpen, setInspectorOpen] = useState(false);
         const [exportFormat, setExportFormat] = useState('pdf');
         const [exportLimit, setExportLimit] = useState('');
         const [exportUnit, setExportUnit] = useState('KB');
@@ -1223,6 +1235,7 @@
         const imageInput = useRef();
         const fontInput = useRef();
         const viewportRef = useRef();
+        const zoomTouched = useRef(false);
         const editorRef = useRef();
         const pointerInside = useRef(false);
         const undoSelection = useRef(null);
@@ -1238,6 +1251,18 @@
         const page = pages[active];
 
         useEffect(() => { setManualReplacement(null); }, [page?.id, page?.rotation, zoom, renderRevision]);
+
+        // On narrow screens a 100% zoom A4 page (595pt) overflows the
+        // workspace, so fit the page width once per page until the user
+        // picks a zoom themselves. Wide workspaces never trigger this.
+        useEffect(() => {
+            const host = viewportRef.current;
+            const panel = editorRef.current;
+            if (!page || !page.width || !host || !panel || panel.clientWidth > 800 || zoomTouched.current) return;
+            const available = host.clientWidth - 24;
+            if (available <= 0 || page.width * zoom <= available) return;
+            setZoom(Math.max(0.2, Math.min(2, available / page.width)));
+        }, [page?.id, page?.rotation, pageViewport]);
 
         async function task(label, action) {
             activeTasks.current++;
@@ -1485,7 +1510,7 @@
                 background.current.style.width = viewport.width + 'px';
                 background.current.style.height = viewport.height + 'px';
                 renderTask = source.render({ canvasContext: background.current.getContext('2d'), viewport: source.getViewport({ scale: previewScale, rotation: page.rotation }) });
-                await renderTask.promise;
+                try { await renderTask.promise; } catch (failure) { if (!cancelled) throw failure; return; }
                 if (cancelled) return;
                 for (const target of targets) {
                     const sourceFont = source.commonObjs.has(target.fontKey) ? source.commonObjs.get(target.fontKey) : null;
@@ -1664,6 +1689,7 @@
                 }
                 if (!alive.current) { prepared.forEach(doc => doc.render.destroy()); return; }
                 docs.current.push(...prepared);
+                zoomTouched.current = false;
                 if (!added.length) { if (merging) setMergeFiles(null); return; }
                 if (!pages.length && prepared[0]) { setName(prepared[0].name.replace(/\.pdf$/i, '')); setTitle(prepared[0].name.replace(/\.pdf$/i, '')); }
                 setPages(previous => previous.concat(added)); setDirty(true);
@@ -2484,11 +2510,11 @@
         return h(Panel, { title: 'PDF Editor', icon: 'FilePenLine', onClose: close, initW: 1200, initH: 780, storageKey: 'pdf-editor', className: 'pdf-window pdf-background-' + workspaceBackground, panelRef: editorRef },
             h('div', { className: 'pdf-toolbar pdf-document-bar' },
                 button('FolderOpen', 'Open or merge PDFs', () => fileInput.current.click(), !ready),
-                h('button', { className: 'btn pdf-toolbar-label', disabled: !ready || !!busy, onClick: () => { setError(''); setMergeFiles([]); } },
+                h('button', { className: 'btn pdf-toolbar-label', 'aria-label': 'Merge PDFs', disabled: !ready || !!busy, onClick: () => { setError(''); setMergeFiles([]); } },
                     h(Icon, { name: 'Files', size: 18 }), 'Merge PDFs'),
-                h('button', { className: 'btn pdf-toolbar-label', disabled: !ready || !!busy, onClick: () => openMarkdown() },
+                h('button', { className: 'btn pdf-toolbar-label', 'aria-label': 'Markdown pages', disabled: !ready || !!busy, onClick: () => openMarkdown() },
                     h(Icon, { name: 'FileCode', size: 18 }), 'Markdown'),
-                h('button', { className: 'btn pdf-toolbar-label', disabled: !ready || !!busy || !page, onClick: editPageMarkdown },
+                h('button', { className: 'btn pdf-toolbar-label', 'aria-label': 'Edit page in Markdown', disabled: !ready || !!busy || !page, onClick: editPageMarkdown },
                     h(Icon, { name: 'FilePenLine', size: 18 }), 'Edit page in Markdown'),
                 button('FilePlus2', 'Add blank A4 page', newPage, !ready),
                 h('span', { className: 'pdf-document-name', title: name }, name),
@@ -2522,9 +2548,12 @@
                     h('button', { className: 'btn primary', disabled: !!busy, onClick: () => replaceText(manualReplacement.target, true) }, 'Replace anyway with chosen colors'),
                     h('button', { className: 'btn', disabled: !!busy, onClick: () => { setManualReplacement(null); setError(''); } }, 'Cancel replacement'))),
             exportNote && h('div', { className: 'pdf-export-note', role: 'status' }, exportNote),
-            h('div', { className: 'pdf-ribbon-tabs', role: 'tablist', 'aria-label': 'PDF tools' },
+            h('div', { className: 'pdf-ribbon-tabs' + (toolsOpen ? ' pdf-tools-open' : ''), role: 'tablist', 'aria-label': 'PDF tools' },
                 [['edit', 'Edit', 'TextCursorInput'], ['annotate', 'Annotate', 'MessageSquareText'], ['pages', 'Pages', 'Layers2'], ['review', 'Review', 'ClipboardCheck']].map(([id, label, icon]) =>
-                    h('button', { key: id, role: 'tab', 'aria-selected': toolsTab === id, onClick: () => { setToolsTab(id); if (id !== 'edit') setMode('select'); } }, h(Icon, { name: icon, size: 16 }), label))),
+                    h('button', { key: id, role: 'tab', 'aria-selected': toolsTab === id, onClick: () => {
+                        if (toolsTab === id) setToolsOpen(open => !open);
+                        else { setToolsTab(id); setToolsOpen(true); if (id !== 'edit') setMode('select'); }
+                    } }, h(Icon, { name: icon, size: 16 }), label))),
             h('div', { className: 'pdf-toolbar pdf-ribbon', role: 'toolbar', 'aria-label': toolsTab + ' tools' },
                 toolsTab === 'edit' && h(React.Fragment, null,
                 button('MousePointer2', 'Select and resize', () => setMode('select'), !page, { 'aria-pressed': mode === 'select' }),
@@ -2614,14 +2643,15 @@
                 button('Sun', 'White editor background', () => chooseBackground('white'), false, { 'aria-pressed': workspaceBackground === 'white' }),
                 button('Moon', 'Black editor background', () => chooseBackground('black'), false, { 'aria-pressed': workspaceBackground === 'black' }),
                 button('Scan', 'Fit page to workspace', () => {
+                    zoomTouched.current = true;
                     setZoom(Math.max(0.2, Math.min(2, (viewportRef.current.clientWidth - 32) / page.width, (viewportRef.current.clientHeight - 32) / page.height)));
                 }, !page),
-                h(PillSelect, { value: zoom, ariaLabel: 'PDF zoom', onChange: value => setZoom(Number(value)),
+                h(PillSelect, { value: zoom, ariaLabel: 'PDF zoom', onChange: value => { zoomTouched.current = true; setZoom(Number(value)); },
                     options: [...new Set([0.5, 0.75, 1, 1.25, 1.5, 2, zoom])].sort((left, right) => left - right).map(value => ({ value, label: Math.round(value * 100) + '%' })) }))),
             h('div', { className: 'pdf-layout' },
-                h('aside', { className: 'pdf-pages', 'aria-label': 'PDF pages' },
+                h('aside', { className: 'pdf-pages' + (pagesOpen ? ' pdf-pages-open' : ''), 'aria-label': 'PDF pages' },
                     pages.map((item, index) => h('button', { key: item.id, className: 'pdf-page' + (active === index ? ' active' : ''), disabled: !!busy,
-                        'aria-current': active === index ? 'page' : undefined, onClick: () => { setActive(index); setText(''); } },
+                        'aria-current': active === index ? 'page' : undefined, onClick: () => { setActive(index); setText(''); setPagesOpen(open => index === active && !open); } },
                         h(Icon, { name: 'FileText', size: 22 }), h('strong', null, 'Page ' + (index + 1)), h('small', null, item.doc.name), h('small', null, item.rotation + ' deg')))),
                 h('main', { ref: viewportRef, className: 'pdf-viewport', 'aria-label': 'PDF page workspace', style: { pointerEvents: busy ? 'none' : undefined },
                     onPointerDown: event => {
@@ -2650,10 +2680,13 @@
                                             style: { left: bounds[0], top: bounds[1], width: bounds[2] - bounds[0], height: bounds[3] - bounds[1] } },
                                             h(Icon, { name: status === 'valid' ? 'ShieldCheck' : 'ShieldAlert', size: 14 }));
                                     })))))),
-                h('aside', { className: 'pdf-inspector' },
+                h('aside', { className: 'pdf-inspector' + (inspectorOpen ? ' pdf-inspector-open' : '') },
                     h('div', { className: 'pdf-inspector-tabs', role: 'tablist', 'aria-label': 'PDF properties' },
                         [['format', 'Format'], ['forms', 'Forms'], ['text', 'Text'], ['verify', 'Verify'], ['document', 'Doc']].map(([id, label]) =>
-                            h('button', { key: id, role: 'tab', 'aria-selected': inspectorTab === id, onClick: () => setInspectorTab(id) }, label))),
+                            h('button', { key: id, role: 'tab', 'aria-selected': inspectorTab === id, onClick: () => {
+                                if (inspectorTab === id) setInspectorOpen(open => !open);
+                                else { setInspectorTab(id); setInspectorOpen(true); }
+                            } }, label))),
                     inspectorTab === 'format' && h('div', { className: 'pdf-format-panel' },
                         (!selected || isText) && h(React.Fragment, null,
                             h('label', null, 'Font', h('div', { className: 'pdf-font-picker' },

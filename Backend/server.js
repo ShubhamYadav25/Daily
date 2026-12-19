@@ -8,6 +8,7 @@ const { randomUUID, createHash } = require('crypto');
 const { Pool } = require('pg');
 const { createFileSharing, iceConfiguration } = require('./file-sharing');
 const { createOrgService, handleOrgRequest } = require('./org');
+const { createCache } = require('./cache');
 
 /* Load Backend/.env when the server is launched directly (npm start /
    node server.js). Node does not read .env on its own, so without this
@@ -143,8 +144,14 @@ function aggregateSurveyAnswers(template, answerList) {
 }
 
 function createSyncServer(options) {
-    const fileSharing = createFileSharing();
-    const feedbackHits = new Map();
+    // Shared cache: Redis when REDIS_URL / an injected client is present,
+    // in-process memory otherwise (see Backend/cache.js). One instance is
+    // shared by feedback/surveys, the org service and realtime fan-out.
+    const cache = (options && options.cache) || createCache({
+        url: options && (options.redisUrl || options.redisURL),
+        client: options && (options.redisClient || options.redis)
+    });
+    const fileSharing = createFileSharing({ cache });
     let surveyPool = (options && options.surveyPool) || null;
     let surveyPoolReady = null;
     function getSurveyPool() {
@@ -244,7 +251,7 @@ function createSyncServer(options) {
     /* Organizations/members/boards share the surveys Postgres pool;
        without DATABASE_URL the org API answers 503 and Individual
        mode (localStorage) is completely unaffected. */
-    const orgService = createOrgService({ getPool: () => getSurveyPool() });
+    const orgService = createOrgService({ getPool: () => getSurveyPool(), cache });
     /* Create the feedback table at startup (not lazily on first POST) so it
        exists in the database as soon as the backend deploys with a
        DATABASE_URL, and log loudly when feedback has nowhere durable to go. */
@@ -338,7 +345,10 @@ function createSyncServer(options) {
                     ok: true, service: 'daily-feedback',
                     dbConfigured: !!feedbackDb(),
                     localFileDb: !!feedbackFileDbPath(),
-                    telegramConfigured
+                    telegramConfigured,
+                    redisConfigured: cache.isRedis(),
+                    redisReady: cache.status().ready,
+                    redisTarget: cache.status().target
                 }));
                 return;
             }
@@ -380,17 +390,15 @@ function createSyncServer(options) {
                     console.warn('[feedback-debug] rejected 400 missing title/body titleLen=' + title.length + ' bodyLen=' + body.length);
                     return reply(400, { error: 'Title and body are required' });
                 }
-                // Light rate limit: 10 submissions per IP per hour.
+                // Light rate limit: 10 submissions per IP per hour (fixed
+                // window on the shared cache counter — area 4).
                 const ip = feedbackClientIp(request);
-                const now = Date.now();
-                const hits = (feedbackHits.get(ip) || []).filter(t => now - t < 3600000);
-                console.log('[feedback-debug] submission ip=' + ip + ' hitsInWindow=' + hits.length + ' title="' + title.slice(0, 40) + '" rating=' + rating + ' bodyLen=' + body.length + ' name=' + (name || '-') + ' view=' + (view || '-'));
-                if (hits.length >= 10) {
-                    console.warn('[feedback-debug] rate-limited 429 ip=' + ip + ' hits=' + hits.length);
+                const hitsInWindow = await cache.incr('fb-rl:' + ip, 3600);
+                console.log('[feedback-debug] submission ip=' + ip + ' hitsInWindow=' + hitsInWindow + ' title="' + title.slice(0, 40) + '" rating=' + rating + ' bodyLen=' + body.length + ' name=' + (name || '-') + ' view=' + (view || '-'));
+                if (hitsInWindow > 10) {
+                    console.warn('[feedback-debug] rate-limited 429 ip=' + ip + ' hits=' + hitsInWindow);
                     return reply(429, { error: 'Too many submissions — please try again later' });
                 }
-                hits.push(now);
-                feedbackHits.set(ip, hits);
                 /* Durable store first: feedback must survive even when
                    Telegram env vars are unset or delivery fails. */
                 let stored = false;
@@ -500,6 +508,14 @@ function createSyncServer(options) {
             const publicSurvey = s => ({
                 id: s.id, kind: s.kind, title: s.title, template: s.template, status: s.status, created_at: s.created_at
             });
+            // Public-read cache (areas 5/6): view = survey + total count,
+            // results = aggregates. Manager/export/POST paths always read
+            // Postgres fresh (they need mgmt_hash / current status); the
+            // cached payloads are the exact public reply objects, so no
+            // mgmt_hash ever enters the cache. Mutations bust both keys.
+            const surveyViewKey = 'survey:' + surveyId + ':view';
+            const surveyResultsKey = 'survey:' + surveyId + ':results';
+            const bustSurveyCache = () => cache.del(surveyViewKey, surveyResultsKey);
             (async () => {
                 const ready = surveyDb();
                 if (!ready) return replyJson(503, { error: 'Survey database is not configured' });
@@ -533,8 +549,13 @@ function createSyncServer(options) {
                         const inserted = await db.query(
                             "INSERT INTO surveys(id, kind, title, template, status, mgmt_hash) VALUES($1,$2,$3,$4::jsonb,'open',$5) ON CONFLICT (id) DO NOTHING RETURNING id",
                             [id, kind, title, JSON.stringify(template), hashRespondent(mgmtToken)]);
+                        await cache.del('survey:' + id + ':view', 'survey:' + id + ':results');
                         const created = inserted.rows.length > 0;
                         return replyJson(created ? 201 : 200, created ? { ok: true, id, mgmtToken } : { ok: true, id, created: false });
+                    }
+                    if (request.method === 'GET' && (!action || action === 'results')) {
+                        const cached = await cache.get(action === 'results' ? surveyResultsKey : surveyViewKey);
+                        if (cached) return replyJson(200, cached);
                     }
                     const found = await db.query('SELECT id, kind, title, template, status, mgmt_hash, created_at FROM surveys WHERE id = $1', [surveyId]);
                     const survey = found.rows[0] || null;
@@ -547,7 +568,9 @@ function createSyncServer(options) {
                     };
                     if (!action && request.method === 'GET') {
                         const counted = await db.query('SELECT count(*)::int AS total FROM responses WHERE survey_id = $1', [surveyId]);
-                        return replyJson(200, { ok: true, survey: publicSurvey(survey), total: counted.rows[0].total });
+                        const payload = { ok: true, survey: publicSurvey(survey), total: counted.rows[0].total };
+                        await cache.set(surveyViewKey, payload, 60);
+                        return replyJson(200, payload);
                     }
                     if (action === 'results' && request.method === 'GET') {
                         if (survey.kind === 'poll') {
@@ -558,17 +581,21 @@ function createSyncServer(options) {
                             const byId = {};
                             grouped.rows.forEach(r => { byId[r.option_id] = r.votes; });
                             const total = counted.rows[0].total;
-                            return replyJson(200, {
+                            const payload = {
                                 ok: true, survey: publicSurvey(survey), total,
                                 counts: (survey.template.options || []).map(o => {
                                     const votes = byId[o.id] || 0;
                                     return { optionId: o.id, text: o.text, votes, pct: total ? Math.round(votes / total * 1000) / 10 : 0 };
                                 })
-                            });
+                            };
+                            await cache.set(surveyResultsKey, payload, 15);
+                            return replyJson(200, payload);
                         }
                         const listed = await db.query('SELECT answers FROM responses WHERE survey_id = $1 ORDER BY created_at', [surveyId]);
                         const rows = listed.rows.map(r => r.answers || {});
-                        return replyJson(200, { ok: true, survey: publicSurvey(survey), total: rows.length, questions: aggregateSurveyAnswers(survey.template, rows) });
+                        const payload = { ok: true, survey: publicSurvey(survey), total: rows.length, questions: aggregateSurveyAnswers(survey.template, rows) };
+                        await cache.set(surveyResultsKey, payload, 15);
+                        return replyJson(200, payload);
                     }
                     if (action === 'responses' && request.method === 'GET') {
                         if (!isManager()) return replyJson(403, { error: 'A survey management token is required to export raw responses' });
@@ -597,12 +624,14 @@ function createSyncServer(options) {
                         const saved = await db.query(
                             "INSERT INTO responses(survey_id, respondent_hash, answers) VALUES($1,$2,$3::jsonb) ON CONFLICT (survey_id, respondent_hash) DO UPDATE SET answers = EXCLUDED.answers, updated_at = now() RETURNING (xmax = 0) AS inserted",
                             [surveyId, hashRespondent(token), JSON.stringify(answers)]);
+                        await bustSurveyCache();
                         return replyJson(200, { ok: true, inserted: !!(saved.rows[0] && saved.rows[0].inserted) });
                     }
                     if (action === 'close' && request.method === 'POST') {
                         if (!isManager()) return replyJson(403, { error: 'A survey management token is required to close this survey' });
                         await readBody(16384).catch(() => ({}));
                         await db.query("UPDATE surveys SET status = 'closed' WHERE id = $1", [surveyId]);
+                        await bustSurveyCache();
                         return replyJson(200, { ok: true, closed: true });
                     }
                     return replyJson(405, { error: 'Method not allowed' });
@@ -612,6 +641,104 @@ function createSyncServer(options) {
                     return replyJson(500, { error: 'Survey request failed' });
                 }
             })();
+            return;
+        }
+        /* Calendar feed proxy: fetches a user-supplied Google/Microsoft
+           secret ICS link server-side (browser fetch is CORS-blocked) and
+           returns the raw .ics text for the frontend parser. The URL is
+           never logged or stored; only allowlisted calendar hosts over
+           HTTPS are fetched (SSRF guard), redirects re-validated hop by
+           hop, body capped, and the response must look like a calendar. */
+        if (pathname === '/calendar-feed') {
+            response.setHeader('Access-Control-Allow-Origin', '*');
+            response.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+            response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+            response.setHeader('Cache-Control', 'no-store');
+            if (request.method === 'OPTIONS') {
+                response.writeHead(204);
+                response.end();
+                return;
+            }
+            if (request.method !== 'POST') {
+                response.writeHead(405, { 'Content-Type': 'application/json', Allow: 'POST, OPTIONS' });
+                response.end(JSON.stringify({ error: 'Method not allowed' }));
+                return;
+            }
+            const replyFeed = (status, obj) => {
+                response.writeHead(status, { 'Content-Type': 'application/json' });
+                response.end(JSON.stringify(obj));
+            };
+            const chunks = [];
+            let size = 0;
+            let tooBig = false;
+            request.on('data', chunk => {
+                size += chunk.length;
+                if (size > 8192) { tooBig = true; chunks.length = 0; }
+                else if (!tooBig) chunks.push(chunk);
+            });
+            request.on('end', async () => {
+                if (tooBig) return replyFeed(413, { error: 'Request too large' });
+                let payload;
+                try { payload = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); }
+                catch { return replyFeed(400, { error: 'Invalid JSON' }); }
+                const allowedHosts = new Set(['calendar.google.com', 'outlook.live.com', 'outlook.office365.com', 'outlook.com']);
+                let current = null;
+                try {
+                    current = new URL(String(payload.url || '').trim().replace(/^webcal:\/\//i, 'https://'));
+                } catch { return replyFeed(400, { error: 'Paste a valid https calendar (ICS) link first.' }); }
+                const ip = feedbackClientIp(request);
+                const hits = await cache.incr('calfeed-rl:' + ip, 3600);
+                if (hits > 60) return replyFeed(429, { error: 'Too many calendar feed requests — please try again later.' });
+                try {
+                    for (let hop = 0; hop <= 3; hop++) {
+                        if (current.protocol !== 'https:' || !allowedHosts.has(current.hostname.toLowerCase())) {
+                            return replyFeed(400, { error: 'Only Google Calendar and Microsoft (Outlook/Teams) ICS links are supported.' });
+                        }
+                        const ctrl = new AbortController();
+                        const timer = setTimeout(() => ctrl.abort(), 15000);
+                        let res;
+                        try {
+                            res = await fetch(current.toString(), {
+                                redirect: 'manual',
+                                signal: ctrl.signal,
+                                headers: { 'user-agent': 'Daily calendar feed proxy', accept: 'text/calendar, text/plain, text/x-vcalendar, */*' }
+                            });
+                        } finally {
+                            clearTimeout(timer);
+                        }
+                        if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
+                            current = new URL(res.headers.get('location'), current);
+                            continue;
+                        }
+                        if (!res.ok) return replyFeed(502, { error: 'Calendar link request failed (' + res.status + '). Check the link is current — secret links stop working when regenerated in Google/Outlook settings.' });
+                        let text = '';
+                        if (res.body && typeof res.body.getReader === 'function') {
+                            const reader = res.body.getReader();
+                            const parts = [];
+                            let total = 0;
+                            for (;;) {
+                                const { done, value } = await reader.read();
+                                if (done) break;
+                                total += value.length;
+                                if (total > 5 * 1024 * 1024) { await reader.cancel().catch(() => { }); return replyFeed(413, { error: 'Calendar file is too large.' }); }
+                                parts.push(value);
+                            }
+                            text = Buffer.concat(parts).toString('utf8');
+                        } else {
+                            text = await res.text();
+                            if (text.length > 5 * 1024 * 1024) return replyFeed(413, { error: 'Calendar file is too large.' });
+                        }
+                        if (!text.includes('BEGIN:VCALENDAR')) {
+                            return replyFeed(400, { error: 'That link did not return a calendar file. For Google use the Secret address in iCal format; for Teams/Outlook use the published calendar ICS link.' });
+                        }
+                        return replyFeed(200, { ok: true, ics: text });
+                    }
+                    return replyFeed(502, { error: 'Calendar link redirected too many times.' });
+                } catch (error) {
+                    console.error('calendar feed proxy failed', error && error.message);
+                    return replyFeed(502, { error: 'Could not fetch that calendar link. Check your connection and try again.' });
+                }
+            });
             return;
         }
         if (pathname === '/file-sharing-config') {
@@ -643,10 +770,27 @@ function createSyncServer(options) {
             });
             return;
         }
-        const assets = { '/': 'index.html', '/index.html': 'index.html',
+        if (pathname.startsWith('/vendor/') && request.method === 'GET') {
+            const vendorRoot = path.normalize(path.join(__dirname, '..', 'vendor'));
+            const vendorPath = path.normalize(path.join(__dirname, '..', pathname));
+            if (!vendorPath.startsWith(vendorRoot + path.sep)) {
+                response.writeHead(404, { 'Content-Type': 'text/plain' });
+                response.end('Not found');
+                return;
+            }
+            const vendorTypes = { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf' };
+            const vendorType = vendorTypes[path.extname(vendorPath)] || 'application/octet-stream';
+            fs.readFile(vendorPath, (error, data) => {
+                response.writeHead(error ? 404 : 200, { 'Content-Type': error ? 'text/plain' : vendorType });
+                response.end(error ? 'Not found' : data);
+            });
+            return;
+        }
+        const assets = { '/': 'index.html', '/index.html': 'index.html', '/sw.js': 'sw.js',
             '/src/core/sync-engine.js': 'src/core/sync-engine.js', '/src/core/code-highlight.js': 'src/core/code-highlight.js',
             '/src/core/pill-select.js': 'src/core/pill-select.js',
             '/src/core/voice-commands.js': 'src/core/voice-commands.js',
+            '/src/core/ics.js': 'src/core/ics.js',
             '/src/editors/pdf-editor.js': 'src/editors/pdf-editor.js', '/src/editors/pdf-editor.css': 'src/editors/pdf-editor.css',
             '/src/editors/pdf-unlock-worker.js': 'src/editors/pdf-unlock-worker.js',
             '/src/editors/image-editor.js': 'src/editors/image-editor.js', '/src/editors/image-editor.css': 'src/editors/image-editor.css',
@@ -704,10 +848,46 @@ function createSyncServer(options) {
         return { type: 'poker_state', code: room.code, hostId: room.hostId, revealed: room.revealed,
             deckId: room.deckId, topic: room.topic, participants };
     }
+    /* Redis mode (area 9): room snapshots are mirrored to Redis and
+       published; other instances keep a merged replica (participants
+       with ws=null are remote placeholders) so a room opened on one
+       instance is joinable/votable from another. pokerApplyingRemote
+       suppresses re-publishing when a remote snapshot is applied. */
+    let pokerApplyingRemote = false;
+    function pokerSnapshot(room) {
+        return {
+            code: room.code, hostId: room.hostId, deckId: room.deckId, topic: room.topic, revealed: room.revealed,
+            participants: [...room.participants.values()].map(p => ({ id: p.id, name: p.name, vote: p.vote, joinedAt: p.joinedAt }))
+        };
+    }
+    function applyPokerSnapshot(room, snap) {
+        if (!snap) return;
+        room.hostId = snap.hostId; room.deckId = snap.deckId; room.topic = snap.topic; room.revealed = snap.revealed;
+        const seen = new Set();
+        (snap.participants || []).forEach(p => {
+            seen.add(p.id);
+            const local = room.participants.get(p.id);
+            if (local) { local.name = p.name; local.vote = p.vote; local.joinedAt = p.joinedAt; }
+            else room.participants.set(p.id, { id: p.id, name: p.name, vote: p.vote, joinedAt: p.joinedAt, ws: null });
+        });
+        [...room.participants.keys()].forEach(pid => {
+            const p = room.participants.get(pid);
+            if (!seen.has(pid) && p && !p.ws) room.participants.delete(pid);
+        });
+    }
+    async function pokerPublish(room) {
+        if (!cache.isRedis() || pokerApplyingRemote) return;
+        try {
+            const snap = pokerSnapshot(room);
+            await cache.set('poker:room:' + room.code, snap, 14400);
+            await cache.publish('poker:' + room.code, { kind: 'poker-snapshot', room: snap });
+        } catch { /* cache failures are already fail-open */ }
+    }
     function pokerBroadcast(room) {
         room.participants.forEach(p => {
             if (p.ws && p.ws.readyState === WebSocket.OPEN) p.ws.send(JSON.stringify(pokerPublicState(room, p.id)));
         });
+        void pokerPublish(room);
     }
     function handlePokerConnection(ws, params) {
         ws.isAlive = true;
@@ -731,7 +911,7 @@ function createSyncServer(options) {
             ws.close(1008, 'Poker room unavailable');
             return;
         }
-        ws.on('message', raw => {
+        ws.on('message', async raw => {
             let message;
             try { message = JSON.parse(raw.toString()); } catch {
                 pokerError('Invalid message');
@@ -739,6 +919,10 @@ function createSyncServer(options) {
             }
             if (!message || typeof message !== 'object') return;
             if (message.type === 'join') {
+                if (cache.isRedis()) {
+                    const snap = await cache.get('poker:room:' + code);
+                    if (snap) applyPokerSnapshot(room, snap);
+                }
                 const id = typeof message.id === 'string' ? message.id.slice(0, 64) : '';
                 if (!id) { pokerError('Join the room again to continue.', true); return; }
                 const name = String(message.name || 'Guest').trim().slice(0, 40) || 'Guest';
@@ -807,16 +991,61 @@ function createSyncServer(options) {
                 const next = [...room.participants.values()].sort((a, b) => a.joinedAt - b.joinedAt)[0];
                 room.hostId = next ? next.id : null;
             }
-            if (!room.participants.size) pokerRooms.delete(code);
+            if (!room.participants.size) {
+                pokerRooms.delete(code);
+                if (cache.isRedis()) {
+                    cache.del('poker:room:' + code).catch(() => { });
+                    cache.publish('poker:' + code, { kind: 'poker-deleted' }).catch(() => { });
+                }
+            }
             else pokerBroadcast(room);
         });
+    }
+
+    if (cache.isRedis()) {
+        cache.psubscribe('poker:*', (payload, channel) => {
+            const code = channel.slice('poker:'.length);
+            if (!code) return;
+            if (payload.kind === 'poker-deleted') {
+                const room = pokerRooms.get(code);
+                if (room && ![...room.participants.values()].some(p => p.ws)) pokerRooms.delete(code);
+                return;
+            }
+            if (payload.kind !== 'poker-snapshot' || !payload.room) return;
+            let room = pokerRooms.get(code);
+            if (!room) {
+                room = { code, hostId: null, deckId: 'fibonacci', topic: '', revealed: false,
+                    participants: new Map(), createdAt: Date.now() };
+                pokerRooms.set(code, room);
+            }
+            pokerApplyingRemote = true;
+            try { applyPokerSnapshot(room, payload.room); pokerBroadcast(room); }
+            finally { pokerApplyingRemote = false; }
+        }).catch(() => { });
     }
 
     function send(client, message) {
         if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify(message));
     }
 
-    function broadcastPeers(room) {
+    /* Redis mode (area 9): sync-room broadcasts fan out over pub/sub.
+       sync_state/cursor/forward payloads are self-contained; peers are
+       merged from a shared sid registry hash; device commits count by
+       sid (preparedSids/appliedSids) because member sockets only exist
+       on their home instance — the origin instance drives transitions
+       and publishes them, replicas merge sid sets from snapshots. */
+    const syncPublish = (roomId, payload) => {
+        if (roomId && cache.isRedis()) void cache.publish('sync:' + roomId, payload).catch(() => { });
+    };
+    function commitSnapshot(commit) {
+        return {
+            id: commit.id, phase: commit.phase, records: commit.records,
+            memberSids: [...(commit.memberSids || [])],
+            preparedSids: [...(commit.preparedSids || [])],
+            appliedSids: [...(commit.appliedSids || [])]
+        };
+    }
+    function broadcastPeersLocal(room) {
         const peers = [...room.clients.values()].filter(Boolean);
         const participants = [...room.clients.entries()].filter(([, sid]) => sid).map(([client, sid]) => ({
             id: sid, name: client.displayName || 'Guest', host: sid === room.host,
@@ -825,15 +1054,47 @@ function createSyncServer(options) {
         room.clients.forEach((sid, client) => send(client, { _type: 'peers', _protocol: 2, peers, participants,
             host: room.host || null, collaborative: !!room.collaborative }));
     }
+    function broadcastPeers(room, roomId) {
+        if (!cache.isRedis() || !roomId) { broadcastPeersLocal(room); return; }
+        (async () => {
+            const key = 'sync:peers:' + roomId;
+            const current = new Set([...room.clients.values()].filter(Boolean));
+            for (const [client, sid] of room.clients.entries()) {
+                if (sid) await cache.hset(key, sid, JSON.stringify({
+                    id: sid, name: client.displayName || 'Guest', host: sid === room.host, cardId: client.cardId || null
+                }), 3600);
+            }
+            if (room._peerSids) {
+                const stale = [...room._peerSids].filter(sid => !current.has(sid));
+                if (stale.length) await cache.hdel(key, ...stale);
+            }
+            room._peerSids = current;
+            const hash = await cache.hgetall(key);
+            const participants = Object.values(hash).map(v => { try { return JSON.parse(v); } catch { return null; } })
+                .filter(Boolean)
+                .sort((a, b) => (b.host ? 1 : 0) - (a.host ? 1 : 0));
+            room.clients.forEach((sid, client) => send(client, {
+                _type: 'peers', _protocol: 2, peers: participants.map(p => p.id), participants,
+                host: room.host || null, collaborative: !!room.collaborative
+            }));
+            syncPublish(roomId, { kind: 'peers', roomId, participants, host: room.host || null, collaborative: !!room.collaborative, deviceSync: !!room.deviceSync });
+        })().catch(() => broadcastPeersLocal(room));
+    }
 
     function commitStatus(room, error) {
         const commit = room.commit;
         if (!commit) return;
         if (error) commit.error = error;
-        commit.members.forEach(client => send(client, {
+        const message = {
             _type: 'device_commit_status', id: commit.id, phase: commit.phase,
-            expected: commit.members.size, applied: commit.applied.size, error: commit.error || null
-        }));
+            expected: commit.memberSids ? commit.memberSids.size : commit.members.size,
+            applied: commit.appliedSids ? commit.appliedSids.size : commit.applied.size,
+            error: commit.error || null
+        };
+        commit.members.forEach(client => send(client, message));
+        if (cache.isRedis() && commit.isOrigin) {
+            syncPublish(room.roomId, { kind: 'commit-payload', roomId: room.roomId, message, commit: commitSnapshot(commit) });
+        }
     }
 
     function failCommit(room, reason) {
@@ -841,6 +1102,101 @@ function createSyncServer(options) {
         clearTimeout(room.commit.timer);
         room.commit.phase = room.commit.phase === 'applying' ? 'incomplete' : 'aborted';
         commitStatus(room, reason);
+        if (cache.isRedis() && room.commit && !room.commit.isOrigin) {
+            syncPublish(room.roomId, { kind: 'commit-reply', roomId: room.roomId, commitId: room.commit.id, reply: 'reject', sid: null });
+        }
+    }
+
+    function applyRemoteCommit(room, snap) {
+        if (!snap) return;
+        if (!room.commit || room.commit.id !== snap.id) {
+            room.commit = {
+                id: snap.id, phase: snap.phase || 'preparing', records: snap.records || room.records,
+                members: new Set(room.clients.keys()), prepared: new Set(), applied: new Set(),
+                memberSids: new Set(snap.memberSids || []), preparedSids: new Set(snap.preparedSids || []),
+                appliedSids: new Set(snap.appliedSids || []), isOrigin: false, timer: null
+            };
+            return;
+        }
+        room.commit.phase = snap.phase || room.commit.phase;
+        (snap.memberSids || []).forEach(s => room.commit.memberSids.add(s));
+        (snap.preparedSids || []).forEach(s => room.commit.preparedSids.add(s));
+        (snap.appliedSids || []).forEach(s => room.commit.appliedSids.add(s));
+        if (snap.records) room.commit.records = snap.records;
+    }
+
+    if (cache.isRedis()) {
+        cache.psubscribe('sync:*', (payload, channel) => {
+            const roomId = channel.slice('sync:'.length);
+            if (!roomId) return;
+            if (payload.kind === 'room-deleted') {
+                const room = rooms.get(roomId);
+                if (room && !room.clients.size) rooms.delete(roomId);
+                return;
+            }
+            let room = rooms.get(roomId);
+            if (!room) {
+                room = { roomId, clients: new Map(), records: {}, collaborative: !!payload.collaborative,
+                    deviceSync: !!payload.deviceSync, revision: 0, host: null };
+                rooms.set(roomId, room);
+            }
+            // A replica may have been created by an early payload that did
+            // not carry the mode flags; later payloads correct them so the
+            // mode-mismatch check on join sees the real room mode.
+            if ('collaborative' in payload) room.collaborative = !!payload.collaborative;
+            if ('deviceSync' in payload) room.deviceSync = !!payload.deviceSync;
+            if (payload.kind === 'commit-payload' || payload.kind === 'commit-reply') room.deviceSync = true;
+            if (payload.kind === 'sync-state') {
+                room.records = mergeRecords(room.records || {}, payload.records || {});
+                room.revision = Math.max(room.revision || 0, payload.revision || 0);
+                if (payload.host) room.host = payload.host;
+                room.clients.forEach((sid, client) => send(client, {
+                    _type: 'sync_state', _protocol: 2, _revision: room.revision, _sync: { records: room.records }
+                }));
+            } else if (payload.kind === 'cursor') {
+                room.clients.forEach((sid, client) => {
+                    if (sid !== payload.id) send(client, { _type: 'cursor', id: payload.id, cursor: payload.cursor });
+                });
+            } else if (payload.kind === 'forward') {
+                room.clients.forEach((sid, client) => send(client, payload.message));
+            } else if (payload.kind === 'peers') {
+                const participants = payload.participants || [];
+                room.clients.forEach((sid, client) => send(client, {
+                    _type: 'peers', _protocol: 2, peers: participants.map(p => p.id), participants,
+                    host: payload.host || null, collaborative: !!payload.collaborative
+                }));
+            } else if (payload.kind === 'commit-payload') {
+                if (payload.message) room.clients.forEach((sid, client) => send(client, payload.message));
+                applyRemoteCommit(room, payload.commit);
+            } else if (payload.kind === 'commit-reply') {
+                const commit = room.commit;
+                if (!commit || commit.id !== payload.commitId || !commit.isOrigin) return;
+                if (payload.reply === 'ready' && commit.phase === 'preparing') {
+                    if (payload.sid) commit.preparedSids.add(payload.sid);
+                    if (commit.memberSids.size && commit.preparedSids.size === commit.memberSids.size) {
+                        commit.phase = 'applying';
+                        commitStatus(room);
+                        room.clients.forEach((sid, client) => send(client, { _type: 'device_commit_apply', id: commit.id, records: commit.records }));
+                        syncPublish(roomId, {
+                            kind: 'commit-payload', roomId,
+                            message: { _type: 'device_commit_apply', id: commit.id, records: commit.records },
+                            commit: commitSnapshot(commit)
+                        });
+                    }
+                } else if (payload.reply === 'applied' && ['applying', 'incomplete'].includes(commit.phase)) {
+                    if (payload.sid) commit.appliedSids.add(payload.sid);
+                    if (commit.memberSids.size && commit.appliedSids.size === commit.memberSids.size) {
+                        const unchanged = recordsEqual(commit.records, room.records);
+                        commit.phase = unchanged ? 'complete' : 'incomplete';
+                        commit.error = unchanged ? null : 'Devices saved the previous commit, but the preview changed. Review and commit the new preview again.';
+                        clearTimeout(commit.timer);
+                    }
+                    commitStatus(room);
+                } else if (payload.reply === 'reject') {
+                    failCommit(room, 'A device could not accept or save this board. Its original data is preserved; review and retry.');
+                }
+            }
+        }).catch(() => { });
     }
 
     wss.on('connection', (ws, request) => {
@@ -865,7 +1221,7 @@ function createSyncServer(options) {
             ws.close(1008, 'Shared board unavailable');
             return;
         }
-        if (!rooms.has(roomId)) rooms.set(roomId, { clients: new Map(), records: {}, collaborative, deviceSync,
+        if (!rooms.has(roomId)) rooms.set(roomId, { roomId, clients: new Map(), records: {}, collaborative, deviceSync,
             revision: 0, host: null });
         const room = rooms.get(roomId);
         if (!!room.collaborative !== collaborative || !!room.deviceSync !== deviceSync) {
@@ -885,7 +1241,7 @@ function createSyncServer(options) {
         ws.isAlive = true;
         ws.on('pong', () => ws.isAlive = true);
 
-        ws.on('message', raw => {
+        ws.on('message', async raw => {
             let message;
             try { message = JSON.parse(raw.toString()); } catch {
                 send(ws, { _type: 'sync_error', message: 'Invalid JSON message' });
@@ -903,15 +1259,19 @@ function createSyncServer(options) {
                 }
                 room.host = message._sid;
                 room.records = message._sync.records;
+                syncPublish(roomId, { kind: 'sync-state', roomId, records: room.records, revision: room.revision,
+                    collaborative: !!room.collaborative, deviceSync: !!room.deviceSync, host: room.host });
             }
             if (message._type === 'request_state' && collaborative && params.get('host') === '1'
                 && ![...room.clients.values()].includes(room.host) && typeof message._sid === 'string') {
                 room.host = message._sid;
+                syncPublish(roomId, { kind: 'sync-state', roomId, records: room.records, revision: room.revision,
+                    collaborative: !!room.collaborative, deviceSync: !!room.deviceSync, host: room.host });
             }
             if (typeof message.name === 'string') ws.displayName = message.name.trim().slice(0, 40) || 'Guest';
             if (message._type !== 'cursor' && typeof message._sid === 'string' && room.clients.get(ws) !== message._sid) {
                 room.clients.set(ws, message._sid);
-                broadcastPeers(room);
+                broadcastPeers(room, roomId);
             }
             if (message._type === 'request_state') {
                 if (deviceSync && message.deviceCommit !== 1) {
@@ -924,6 +1284,7 @@ function createSyncServer(options) {
                 room.clients.forEach((sid, client) => {
                     if (client !== ws && !collaborative) send(client, message);
                 });
+                if (!collaborative) syncPublish(roomId, { kind: 'forward', roomId, message, collaborative: !!room.collaborative, deviceSync: !!room.deviceSync });
                 return;
             }
             if (deviceSync && message._type === 'device_commit_request') {
@@ -931,7 +1292,13 @@ function createSyncServer(options) {
                     send(ws, { _type: 'sync_error', message: 'A final commit is already in progress.' });
                     return;
                 }
-                if (room.clients.size < 2 || [...room.clients.values()].some(sid => !sid)) {
+                let memberSids = [...room.clients.values()].filter(Boolean);
+                if (cache.isRedis()) {
+                    const hash = await cache.hgetall('sync:peers:' + roomId);
+                    const fromHash = Object.keys(hash);
+                    if (fromHash.length) memberSids = [...new Set([...memberSids, ...fromHash])];
+                }
+                if (memberSids.length < 2 || [...room.clients.values()].some(sid => !sid)) {
                     send(ws, { _type: 'sync_error', message: 'Connect at least two ready devices before committing.' });
                     return;
                 }
@@ -945,31 +1312,50 @@ function createSyncServer(options) {
                     return;
                 }
                 room.commit = { id: randomUUID(), phase: 'preparing', records: room.records,
-                    members: new Set(room.clients.keys()), prepared: new Set(), applied: new Set() };
+                    members: new Set(room.clients.keys()), prepared: new Set(), applied: new Set(),
+                    memberSids: new Set(memberSids), preparedSids: new Set(), appliedSids: new Set(), isOrigin: true };
                 const commit = room.commit;
                 commit.timer = setTimeout(() => failCommit(room, 'Some devices did not confirm the final commit. Reconnect them and retry.'), 15000);
                 commit.timer.unref();
                 commitStatus(room);
                 commit.members.forEach(client => send(client, { _type: 'device_commit_prepare', id: commit.id,
                     records: commit.records, revision: room.revision }));
+                syncPublish(roomId, {
+                    kind: 'commit-payload', roomId,
+                    message: { _type: 'device_commit_prepare', id: commit.id, records: commit.records, revision: room.revision },
+                    commit: commitSnapshot(commit)
+                });
                 return;
             }
             if (deviceSync && ['device_commit_ready', 'device_commit_applied', 'device_commit_reject'].includes(message._type)) {
                 const commit = room.commit;
                 if (!commit || message.id !== commit.id || !commit.members.has(ws)) return;
+                const sid = room.clients.get(ws);
+                const sidComplete = set => cache.isRedis() && commit.memberSids
+                    ? set.size === commit.memberSids.size
+                    : null;
                 if (message._type === 'device_commit_reject') {
                     failCommit(room, 'A device could not accept or save this board. Its original data is preserved; review and retry.');
                 } else if (message._type === 'device_commit_ready' && commit.phase === 'preparing') {
                     commit.prepared.add(ws);
-                    if (commit.prepared.size === commit.members.size) {
+                    if (commit.preparedSids) commit.preparedSids.add(sid);
+                    const readyDone = sidComplete(commit.preparedSids) ?? (commit.prepared.size === commit.members.size);
+                    if (readyDone) {
                         commit.phase = 'applying';
                         commitStatus(room);
                         commit.members.forEach(client => send(client, { _type: 'device_commit_apply', id: commit.id,
                             records: commit.records }));
+                        syncPublish(roomId, {
+                            kind: 'commit-payload', roomId,
+                            message: { _type: 'device_commit_apply', id: commit.id, records: commit.records },
+                            commit: commitSnapshot(commit)
+                        });
                     }
                 } else if (message._type === 'device_commit_applied' && ['applying', 'incomplete'].includes(commit.phase)) {
                     commit.applied.add(ws);
-                    if (commit.applied.size === commit.members.size) {
+                    if (commit.appliedSids) commit.appliedSids.add(sid);
+                    const appliedDone = sidComplete(commit.appliedSids) ?? (commit.applied.size === commit.members.size);
+                    if (appliedDone) {
                         const unchanged = recordsEqual(commit.records, room.records);
                         commit.phase = unchanged ? 'complete' : 'incomplete';
                         commit.error = unchanged ? null : 'Devices saved the previous commit, but the preview changed. Review and commit the new preview again.';
@@ -977,11 +1363,19 @@ function createSyncServer(options) {
                     }
                     commitStatus(room);
                 }
+                if (cache.isRedis()) {
+                    syncPublish(roomId, {
+                        kind: 'commit-reply', roomId, commitId: commit.id,
+                        reply: message._type === 'device_commit_ready' ? 'ready'
+                            : message._type === 'device_commit_applied' ? 'applied' : 'reject',
+                        sid
+                    });
+                }
                 return;
             }
             if (message._type === 'presence' && collaborative) {
                 ws.cardId = typeof message.cardId === 'string' ? message.cardId.slice(0, 128) : null;
-                broadcastPeers(room);
+                broadcastPeers(room, roomId);
                 return;
             }
             if (message._type === 'cursor' && collaborative) {
@@ -996,6 +1390,7 @@ function createSyncServer(options) {
                 room.clients.forEach((sid, client) => {
                     if (client !== ws) send(client, { _type: 'cursor', id, cursor });
                 });
+                syncPublish(roomId, { kind: 'cursor', roomId, id, cursor, collaborative: !!room.collaborative, deviceSync: !!room.deviceSync });
                 return;
             }
             if (message._protocol === 2 && message._sync) {
@@ -1017,12 +1412,15 @@ function createSyncServer(options) {
                     _type: 'sync_state', _protocol: 2, _revision: room.revision, _sync: { records: room.records },
                     _ack: client === ws ? message._messageId : undefined
                 }));
+                syncPublish(roomId, { kind: 'sync-state', roomId, records: merged, revision: room.revision,
+                    collaborative: !!room.collaborative, deviceSync: !!room.deviceSync, host: room.host || null });
                 return;
             }
             if (message._cols || message._cards || message._scratch !== undefined) {
                 room.clients.forEach((sid, client) => {
                     if (client !== ws) send(client, message);
                 });
+                syncPublish(roomId, { kind: 'forward', roomId, message, collaborative: !!room.collaborative, deviceSync: !!room.deviceSync });
             }
         });
 
@@ -1030,8 +1428,14 @@ function createSyncServer(options) {
         ws.on('close', () => {
             if (room.commit?.members.has(ws)) failCommit(room, 'A device disconnected. The final board is not confirmed on every device. Reconnect and retry.');
             room.clients.delete(ws);
-            broadcastPeers(room);
-            if (!room.clients.size && !room.collaborative && !room.deviceSync) rooms.delete(roomId);
+            broadcastPeers(room, roomId);
+            if (!room.clients.size && !room.collaborative && !room.deviceSync) {
+                rooms.delete(roomId);
+                if (cache.isRedis()) {
+                    cache.del('sync:peers:' + roomId).catch(() => { });
+                    syncPublish(roomId, { kind: 'room-deleted', roomId });
+                }
+            }
         });
     });
 
@@ -1047,8 +1451,9 @@ function createSyncServer(options) {
         clearInterval(heartbeat);
         fileSharing.close();
         rooms.forEach(room => clearTimeout(room.commit?.timer));
+        cache.close().catch(() => { });
     });
-    return { server, wss, rooms, pokerRooms };
+    return { server, wss, rooms, pokerRooms, cache };
 }
 
 if (require.main === module) {

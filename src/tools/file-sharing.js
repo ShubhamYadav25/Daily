@@ -946,7 +946,7 @@
             if (scanLibrary) return scanLibrary;
             scanLibrary = new Promise((resolve, reject) => {
                 const script = document.createElement('script');
-                script.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
+                script.src = './vendor/jsQR.js';
                 script.onload = () => {
                     if (typeof window.jsQR !== 'undefined') resolve(window.jsQR);
                     else { scanLibrary = null; reject(new Error('The QR scanner library did not load. Reload Daily and try again.')); }

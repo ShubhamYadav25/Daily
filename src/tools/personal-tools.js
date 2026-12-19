@@ -440,7 +440,17 @@
         { key: 'monsoon-mist', label: 'Monsoon Mist', season: 'Monsoon', shape: 'hills', sky: 'linear-gradient(180deg,#94a3b8 0%,#64748b 55%,#334155 100%)', far: '#54657c', near: '#1e293b', words: ['monsoon', 'rain', 'baarish', 'mist', 'kerala'] },
         { key: 'desert-dunes', label: 'Desert Dunes', season: 'Summer', shape: 'dunes', sky: 'linear-gradient(180deg,#fcd34d 0%,#f59e0b 50%,#b45309 100%)', far: '#d97706', near: '#78350f', words: ['desert', 'rajasthan', 'jaisalmer', 'dune', 'safari'] },
         { key: 'aurora-night', label: 'Aurora Night', season: 'Winter', shape: 'mountains', sky: 'linear-gradient(180deg,#22d3ee 0%,#2dd4bf 30%,#312e81 75%,#0b1026 100%)', far: '#3730a3', near: '#070b1d', words: ['aurora', 'night', 'star', 'northern'] },
-        { key: 'city-night', label: 'City Night', season: 'Monsoon', shape: 'city', sky: 'linear-gradient(180deg,#6366f1 0%,#a855f7 45%,#1e1b4b 100%)', far: '#4c1d95', near: '#111827', words: ['city', 'mumbai', 'delhi', 'bangalore', 'office', 'work', 'party'] }
+        { key: 'city-night', label: 'City Night', season: 'Monsoon', shape: 'city', sky: 'linear-gradient(180deg,#6366f1 0%,#a855f7 45%,#1e1b4b 100%)', far: '#4c1d95', near: '#111827', words: ['city', 'mumbai', 'delhi', 'bangalore', 'office', 'work', 'party'] },
+        { key: 'sunrise-valley', label: 'Sunrise Valley', season: 'Spring', shape: 'hills', sky: 'linear-gradient(180deg,#fbc2eb 0%,#fda4af 35%,#fbbf24 72%,#92400e 100%)', far: '#b45309', near: '#451a03', words: ['sunrise', 'dawn', 'morning', 'valley view'] },
+        { key: 'deep-ocean', label: 'Deep Ocean', season: 'Summer', shape: 'waves', sky: 'linear-gradient(180deg,#7dd3fc 0%,#0284c7 45%,#075985 78%,#082f49 100%)', far: '#0369a1', near: '#082f49', words: ['ocean', 'dive', 'underwater', 'andaman', 'lakshadweep', 'snorkel'] },
+        { key: 'cherry-blossom', label: 'Cherry Blossom', season: 'Spring', shape: 'hills', sky: 'linear-gradient(180deg,#fce7f3 0%,#f9a8d4 42%,#f472b6 78%,#831843 100%)', far: '#be185d', near: '#500724', words: ['sakura', 'blossom', 'japan', 'pink'] },
+        { key: 'emerald-forest', label: 'Emerald Forest', season: 'Monsoon', shape: 'hills', sky: 'linear-gradient(180deg,#a7f3d0 0%,#059669 45%,#064e3b 100%)', far: '#047857', near: '#022c22', words: ['jungle', 'forest walk', 'coorg', 'chikmagalur', 'greenery'] },
+        { key: 'volcano-sunset', label: 'Volcano Sunset', season: 'Summer', shape: 'mountains', sky: 'linear-gradient(180deg,#312e81 0%,#be185d 40%,#f97316 75%,#431407 100%)', far: '#7c2d12', near: '#1c0a00', words: ['volcano', 'lava', 'bali', 'sunset trek'] },
+        { key: 'misty-lake', label: 'Misty Lake', season: 'Monsoon', shape: 'waves', sky: 'linear-gradient(180deg,#e0f2fe 0%,#7dd3fc 40%,#3b82a6 75%,#0c4a6e 100%)', far: '#0369a1', near: '#082f49', words: ['lake', 'misty lake', 'nainital', 'dal lake'] },
+        { key: 'desert-stars', label: 'Desert Stars', season: 'Winter', shape: 'dunes', sky: 'linear-gradient(180deg,#1e1b4b 0%,#4c1d95 35%,#b45309 78%,#451a03 100%)', far: '#92400e', near: '#292524', words: ['desert night', 'stargazing', 'camp desert'] },
+        { key: 'pine-snowfall', label: 'Pine Snowfall', season: 'Winter', shape: 'hills', sky: 'linear-gradient(180deg,#e2e8f0 0%,#94a3b8 45%,#475569 100%)', far: '#64748b', near: '#0f172a', words: ['pine', 'snowfall', 'forest snow'] },
+        { key: 'rainy-city', label: 'Rainy City', season: 'Monsoon', shape: 'city', sky: 'linear-gradient(180deg,#64748b 0%,#334155 45%,#0ea5e9 82%,#082f49 100%)', far: '#1e293b', near: '#020617', words: ['rainy city', 'pune', 'traffic', 'metro'] },
+        { key: 'golden-hour', label: 'Golden Hour', season: 'Autumn', shape: 'mountains', sky: 'linear-gradient(180deg,#fde68a 0%,#f59e0b 38%,#dc2626 78%,#450a0a 100%)', far: '#991b1b', near: '#2a0a0a', words: ['golden hour', 'sunset point', 'evening trek'] }
     ];
     var BG_SHAPES = {
         mountains: ['M0,185 L180,105 L360,168 L560,88 L760,158 L960,98 L1200,168 L1200,300 L0,300 Z', 'M0,238 L220,168 L420,230 L640,148 L860,220 L1040,178 L1200,228 L1200,300 L0,300 Z'],
@@ -1284,6 +1294,14 @@
             };
         }, []);
 
+        /* Group ⋯ menu closes on Escape (outside-tap uses a backdrop below) */
+        useEffect(function () {
+            if (!showGroupMenu) return;
+            function onKey(e) { if (e.key === 'Escape') setShowGroupMenu(false); }
+            window.addEventListener('keydown', onKey);
+            return function () { window.removeEventListener('keydown', onKey); };
+        }, [showGroupMenu]);
+
         useEffect(function () {
             setShowGroupMenu(false);
             setRenaming(false);
@@ -1905,7 +1923,7 @@
                 return h('button', {
                     type: 'button', className: 'btn', 'aria-label': label, title: title || label,
                     style: {
-                        width: isMobile ? 38 : 34, height: isMobile ? 38 : 34, padding: 0, borderRadius: '50%', flexShrink: 0,
+                        width: 34, height: 34, padding: 0, borderRadius: '50%', flexShrink: 0,
                         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                         background: 'rgba(13,15,22,0.55)', border: '1px solid rgba(255,255,255,0.18)', color: '#fff'
                     },
@@ -1916,7 +1934,7 @@
             var theme = backgroundTheme(group.backgroundKey);
             var hero = h('div', {
                 style: {
-                    position: 'relative', borderRadius: 16, overflow: 'hidden', padding: '16px 16px 14px',
+                    position: 'relative', borderRadius: 16, overflow: 'hidden', padding: isMobile ? '10px 12px 8px' : '16px 16px 14px',
                     backgroundColor: '#232a5e',
                     backgroundImage: 'radial-gradient(ellipse at 78% -10%, rgba(255,255,255,0.38), rgba(255,255,255,0) 55%), ' + theme.sky
                 }
@@ -1927,17 +1945,17 @@
                 },
                     h('path', { d: BG_SHAPES[theme.shape][0], fill: theme.far, opacity: '0.75' }),
                     h('path', { d: BG_SHAPES[theme.shape][1], fill: theme.near })),
-                h('div', { style: { position: 'relative', display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: isMobile ? 10 : 13, alignItems: isMobile ? 'stretch' : 'flex-start', minWidth: 0 } },
-                    h('div', { style: { display: 'flex', gap: isMobile ? 10 : 13, alignItems: 'flex-start', minWidth: 0 } },
+                h('div', { style: { position: 'relative', display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: isMobile ? 6 : 13, alignItems: isMobile ? 'stretch' : 'flex-start', minWidth: 0 } },
+                    h('div', { style: { display: 'flex', gap: isMobile ? 6 : 13, alignItems: 'flex-start', minWidth: 0 } },
                     h('span', {
                         'aria-hidden': 'true',
                         style: {
-                            width: isMobile ? 44 : 56, height: isMobile ? 44 : 56, borderRadius: isMobile ? 12 : 14, flexShrink: 0, display: 'inline-flex',
+                            width: isMobile ? 36 : 56, height: isMobile ? 36 : 56, borderRadius: isMobile ? 10 : 14, flexShrink: 0, display: 'inline-flex',
                             alignItems: 'center', justifyContent: 'center', color: '#fff',
                             background: 'linear-gradient(145deg, #6db3f7 0%, #2f6fe4 60%, #1d4fb8 100%)',
                             boxShadow: '0 6px 18px rgba(10,14,40,0.45)'
                         }
-                    }, h(Icon, { name: meta.icon, size: isMobile ? 21 : 27 })),
+                    }, h(Icon, { name: meta.icon, size: isMobile ? 18 : 27 })),
                     h('div', { style: { minWidth: 0, flex: 1, paddingTop: 2 } },
                         renaming
                             ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
@@ -1955,7 +1973,7 @@
                             : h('div', { style: { fontSize: isMobile ? 17 : 19, fontWeight: 800, color: '#fff', lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, group.name),
                         h('div', { style: { fontSize: 12, color: 'rgba(255,255,255,0.78)', marginTop: 2 } },
                             'Total spent ' + formatMoney(groupTotalCents(group)) + ' · ' + group.members.length + ' people' + (group.expenses.length ? ' · ' + group.expenses.length + ' expenses' : '')),
-                        h('div', { style: { display: 'flex', alignItems: 'center', marginTop: 9 } },
+                        h('div', { style: { display: 'flex', alignItems: 'center', marginTop: isMobile ? 5 : 9 } },
                             group.members.slice(0, 5).map(function (m, i) {
                                 return h('span', { key: m.id, style: { marginLeft: i ? -9 : 0, border: '2px solid #2b3370', borderRadius: '50%', display: 'inline-flex' } },
                                     h(Avatar, { name: m.name, color: m.color, size: 27, title: m.name }));
@@ -1967,7 +1985,7 @@
                                     background: 'rgba(13,15,22,0.6)', border: '2px solid #2b3370', color: '#fff', fontSize: 10.5, fontWeight: 700
                                 }
                             }, '+' + (group.members.length - 5)) : null),
-                        h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap', color: 'rgba(255,255,255,0.88)', fontSize: 11 } },
+                        h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, marginTop: isMobile ? 5 : 8, flexWrap: 'wrap', color: 'rgba(255,255,255,0.88)', fontSize: 11 } },
                             h(Icon, { name: 'Hash', size: 11 }),
                             h('span', null, group.roomId ? 'Group ID' : 'Not shared yet'),
                             group.roomId ? h('code', { style: { background: 'rgba(10,12,20,0.5)', border: '1px solid rgba(255,255,255,0.22)', borderRadius: 6, padding: '1px 6px', letterSpacing: .6, fontWeight: 700 } }, group.roomId) : null,
@@ -1988,6 +2006,7 @@
                         heroBtn('Share2', 'Share group', function () { if (!showShare && !group.roomId) ensureRoomId(group); if (!showShare && !inviterName && group.members[0]) setInviterName(group.members[0].name); setShowShare(!showShare); setShowAddPerson(false); setShowBgPicker(false); setShowGroupMenu(false); }),
                         heroBtn('Pencil', 'Rename group', function () { setRenameText(group.name); setRenaming(true); setShowGroupMenu(false); setShowAddPerson(false); setShowShare(false); setShowBgPicker(false); }),
                         heroBtn('EllipsisVertical', 'Group options', function () { setShowGroupMenu(!showGroupMenu); setConfirmDeleteGroup(false); }))),
+                showGroupMenu ? h('div', { 'aria-hidden': 'true', onClick: function () { setShowGroupMenu(false); }, style: { position: 'fixed', inset: 0, zIndex: 4 } }) : null,
                 showGroupMenu ? h('div', {
                     style: {
                         position: 'absolute', right: 12, top: 58, width: 210, zIndex: 5,
@@ -2018,7 +2037,7 @@
                 var payer = memberById[e.paidBy];
                 var splitMembers = (e.splitBetween || []).map(function (id) { return memberById[id]; }).filter(Boolean);
                 return h('div', { key: e.id, style: Object.assign({}, CARD, { display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px' }) },
-                    h(IconTile, { Icon: Icon, icon: cat.icon, tone: cat.tone, size: 38 }),
+                    h(IconTile, { Icon: Icon, icon: cat.icon, tone: cat.tone, size: isMobile ? 32 : 38 }),
                     h('div', { style: { minWidth: 0, flex: 1 } },
                         h('div', { style: { fontSize: 13, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, e.title),
                         h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, marginTop: 4, minWidth: 0 } },
@@ -2046,12 +2065,12 @@
                         : h('span', { style: { display: 'inline-flex', gap: 6, flexShrink: 0 } },
                             h('button', {
                                 type: 'button', className: 'btn', 'aria-label': 'Edit expense ' + e.title, title: 'Edit',
-                                style: { width: isMobile ? 36 : 28, height: isMobile ? 36 : 28, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, flexShrink: 0 },
+                                style: { width: isMobile ? 32 : 28, height: isMobile ? 32 : 28, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, flexShrink: 0 },
                                 onClick: function () { openEditExpense(e); }
                             }, h(Icon, { name: 'Pencil', size: 12 })),
                             h('button', {
                                 type: 'button', className: 'btn', 'aria-label': 'Delete expense ' + e.title, title: 'Delete',
-                                style: { width: isMobile ? 36 : 28, height: isMobile ? 36 : 28, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, color: 'var(--red)', flexShrink: 0 },
+                                style: { width: isMobile ? 32 : 28, height: isMobile ? 32 : 28, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, color: 'var(--red)', flexShrink: 0 },
                                 onClick: function () { setConfirmDeleteExpenseId(e.id); }
                             }, h(Icon, { name: 'Trash2', size: 12 }))));
             }
